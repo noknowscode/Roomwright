@@ -726,3 +726,116 @@ What shipped differs from the briefs above in these places:
 - The section is one cut. Should a project keep several named sections (A–A, B–B) and show them in the Render stage?
 - Furniture against a wall that moves goes with it, and can run into its neighbours along the wall (the checks flag the overlap). Should the neighbours shuffle along too?
 - Walk mode stands at a fixed 1.6 m. Should it offer a seated or wheelchair eye height (about 1.2 m) for accessibility studies?
+
+# Addendum: interior styles
+
+The brief for this pass: let a scheme start from a named interior style (Scandinavian, Japandi, Mid-century Modern, Coastal, Modern Farmhouse), picked from a short menu, the way a designer opens a mood board before choosing single finishes.
+
+## Where it stands
+
+- **A scheme is a list of single finishes.** Every floor, wall and furniture slot is picked one at a time, and anything not picked shows the catalogue default.
+- **New furniture ignores the scheme.** A sofa dropped into the "Terrazzo & ink" scheme arrives in natural linen and walnut.
+- **The catalogue can't make some styles.** It has no pale wood for furniture, no jute, no blue fabric or paint, no rustic or whitewashed floor and no painted boarding.
+
+## Point of view
+
+**A style is a palette with rules.** It says which material each kind of surface takes: the floor of a living room, the walls of a bedroom, the tiles of a bath, the wood of every leg and frame, the upholstery of each kind of seat. A scheme that follows a style dresses everything, including furniture added later. Finishes you pick by hand still win, so a style is a starting point and never a lock.
+
+## Architecture Brief
+
+- **Module structure:** `Roomwright.Core.Catalog.InteriorStyles` holds the catalogue and the resolution rules: pure functions with tests, no UI.
+- **Data model:**
+  - `Scheme` gains `Style`, the id of its style, or none. It is an optional init property: files without it load with no style, and the format version stays 2.
+  - `InteriorStyle` record:
+    - Floors: `Floor` and `WetFloor`.
+    - Walls: `Walls`, `BedroomWalls` and `WetWalls`.
+    - Openings: `Frame` and `Door`.
+    - `Remap`: catalogue default material → style material, for every furniture slot.
+    - `Pieces`: `catalogId:slot` → material. These come ahead of `Remap`, for pieces that break the rule, such as a black island in a white farmhouse kitchen.
+    - `Accent`: the material the menu's dot shows beside the floor.
+- **Resolution:**
+  - Every finish lookup reads in this order: the scheme's own finish, then the scheme's style, then the catalogue default.
+  - Room keys read the room's uses: bathing → `WetFloor` and `WetWalls`, sleeping without living → `BedroomWalls`, otherwise `Floor` and `Walls`.
+  - Item keys read `Pieces`, then `Remap` of the slot's default.
+  - The lookups that change: `Edits.FinishOf`, `SceneBuilder`, the plan painter's item tint and the paint no-op check. Each one calls `InteriorStyles.Resolve`.
+- **Editing:**
+  - `Edits.ApplyStyle(project, styleId)` sets the active scheme's style, clears its own finishes and renames the scheme to the style. It is one undoable commit and leaves the light alone.
+  - Duplicating a scheme copies its style.
+- **New materials** (procedural, existing patterns):
+  - Floors: whitewashed oak and rustic oak.
+  - Wood: pale ash and reclaimed pine.
+  - Walls: fog, sea mist and white beadboard.
+  - Fabric: pebble wool, jute, chambray and mustard wool.
+- **Testing:**
+  - Unit tests:
+    - Resolution order.
+    - Room-use rules.
+    - Pieces ahead of `Remap`.
+    - Every material a style names exists.
+    - Apply and undo.
+    - A style-following scheme dresses a newly added piece.
+    - JSON round-trip with and without a style.
+  - Runtime: Xvfb screenshots of the menu and each style in Refine, at 1440 and 1024 wide.
+
+## Design Brief
+
+- **The five styles:**
+
+| Style | Floors (main / wet) | Walls (main / bedroom / wet) | Wood | Fabric | Stone and metal | Accent |
+|---|---|---|---|---|---|---|
+| Scandinavian | Pale ash / Carrara tile | Chalk white / Fog / Subway tile | Pale ash; lacquer white | Pebble wool sofa, bouclé, charcoal | Marble; matte black | Fog |
+| Japandi | Natural oak / Travertine | Limewash throughout | Oak with black ash for walnut; lacquer to oak | Linen, charcoal armchair, jute rug and pouf | Travertine; matte black | Black ash |
+| Mid-century Modern | Oak herringbone / Terrazzo | Warm white / Clay / Subway tile | Walnut throughout | Mustard sofa, cognac leather, rust pouf | Marble; brass | Mustard wool |
+| Coastal | Whitewashed oak / Carrara tile | Chalk white / Sea mist / Subway tile | Pale ash; lacquer white | Linen, chambray armchair and pouf, jute rug | Marble; brushed steel | Chambray |
+| Modern Farmhouse | Rustic oak / Slate tile | Warm white / White beadboard / Subway tile | Reclaimed pine; black ash island | Linen, cognac armchair, indigo rug | Soapstone; matte black | Matte black |
+
+- **Placement:**
+  - The menu opens from a **Style** button in the scheme bar (Refine and Render), after the scheme tabs and the new-scheme button, behind a hairline divider.
+  - The button shows the style's dot and name, or "Style" when the scheme has none, then a chevron.
+- **The menu:**
+  - Rows match the reference: a 12 px dot, the name, and a check on the current style. Rows are 36 px tall, with the selected row on `SurfaceVariant`.
+  - A caption under a hairline says what picking does.
+  - The flyout uses the app's flyout presenter with compact padding.
+- **The dot:**
+  - A circle split on the diagonal between the style's main floor and its accent, with a hairline `OutlineVariant` ring so pale styles read on `Surface`.
+  - Its colours are material data, the same swatches the sample board shows, not theme colours.
+- **Theme:** the menu and button use role brushes only. The dots keep their material colours in both themes.
+
+## Interaction Brief
+
+- **Flow:** Refine → Style → pick a style:
+  - The active scheme takes the style and its name.
+  - The model, plan and sample board redraw.
+  - A toast reads "Japandi on this scheme" with Undo.
+- **Picking the current style:**
+  - If the scheme has finishes of its own, they are cleared back to the style and the toast says so.
+  - Otherwise nothing happens and the menu closes.
+- **Comparing:** + makes a new scheme from the current one, then a different style goes on it. The tabs then read "Scandinavian | Japandi".
+- **Afterwards:** painting or picking a single finish layers on top of the style. New furniture takes the style's materials.
+- **States:**
+  - Empty: there is always a scheme. With no style, the button reads "Style" and no row is checked.
+  - Loading and errors don't apply: everything is local and synchronous.
+- **Motion:** the flyout's own open and close. The model changes in a single redraw; finishes don't cross-fade.
+- **Accessibility:**
+  - Each row is a button named "Japandi", or "Japandi, current style", with the style's one-line description as its tooltip.
+  - Tab and Enter work, and Esc closes the menu.
+  - The check mark carries the selection as well as the fill.
+- **Runtime verification:**
+  1. Open the menu in Refine.
+  2. Apply each style and screenshot it.
+  3. Undo.
+  4. Make a new scheme and pick another style.
+  5. Add a sofa in Furnish and check it takes the style.
+  6. Repeat the menu at 1024×768.
+
+## Implementation Plan
+
+1. Core: materials, `Scheme.Style`, the catalogue, resolution, `ApplyStyle`, tests. Commit.
+2. App: the lookups use the resolver, then the Style button and menu. Commit.
+3. Verify at 1440 and 1024, update the README and this addendum, commit and push.
+
+## Unresolved Questions
+
+- Styles change materials only. Should a style also swap furniture forms (tapered legs for Mid-century, a slipcovered sofa for Coastal) once the catalogue has variants?
+- Should a style set the lamps' warmth and the scheme's time of day as well, so its light matches its palette?
+- Applying a style renames the scheme to the style's name. Is that right for a scheme you named yourself?
