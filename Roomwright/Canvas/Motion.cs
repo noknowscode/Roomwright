@@ -10,6 +10,8 @@ public static class Motion
 
     public static double EaseSmooth(double t) => Bezier(0.23, 1, 0.32, 1, t);
 
+    public static double EaseHover(double t) => Bezier(0.25, 0.1, 0.25, 1, t);
+
     public const double CameraMs = 520;
 
     public static double Bezier(double x1, double y1, double x2, double y2, double x)
@@ -36,14 +38,19 @@ public static class Motion
     private static double Derivative(double p1, double p2, double s) =>
         3 * (1 - s) * (1 - s) * p1 + 6 * (1 - s) * s * (p2 - p1) + 3 * s * s * (1 - p2);
 
-    /// <summary>Runs <paramref name="step"/> with eased progress 0→1 over the duration, then stops its timer.</summary>
+    /// <summary>
+    /// Runs <paramref name="step"/> with eased progress 0→1 over the duration, then stops its timer.
+    /// The clock starts at the first tick: work that holds the UI thread right after the call (a stage
+    /// change rebuilding its panels) delays the animation instead of swallowing it.
+    /// </summary>
     public static DispatcherTimer Animate(double milliseconds, Func<double, double> easing, Action<double> step, Action? done = null)
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
-        var start = Environment.TickCount64;
+        long? start = null;
         timer.Tick += (_, _) =>
         {
-            var t = Math.Min(1, (Environment.TickCount64 - start) / milliseconds);
+            start ??= Environment.TickCount64;
+            var t = Math.Min(1, (Environment.TickCount64 - start.Value) / milliseconds);
             step(easing(t));
             if (t >= 1)
             {

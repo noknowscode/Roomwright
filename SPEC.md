@@ -485,7 +485,8 @@ Test against the brief: intrinsic (it's the product's own data: your windows, yo
 - **Loading:** none; every frame is synchronous.
 - **Errors:** none new. Time is clamped to 05:00–21:00, and the inspector's time slider now covers the same range.
 - **Motion:**
-  - Clay ↔ light sweep: 480 ms on `EaseInOut`. Each face turns over about 35% of the travel, smoothstepped.
+  - Clay ↔ light sweep: 480 ms on `EaseHover` (it is a colour change; `EaseInOut` packed the wave into the middle fifth of the time, so it read as a snap). Each face turns over about 35% of the travel, smoothstepped; the axis runs along the sun's bearing, so the finishes arrive from the side the light comes from and leave toward it.
+  - Code-driven animations start their clock at the first frame: a stage change holds the UI thread while its panels rebuild, and the sweep and camera move used to be over before they were drawn.
   - Patches fade in over the last 40% of the sweep.
   - Reduced motion: a uniform 200 ms crossfade with no wave. The sun drag is direct manipulation and has no easing.
 - **Feedback:** the time pill updates live and turns brass while dragging. The undo toast names the change.
@@ -503,7 +504,7 @@ Test against the brief: intrinsic (it's the product's own data: your windows, yo
 1. Cameras follow the layout until moved (plan and 3D). Commit. *(Done.)*
 2. `SunSky.DirectionAt` with a test, and the sunlight pass. Commit. *(Done.)*
 3. Sun-path diagram and the sun gesture. Commit. *(Done.)*
-4. The clay ↔ light sweep. Commit.
+4. The clay ↔ light sweep. Commit. *(Done.)*
 5. The sample board. Commit.
 6. Verify, update the README and this addendum, push.
 

@@ -9,7 +9,7 @@ namespace Roomwright.Canvas;
 /// points around the plan, and the day's sun on a dome of the same radius with hour ticks. Built in
 /// world space from the document on screen, so the painter draws exactly what the view hit-tests.
 /// </summary>
-public sealed record SunPath(Vec3 Centre, double Radius, double NorthDegrees, double Time, bool Hover = false, bool Active = false)
+public sealed record SunPath(Vec3 Centre, double Radius, double NorthDegrees, double Time, bool Hover = false, bool Active = false, double Opacity = 1)
 {
     /// <summary>The draggable range: an hour of twilight either side of the 06:00–20:00 day.</summary>
     public const double FirstHour = 5;

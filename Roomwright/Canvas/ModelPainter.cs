@@ -27,7 +27,8 @@ public sealed record ModelFrame(
     double? FrameAspect = null,
     bool Transparent = false,
     ModelStyle Style = ModelStyle.Shaded,
-    bool Clay = false,
+    double Finish = 1,
+    bool FinishUniform = false,
     ModelGizmo? Gizmo = null,
     GizmoHandle ActiveHandle = GizmoHandle.None,
     double Sunlight = 0,
@@ -84,7 +85,11 @@ public sealed class ModelPainter : IDisposable
         var cam = new Camera(f.Pose, width / height, f.StraightVerticals);
         var mesh = ModelMesh.For(f.Scene);
         var blueprint = f.Style == ModelStyle.Blueprint;
-        var light = blueprint && f.Clay ? Lighting.Studio(cam) : Lighting.From(f.Scene, lifted: blueprint);
+        // Blueprint faces mix the clay model under studio light with the finishes under the scheme's
+        // light, by each face's share of the Furnish ↔ Refine sweep. Settled, only one is needed.
+        var light = blueprint && f.Finish <= 0 ? Lighting.Studio(cam) : Lighting.From(f.Scene, lifted: blueprint);
+        var clayLight = blueprint && f.Finish is > 0 and < 1 ? Lighting.Studio(cam) : null;
+        SetSweep(f, cam, mesh);
         // Pixels per metre at the camera target: sets dot pitch and blur sizes so they scale with zoom.
         var ppm = height / (2 * f.Pose.Distance * cam.TanHalf);
 
@@ -153,7 +158,7 @@ public sealed class ModelPainter : IDisposable
             }
             if (blueprint)
             {
-                DrawBlueprintFace(c, f, p, cam, light, Project, t);
+                DrawBlueprintFace(c, f, p, cam, light, clayLight, Project, t);
             }
             else
             {
@@ -606,7 +611,7 @@ public sealed class ModelPainter : IDisposable
     /// A face in the blueprint look: soft matte shading, darkening toward the floor on vertical faces,
     /// white highlights on the edges of upward faces and only a faint same-hue line elsewhere.
     /// </summary>
-    private void DrawBlueprintFace(SKCanvas c, ModelFrame f, Projected p, Camera cam, Lighting light, Func<Vec3, SKPoint> project, CanvasTheme t)
+    private void DrawBlueprintFace(SKCanvas c, ModelFrame f, Projected p, Camera cam, Lighting light, Lighting? clayLight, Func<Vec3, SKPoint> project, CanvasTheme t)
     {
         var face = p.Face;
         Polygon(p.Points);
@@ -624,22 +629,25 @@ public sealed class ModelPainter : IDisposable
         }
         else
         {
-            var albedo = f.Clay ? Vec3.Lerp(ClayAlbedo, face.Albedo, ClayTint) : face.Albedo;
-            if (f.Clay && face.Role == FaceRole.Floor)
+            var finish = FinishAt(f, face.Center);
+            Vec3 Clay(Lighting l)
             {
-                // A shade below the paper, so rooms read against the ground.
-                albedo *= ClayFloor;
-            }
-            var lin = light.Shade(albedo, face.Normal, face.Center, cam.Eye);
-            if (!f.Clay)
-            {
-                lin += face.Emission * 0.06;
-                if (face.Role == FaceRole.Glow && face.Emission.MaxComponent > 0)
+                var albedo = Vec3.Lerp(ClayAlbedo, face.Albedo, ClayTint);
+                if (face.Role == FaceRole.Floor)
                 {
-                    lin = Vec3.Lerp(lin, new Vec3(1, 0.92, 0.78), 0.65);
+                    // A shade below the paper, so rooms read against the ground.
+                    albedo *= ClayFloor;
                 }
+                return l.Shade(albedo, face.Normal, face.Center, cam.Eye);
             }
-            color = ToColor(lin);
+            Vec3 Finished(Lighting l)
+            {
+                var lin = l.Shade(face.Albedo, face.Normal, face.Center, cam.Eye) + face.Emission * 0.06;
+                return face.Role == FaceRole.Glow && face.Emission.MaxComponent > 0 ? Vec3.Lerp(lin, new Vec3(1, 0.92, 0.78), 0.65) : lin;
+            }
+            color = ToColor(finish <= 0 ? Clay(light)
+                : finish >= 1 ? Finished(light)
+                : Vec3.Lerp(Clay(clayLight ?? light), Finished(light), finish));
         }
 
         var selected = face.Entity >= 0 && face.Entity == f.SelectedEntity;
@@ -898,15 +906,57 @@ public sealed class ModelPainter : IDisposable
         }
     }
 
+    // ── Clay ↔ light sweep ─────────────────────────────────────────────────
+
+    /// <summary>How long each face takes to turn, as a share of the sweep's travel.</summary>
+    private const double SweepWidth = 0.35;
+
+    private Vec3 _sweepAxis;
+    private double _sweepMin;
+    private double _sweepRange = 1;
+
+    /// <summary>
+    /// Lays the sweep's axis along the sun's bearing: the finishes arrive from the side the light comes
+    /// from, and leave toward it when the model goes back to clay.
+    /// </summary>
+    private void SetSweep(ModelFrame f, Camera cam, ModelMesh mesh)
+    {
+        var sun = f.Scene.Sky.SunDirection;
+        var axis = new Vec3(sun.X, 0, sun.Z);
+        _sweepAxis = axis.Length > 1e-3 ? axis.Normalized() : (cam.Right * -1) with { Y = 0 };
+        var (min, max) = mesh.Bounds;
+        double lo = double.MaxValue, hi = double.MinValue;
+        foreach (var x in new[] { min.X, max.X })
+        foreach (var z in new[] { min.Z, max.Z })
+        {
+            var d = Vec3.Dot(new Vec3(x, 0, z), _sweepAxis);
+            (lo, hi) = (Math.Min(lo, d), Math.Max(hi, d));
+        }
+        _sweepMin = lo;
+        _sweepRange = Math.Max(1e-3, hi - lo);
+    }
+
+    /// <summary>A face's share of the finishes: 0 clay, 1 finished. The sunward side turns first.</summary>
+    private double FinishAt(ModelFrame f, Vec3 p)
+    {
+        if (f.Finish <= 0 || f.Finish >= 1 || f.FinishUniform)
+        {
+            return f.Finish;
+        }
+        var fromSun = 1 - (Vec3.Dot(p, _sweepAxis) - _sweepMin) / _sweepRange;
+        return SmoothStep(0, 1, (f.Finish * (1 + SweepWidth) - fromSun) / SweepWidth);
+    }
+
     // ── Sun path ───────────────────────────────────────────────────────────
 
     /// <summary>The compass on the ground: a dashed ring around the plan, ticks at the four points and an N.</summary>
     private void DrawSunPathGround(SKCanvas c, SunPath? s, Camera cam, Func<Vec3, SKPoint> project, CanvasTheme t)
     {
-        if (s is null)
+        if (s is null || s.Opacity <= 0)
         {
             return;
         }
+        using var fade = FadeLayer(c, s.Opacity);
         SKPoint? P(Vec3 w) => cam.ToView(w) is { Z: > 0.05 } v ? project(v) : null;
         using (var b = new SKPathBuilder())
         {
@@ -954,6 +1004,11 @@ public sealed class ModelPainter : IDisposable
     /// </summary>
     private void DrawSunPathSky(SKCanvas c, SunPath s, Camera cam, Func<Vec3, SKPoint> project, CanvasTheme t)
     {
+        if (s.Opacity <= 0)
+        {
+            return;
+        }
+        using var fade = FadeLayer(c, s.Opacity);
         SKPoint? P(Vec3 w) => cam.ToView(w) is { Z: > 0.05 } v ? project(v) : null;
         var brass = t.Tertiary;
         var centre = P(s.Centre) ?? default;
@@ -1065,6 +1120,19 @@ public sealed class ModelPainter : IDisposable
         var (px, py) = SunPath.PillCentre(sun.X, sun.Y);
         using var pillFont = new SKFont(CanvasTheme.MonoMedium, ModelGizmo.PillFontSize);
         DrawPill(c, pillFont, s.Label, new SKPoint(px, py), brass, t.Surface, filled: s.Active, grip: false, active: false, t, edge: brass);
+    }
+
+    /// <summary>A layer at <paramref name="opacity"/> until disposed; nothing when fully opaque.</summary>
+    private static SKAutoCanvasRestore? FadeLayer(SKCanvas c, double opacity)
+    {
+        if (opacity >= 1)
+        {
+            return null;
+        }
+        var restore = new SKAutoCanvasRestore(c, false);
+        using var paint = new SKPaint { Color = SKColors.Black.WithAlpha((byte)(255 * Math.Clamp(opacity, 0, 1))) };
+        c.SaveLayer(paint);
+        return restore;
     }
 
     private static SKColor Rgba(Vec3 rgb, double alpha) => new(

@@ -49,6 +49,16 @@ public sealed partial class ModelView : UserControl
     private ModelStyle _style;
     private bool _clay;
     private bool _sunlight;
+
+    /// <summary>Progress of the clay ↔ light sweep in the blueprint look: 0 clay (Furnish), 1 finished and lit (Refine).</summary>
+    private double _finish = 1;
+    private bool _finishUniform;
+    private double _finishTarget = 1;
+    private DispatcherTimer? _finishAnimation;
+
+    /// <summary>The sweep's length; each face turns over about a third of it.</summary>
+    private const double SweepMs = 480;
+    private const double ReducedSweepMs = 200;
     private Point _last;
     private Point _pressPoint;
     private Mode _mode;
@@ -155,9 +165,22 @@ public sealed partial class ModelView : UserControl
     {
         var lensChanges = style != _style;
         var hadSunPath = ShowsSunPath;
+        var clayChanges = clay != _clay;
         _style = style;
         _clay = clay;
         _sunlight = sunlight;
+        var finish = clay ? 0.0 : 1.0;
+        if (clayChanges && !lensChanges && style == ModelStyle.Blueprint && _framed && _vm is not null && ActualWidth > 10)
+        {
+            AnimateFinish(finish);
+        }
+        else if (lensChanges || _finishAnimation is null || _finishTarget != finish)
+        {
+            // A repeat call for the same stage leaves a sweep in flight alone.
+            _finishAnimation?.Stop();
+            _finishAnimation = null;
+            _finish = finish;
+        }
         if (lensChanges && _framed && _vm is not null)
         {
             var from = _animationTarget ?? _pose;
@@ -176,6 +199,35 @@ public sealed partial class ModelView : UserControl
 
     /// <summary>The sun-path diagram floats over the blueprint model when sunlight is on (Refine).</summary>
     private bool ShowsSunPath => _style == ModelStyle.Blueprint && _sunlight;
+
+    /// <summary>
+    /// Runs the sweep toward <paramref name="target"/>: the finishes arrive from the sun's side, then the
+    /// light and the sun-path diagram fade in. Reduced motion: a short uniform crossfade, no wave.
+    /// </summary>
+    private void AnimateFinish(double target)
+    {
+        _finishAnimation?.Stop();
+        var from = _finish;
+        _finishTarget = target;
+        _finishUniform = Vm.ReduceMotion;
+        var ms = _finishUniform ? ReducedSweepMs : SweepMs * Math.Max(0.35, Math.Abs(target - from));
+        // A colour change across the model: the gentle EaseHover lets the wave be seen travelling,
+        // where EaseInOut would pack it into the middle fifth of the time.
+        _finishAnimation = Motion.Animate(ms, _finishUniform ? t => t : Motion.EaseHover, t =>
+        {
+            _finish = from + (target - from) * t;
+            Redraw();
+        }, () => _finishAnimation = null);
+    }
+
+    /// <summary>In the blueprint look the light comes with the finishes, over the last 40% of the sweep.</summary>
+    private double LightFade => _style == ModelStyle.Blueprint ? SmoothStep(0.6, 1, _finish) : _sunlight ? 1 : 0;
+
+    private static double SmoothStep(double e0, double e1, double x)
+    {
+        var u = Math.Clamp((x - e0) / (e1 - e0), 0, 1);
+        return u * u * (3 - 2 * u);
+    }
 
     /// <summary>Height of the view at the camera target, in metres.</summary>
     private static double Framing(CameraPose p) => 2 * p.Distance * Math.Tan(p.FovDegrees * Math.PI / 360);
@@ -284,14 +336,18 @@ public sealed partial class ModelView : UserControl
         {
             _handle = GizmoHandle.None;
         }
-        _sunPath = ShowsSunPath && ActualWidth > 10 && SunPath.For(Vm.Document) is { } sun ? sun with { Hover = _sunHover, Active = _mode == Mode.Sun } : null;
+        var light = LightFade;
+        var sunPath = _style == ModelStyle.Blueprint && light > 0 && ActualWidth > 10 ? SunPath.For(Vm.Document) : null;
+        // Only a settled diagram takes the pointer; one fading in or out is just drawn.
+        _sunPath = ShowsSunPath && light >= 1 ? sunPath : null;
         if (_sunPath is null)
         {
             _sunHover = false;
         }
         _surface.Show(new ModelFrame(scene, _pose, Straight, CanvasTheme.Current(ActualTheme == ElementTheme.Dark),
-            selected, Index(_hover), ghost, conflict, FrameAspect, Style: _style, Clay: _clay, Gizmo: _gizmo, ActiveHandle: _handle,
-            Sunlight: _sunlight ? 1 : 0, SunPath: _sunPath));
+            selected, Index(_hover), ghost, conflict, FrameAspect, Style: _style, Finish: _finish, FinishUniform: _finishUniform,
+            Gizmo: _gizmo, ActiveHandle: _handle, Sunlight: light,
+            SunPath: sunPath is null ? null : sunPath with { Hover = _sunHover, Active = _mode == Mode.Sun, Opacity = light }));
     }
 
     private static int IndexOf(RenderScene scene, Entity e)
