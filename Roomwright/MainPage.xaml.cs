@@ -214,7 +214,8 @@ public sealed partial class MainPage : Page
             "Simulated: furniture models are parametric stand-ins built from boxes, cylinders and spheres, sized to real pieces. There is no product geometry.",
             "Simulated: materials are procedural textures (planks, tiles, weaves, marble) generated in code. There are no photographed textures.",
             "Simulated: daylight comes from an analytic sun and sky model in place of a captured HDR environment.",
-            "Real: the Render stage runs a CPU path tracer. Soft shadows, reflections, bounce light and glass come from light transport, followed by a denoiser and tone mapping. The 3D view is a fast flat-shaded preview.",
+            "Simulated: the 3D view's ambient occlusion is drawn from analytic contact shadows and wall-base shading. Nothing in it is traced.",
+            "Real: the Render stage runs a CPU path tracer. Soft shadows, reflections, bounce light and glass come from light transport, followed by a denoiser and tone mapping.",
             "Your project saves automatically to this device only.",
         ];
         foreach (var note in notes)
