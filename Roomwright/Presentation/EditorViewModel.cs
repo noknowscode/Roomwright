@@ -256,7 +256,7 @@ public sealed partial class EditorViewModel : ObservableObject
         _ => stage switch
         {
             Stage.Construct => "Draw walls (W) or a room (R) · select a wall to set its exact length",
-            Stage.Furnish => "Drag furniture from the library onto the plan · it snaps flush to walls",
+            Stage.Furnish => "Drag furniture from the library into the room · select a piece and drag its handles to resize",
             Stage.Refine => "Pick a material and click a surface · compare schemes A and B",
             _ => "Frame the shot in 3D, choose a quality and render",
         },

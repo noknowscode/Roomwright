@@ -84,8 +84,8 @@ public static class Inspector
         [
             new("Tips",
             [
-                new NoteField("Drag a piece from the library onto the plan. Sofas, beds and storage turn their backs to the nearest wall."),
-                new NoteField("Select a piece to resize it, turn it with the round handle, or change its finishes. Hold Alt to place freely."),
+                new NoteField("Drag a piece from the library onto the plan or the 3D view. Sofas, beds and storage turn their backs to the nearest wall."),
+                new NoteField("Select a piece to resize it with its handles, turn it with the round handle in the plan, or change its finishes. Hold Alt to place freely."),
             ]),
         ]);
 
