@@ -139,7 +139,9 @@ public sealed partial class EditorViewModel : ObservableObject
 
     private void AfterHistoryChange()
     {
-        Preview(_history.Current);
+        // Always notify: committing the previewed document keeps the same reference, and listeners still need the commit.
+        Document = _history.Current;
+        DocumentChanged?.Invoke();
         if (Selection is { } s && !Exists(Document, s))
         {
             Selection = null;
