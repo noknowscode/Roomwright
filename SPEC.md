@@ -457,7 +457,7 @@ Test against the brief: intrinsic (it's the product's own data: your windows, yo
 - **State model:** time of day stays where it is (`Scheme.Atmosphere.TimeOfDay`). Dragging previews through `Vm.Preview` and commits one undo step ("Set time of day"), the same path as the gizmo. No new state in the view model.
 - **Frame data:** `ModelFrame` gains `Sunlight` (draw patches), `SunPath` (time, hover/active) and `Reveal` (0..1 progress of the clay↔light sweep). Frames stay immutable records.
 - **Camera framing:** both views follow the layout (refit on resize) until the user pans, zooms or orbits; Fit, Overview or a stage fly-in hands control back. Decision: one rule for both views. Reason: it fixes the launch framing and the narrow-window crop with the same mechanism. Tradeoff: a resize after a deliberate camera move keeps that move, which is the point.
-- **Sample board:** an inspector section built from the scheme's finishes and existing material thumbnails; no new services.
+- **Sample board:** an inspector section built from the scheme's finishes and existing material thumbnails; no new services. Core gains one pure function, `SampleBoard.For(project)`, which lists the finishes in use with their codes and where they are used, and a test pins its order and naming. Hovering a sample sets `HighlightMaterialId` on the view model; the 3D mesh tags each face with its material, so the painter can pick the faces out.
 - **Platform constraints:** CPU Skia drawing on every head; the sunlight pass is a few projected quads per window, clipped to room polygons, so it costs nothing measurable.
 - **Validation:** a unit test pins `DirectionAt` to the sky model; the rest is verified at runtime on desktop (light, dark, 1024×768) and WebAssembly.
 
@@ -466,10 +466,10 @@ Test against the brief: intrinsic (it's the product's own data: your windows, yo
 - **Visual direction:** paper, clay, light, photograph. Boldness is spent on light; everything around it stays quiet.
 - **Colour:** no new colours. Light uses the palette's Brass (`Tertiary`) for the sun and its pill, and the sky model's own sun colour for the patches (warm and low at dawn and dusk, near-white at noon), blended with Screen so it brightens what it lands on.
 - **Sunlight patches:** opacity 0.5 × the sun's height factor (fades over the first and last hour of daylight); edge blur from 0.8 to 4 px with zoom; clipped to the room floor; mullion bars and 5 cm frames left dark. None when the sky is overcast or the sun is down.
-- **Sun-path diagram:** ground ring at 1.12 × the plan's half-diagonal (it clears the corners), dashed `Outline` at 1 px, with tick marks at N, E, S and W and an "N" in mono 10. Day arc in `Tertiary` at 1.2 px, alpha 0.85, over a 4 px paper halo (alpha 0.6) so it reads where it crosses the model; the hour of twilight either side is dashed. Hour ticks 4 px, labels at 6, 9, 12, 15, 18 in mono 10 with a 3 px paper halo. Sun: a 7 px brass disc with a 1.5 px `Surface` ring, hollow when below the horizon; hover and drag grow it to 8.5 px and drop a dashed plumb line to its bearing on the ground. Time pill: the gizmo's pill (20 px, mono 11), paper with a brass outline at rest, filled brass while dragging.
+- **Sun-path diagram:** ground ring at 1.12 × the plan's half-diagonal (it clears the corners), dashed `Outline` at 1 px, with tick marks at N, E, S and W and an "N" in mono 10. Day arc in `Tertiary` at 1.2 px, alpha 0.85, over a 4 px paper halo (alpha 0.6) so it reads where it crosses the model; the hour of twilight either side is dashed. Hour ticks 4 px, labels at 6, 9, 12, 15, 18 in mono 10 with a 3 px paper halo; a label the time pill would cover is left out (the pill is the more exact reading). Sun: a 7 px brass disc with a 1.5 px `Surface` ring, hollow when below the horizon; hover and drag grow it to 8.5 px and drop a dashed plumb line to its bearing on the ground. Time pill: the gizmo's pill (20 px, mono 11), paper with a brass outline at rest, filled brass while dragging.
 - **The dome is drawn 1.4 × tall.** Decision: exaggerate altitude. Reason: from the blueprint's isometric angle, a true hemisphere's day arc is seen nearly edge-on when the camera faces north (its plane tilts 32° from vertical, the camera looks down 35°), and it collapses into a line across the model; at 1.4 it reads as an arch. Tradeoff: bearings are true, altitudes are not; the light itself uses the true sun.
 - **Framing:** while the camera follows the layout, the Refine overview takes in the ring and the whole arc, so entering Refine pulls the camera back (about 18% on the sample) and leaving it moves in again.
-- **Sample board:** the scheme's floor and wall finishes as the two large samples, then fabrics, woods and metals as smaller chips, each with a caption naming where it is used.
+- **Sample board:** a finish schedule, the way a drawing set keys finishes to the plan. Each finish gets a code by family (FL floors, WL walls, FB fabrics, WD woods, ST stone, MT metals, CR ceramics), numbered by area. The largest floor and wall sit first as large samples (92 px, 4 + 2 of 6 columns), the other floors and walls three to a row (58 px), then everything else as 40 px chips with the code under them in mono. Large samples carry the code as a paper tag. One line under the board says what the hovered sample is and where it is used ("FL-01 Natural oak — Floors · Living & kitchen, Bedroom"), in mono code, then name, then place.
 - **Typography:** unchanged ramp. Times and hours are mono, like every number.
 
 ## Interaction Brief
@@ -490,6 +490,7 @@ Test against the brief: intrinsic (it's the product's own data: your windows, yo
   - Patches fade in over the last 40% of the sweep.
   - Reduced motion: a uniform 200 ms crossfade with no wave. The sun drag is direct manipulation and has no easing.
 - **Feedback:** the time pill updates live and turns brass while dragging. The undo toast names the change.
+- **Sample board:** hover or keyboard focus on a sample finds it in the model: floors and walls in that finish take a `PrimaryContainer` wash, furniture in it a 1.2 px `Primary` outline. Click starts painting with it; the sample paints a 2 px `Primary` ring while it is the paint material. An empty project shows "Draw a room to start the board: its floor and walls come first." The board rebuilds only when the set of finishes changes, so hovering never re-lays it out.
 - **Accessibility:** the inspector's time-of-day slider stays as the keyboard path; the 3D view's automation name is unchanged; nothing is carried by colour alone (the sun is a shape on a ticked arc).
 - **Runtime checks:**
   - Launch framing at 1440×900 and 1024×768.
@@ -505,7 +506,7 @@ Test against the brief: intrinsic (it's the product's own data: your windows, yo
 2. `SunSky.DirectionAt` with a test, and the sunlight pass. Commit. *(Done.)*
 3. Sun-path diagram and the sun gesture. Commit. *(Done.)*
 4. The clay ↔ light sweep. Commit. *(Done.)*
-5. The sample board. Commit.
+5. The sample board. Commit. *(Done.)*
 6. Verify, update the README and this addendum, push.
 
 ## Unresolved Questions

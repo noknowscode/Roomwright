@@ -246,4 +246,26 @@ public class EditsTests
         Assert.That(next.ActiveScheme.Finish(Scheme.ItemSlotKey(copy.Id, "fabric")), Is.EqualTo("velvet-rust"));
         Assert.That(Edits.DeleteItem(next, copy.Id).ActiveScheme.Finish(Scheme.ItemSlotKey(copy.Id, "fabric")), Is.Null);
     }
+
+    [Test]
+    public void Sample_board_keys_the_schemes_finishes()
+    {
+        var p = Roomwright.Core.Samples.SampleProject.Create();
+        var board = SampleBoard.For(p);
+
+        // Floors and walls lead, as large samples, then the chips; every code is unique.
+        Assert.That(board.TakeWhile(s => s.Large).Count(), Is.GreaterThanOrEqualTo(4));
+        Assert.That(board.SkipWhile(s => s.Large).All(s => !s.Large), Is.True);
+        Assert.That(board.Select(s => s.Code).Distinct().Count(), Is.EqualTo(board.Count));
+        Assert.That(board[0].Code, Is.EqualTo("FL-01"));
+
+        // Oak planks run through the living room and the bedroom: one sample, both rooms named.
+        var oak = board.Single(s => s.MaterialId == "oak-planks");
+        Assert.That(oak.Where, Does.StartWith("Floors · "));
+        Assert.That(oak.Where, Does.Contain(p.FindRoom("r-living")!.Name).And.Contain(p.FindRoom("r-bed")!.Name));
+
+        // A finish that is no longer used leaves the board.
+        var retiled = Edits.SetFinish(p, Scheme.RoomFloorKey("r-bath"), "oak-planks");
+        Assert.That(SampleBoard.For(retiled).Any(s => s.MaterialId == "marble-tile"), Is.False);
+    }
 }

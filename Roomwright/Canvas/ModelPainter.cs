@@ -32,7 +32,8 @@ public sealed record ModelFrame(
     ModelGizmo? Gizmo = null,
     GizmoHandle ActiveHandle = GizmoHandle.None,
     double Sunlight = 0,
-    SunPath? SunPath = null);
+    SunPath? SunPath = null,
+    int HighlightMaterial = -1);
 
 /// <summary>
 /// The 3D preview: a painter's-algorithm renderer over the scene the path tracer uses. Flat shading
@@ -691,6 +692,18 @@ public sealed class ModelPainter : IDisposable
         _seam.Shader = null;
         occlusion?.Dispose();
 
+        if (f.HighlightMaterial >= 0 && face.Material == f.HighlightMaterial)
+        {
+            // A sample hovered on the board: every surface that wears it takes an ink wash and outline.
+            _fill.Color = CanvasTheme.WithAlpha(t.PrimaryContainer, t.IsDark ? 0.45 : 0.55);
+            c.DrawPath(_path, _fill);
+            _edge.Color = t.Primary;
+            _edge.StrokeWidth = 1.2f;
+            _edge.PathEffect = null;
+            StrokeEdges(c, p, face, all: false);
+            return;
+        }
+
         var upward = face.Normal.Y > 0.7;
         if (face.Role is FaceRole.Floor or FaceRole.Rug || face.Edges == 0)
         {
@@ -1044,6 +1057,16 @@ public sealed class ModelPainter : IDisposable
         Arc(SunPath.Sunrise, SunPath.Sunset, dashed: false);
         Arc(SunPath.Sunset, SunPath.LastHour, dashed: true);
 
+        // The time pill outranks the hour labels: a label it would cover is left out.
+        var sunAt = P(s.Sun);
+        SKRect? pill = null;
+        if (sunAt is { } at)
+        {
+            var (cx, cy) = SunPath.PillCentre(at.X, at.Y);
+            var w = ModelGizmo.PillWidth(s.Label, grip: false);
+            pill = SKRect.Create(cx - w / 2 - 3, cy - ModelGizmo.PillHeight / 2 - 3, w + 6, ModelGizmo.PillHeight + 6);
+        }
+
         // Hour ticks point away from the dome's centre; every third hour is labelled.
         using (var font = new SKFont(CanvasTheme.Mono, SunPath.LabelFontSize))
         {
@@ -1075,6 +1098,11 @@ public sealed class ModelPainter : IDisposable
                     var label = h.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     var lx = q.X + nx * 13;
                     var ly = q.Y + ny * 13 - (m.Ascent + m.Descent) / 2;
+                    var half = font.MeasureText(label) / 2;
+                    if (pill is { } r && r.IntersectsWith(new SKRect(lx - half, ly + m.Ascent, lx + half, ly + m.Descent)))
+                    {
+                        continue;
+                    }
                     _edge.Color = CanvasTheme.WithAlpha(t.Background, 0.85);
                     _edge.StrokeWidth = 3;
                     c.DrawText(label, lx, ly, SKTextAlign.Center, font, _edge);
@@ -1085,7 +1113,7 @@ public sealed class ModelPainter : IDisposable
             }
         }
 
-        if (P(s.Sun) is not { } sun)
+        if (sunAt is not { } sun)
         {
             return;
         }

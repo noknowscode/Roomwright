@@ -16,6 +16,8 @@ public sealed class MeshFace
     public Vec3 Emission { get; init; }
     public required FaceRole Role { get; init; }
     public int Entity { get; init; } = -1;
+    /// <summary>Index into <c>Materials.All</c>, or −1 for tinted or unknown surfaces.</summary>
+    public int Material { get; init; } = -1;
     /// <summary>Bit i set: edge Points[i]→Points[i+1] is a real edge of the object (drawn as a hairline).</summary>
     public byte Edges { get; init; } = 0xFF;
     public Vec3 Center { get; init; }
@@ -54,7 +56,7 @@ public sealed class ModelMesh
                 case FlatPolyPrim f when f.FacesUp:
                 {
                     var pts = f.Polygon.Select(v => new Vec3(v.X, f.Y, v.Y)).ToArray();
-                    faces.Add(new MeshFace { Points = pts, Normal = Vec3.UnitY, Albedo = albedo, Role = FaceRole.Floor, Entity = s.Entity, Center = Average(pts) });
+                    faces.Add(new MeshFace { Points = pts, Normal = Vec3.UnitY, Albedo = albedo, Role = FaceRole.Floor, Entity = s.Entity, Material = MaterialOf(s), Center = Average(pts) });
                     break;
                 }
             }
@@ -87,6 +89,8 @@ public sealed class ModelMesh
         }
         return new ModelMesh { Faces = faces, Shadows = shadows, Bounds = (min, max) };
     }
+
+    private static int MaterialOf(Surface s) => s.HasTint ? -1 : s.Material;
 
     private static Vec3 Average(IReadOnlyList<Vec3> pts)
     {
@@ -122,12 +126,13 @@ public sealed class ModelMesh
             Emission = emission,
             Role = isWall ? FaceRole.WallTop : role,
             Entity = s.Entity,
+            Material = isWall ? -1 : MaterialOf(s),
             Center = Average(top),
         });
         if (p.Y0 > 0.02)
         {
             var bottom = poly.Reverse().Select(v => new Vec3(v.X, p.Y0, v.Y)).ToArray();
-            faces.Add(new MeshFace { Points = bottom, Normal = -Vec3.UnitY, Albedo = albedo, Emission = emission, Role = role == FaceRole.Rug ? FaceRole.Solid : role, Entity = s.Entity, Center = Average(bottom) });
+            faces.Add(new MeshFace { Points = bottom, Normal = -Vec3.UnitY, Albedo = albedo, Emission = emission, Role = role == FaceRole.Rug ? FaceRole.Solid : role, Entity = s.Entity, Material = MaterialOf(s), Center = Average(bottom) });
         }
         if (role == FaceRole.Rug)
         {
@@ -145,10 +150,12 @@ public sealed class ModelMesh
             }
             var n = new Vec3(e.Y, 0, -e.X) / len;
             var sideAlbedo = albedo;
+            var sideMaterial = MaterialOf(s);
             if (isWall)
             {
                 var mid = new Vec3((a.X + b.X) / 2, (p.Y0 + p.Y1) / 2, (a.Y + b.Y) / 2);
-                sideAlbedo = Textures.Average(Materials.All[scene.WallMaterialAt(mid, n)]);
+                sideMaterial = scene.WallMaterialAt(mid, n);
+                sideAlbedo = Textures.Average(Materials.All[sideMaterial]);
             }
             var maxU = isWall ? 0.5 : 0.6;
             var maxV = isWall ? 0.9 : 0.6;
@@ -168,7 +175,7 @@ public sealed class ModelMesh
                     if (iu == nu - 1 && !smooth) edges |= 2;
                     if (iv == nv - 1) edges |= 4;
                     if (iu == 0 && !smooth) edges |= 8;
-                    faces.Add(new MeshFace { Points = q, Normal = n, Albedo = sideAlbedo, Emission = emission, Role = role, Entity = s.Entity, Edges = edges, Center = Average(q) });
+                    faces.Add(new MeshFace { Points = q, Normal = n, Albedo = sideAlbedo, Emission = emission, Role = role, Entity = s.Entity, Material = sideMaterial, Edges = edges, Center = Average(q) });
                 }
             }
         }
@@ -191,7 +198,7 @@ public sealed class ModelMesh
                 Vec3[] dirs = [P(t0, p0), P(t1, p0), P(t1, p1), P(t0, p1)];
                 var pts = dirs.Select(d => sp.Center + d * sp.Radius).ToArray();
                 var n = (dirs[0] + dirs[1] + dirs[2] + dirs[3]).Normalized();
-                faces.Add(new MeshFace { Points = pts, Normal = n, Albedo = albedo, Emission = s.Emission, Role = role, Entity = s.Entity, Edges = 0, Center = sp.Center + n * sp.Radius });
+                faces.Add(new MeshFace { Points = pts, Normal = n, Albedo = albedo, Emission = s.Emission, Role = role, Entity = s.Entity, Material = MaterialOf(s), Edges = 0, Center = sp.Center + n * sp.Radius });
             }
         }
     }

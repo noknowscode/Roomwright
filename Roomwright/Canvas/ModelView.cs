@@ -290,7 +290,7 @@ public sealed partial class ModelView : UserControl
         vm.DocumentChanged += Redraw;
         vm.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(EditorViewModel.Selection) or nameof(EditorViewModel.Tool) or nameof(EditorViewModel.Stage))
+            if (e.PropertyName is nameof(EditorViewModel.Selection) or nameof(EditorViewModel.Tool) or nameof(EditorViewModel.Stage) or nameof(EditorViewModel.HighlightMaterialId))
             {
                 Redraw();
             }
@@ -347,7 +347,8 @@ public sealed partial class ModelView : UserControl
         _surface.Show(new ModelFrame(scene, _pose, Straight, CanvasTheme.Current(ActualTheme == ElementTheme.Dark),
             selected, Index(_hover), ghost, conflict, FrameAspect, Style: _style, Finish: _finish, FinishUniform: _finishUniform,
             Gizmo: _gizmo, ActiveHandle: _handle, Sunlight: light,
-            SunPath: sunPath is null ? null : sunPath with { Hover = _sunHover, Active = _mode == Mode.Sun, Opacity = light }));
+            SunPath: sunPath is null ? null : sunPath with { Hover = _sunHover, Active = _mode == Mode.Sun, Opacity = light },
+            HighlightMaterial: Vm.HighlightMaterialId is { } m && Materials.Exists(m) ? Materials.IndexOf(m) : -1));
     }
 
     private static int IndexOf(RenderScene scene, Entity e)

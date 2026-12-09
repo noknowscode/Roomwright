@@ -57,6 +57,9 @@ public sealed partial class EditorViewModel : ObservableObject
     [ObservableProperty] public partial SnapSettings Snap { get; set; } = new();
     [ObservableProperty] public partial string? PlacingCatalogId { get; set; }
     [ObservableProperty] public partial string? PaintMaterialId { get; set; }
+
+    /// <summary>A finish hovered on the sample board: the 3D view outlines every surface that wears it.</summary>
+    [ObservableProperty] public partial string? HighlightMaterialId { get; set; }
     [ObservableProperty] public partial SaveState SaveState { get; set; } = SaveState.Saved;
     [ObservableProperty] public partial string Hint { get; set; }
     [ObservableProperty] public partial string CursorText { get; set; } = "";

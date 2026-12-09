@@ -29,6 +29,9 @@ public sealed record MaterialField(string Label, Func<string> Get, Action<string
 
 public sealed record NoteField(string Text) : Field("");
 
+/// <summary>The scheme's finishes as a sample board; hovering a sample finds it in the model, a click paints with it.</summary>
+public sealed record SampleBoardField(Func<IReadOnlyList<Sample>> Get) : Field("");
+
 public sealed record ActionsField(IReadOnlyList<InspectorAction> Actions) : Field("");
 
 public sealed record InspectorAction(string Label, string Glyph, Action Run, bool Destructive = false);
@@ -264,7 +267,8 @@ public static class Inspector
             new MaterialField("Window frames", () => Edits.FinishOf(Doc(vm), Scheme.FrameKey, Materials.DefaultFrame), v => vm.Commit(Edits.SetFinish(Doc(vm), Scheme.FrameKey, v), "Set frame finish"), [MaterialGroup.Metal, MaterialGroup.Wood]),
             new MaterialField("Doors", () => Edits.FinishOf(Doc(vm), Scheme.DoorKey, Materials.DefaultDoor), v => vm.Commit(Edits.SetFinish(Doc(vm), Scheme.DoorKey, v), "Set door finish"), [MaterialGroup.Wood, MaterialGroup.Metal]),
         };
+        var board = new List<Field> { new SampleBoardField(() => SampleBoard.For(Doc(vm))) };
         return new InspectorContent($"scheme:{Doc(vm).ActiveSchemeId}:{schemes.Length}", Doc(vm).ActiveScheme.Name, "Finish scheme",
-            [new("Scheme", scheme), new("Daylight", light), new("Lamps and exposure", lamps), new("Doors and windows", openings)]);
+            [new("Sample board", board), new("Scheme", scheme), new("Daylight", light), new("Lamps and exposure", lamps), new("Doors and windows", openings)]);
     }
 }

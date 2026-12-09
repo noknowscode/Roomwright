@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Documents;
 using Roomwright.Canvas;
 using Roomwright.Core.Catalog;
 using Roomwright.Core.Editing;
@@ -30,7 +31,7 @@ public sealed partial class InspectorView : UserControl
         vm.DocumentChanged += Refresh;
         vm.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(EditorViewModel.Selection) or nameof(EditorViewModel.Stage))
+            if (e.PropertyName is nameof(EditorViewModel.Selection) or nameof(EditorViewModel.Stage) or nameof(EditorViewModel.PaintMaterialId))
             {
                 Refresh();
             }
@@ -67,6 +68,11 @@ public sealed partial class InspectorView : UserControl
     {
         _root.Children.Clear();
         _refreshers.Clear();
+        if (_vm is not null)
+        {
+            // A rebuilt panel has nothing under the pointer.
+            _vm.HighlightMaterialId = null;
+        }
 
         var header = new StackPanel { Spacing = 2 };
         header.Children.Add(new TextBlock { Text = content.Title, Style = StyleOf("PanelTitleStyle") });
@@ -135,6 +141,7 @@ public sealed partial class InspectorView : UserControl
         ToggleField f => BuildToggle(f),
         SliderField f => BuildSlider(f),
         MaterialField f => BuildMaterial(f),
+        SampleBoardField f => BuildSampleBoard(f),
         NoteField f => new TextBlock { Text = f.Text, Style = StyleOf("CaptionTextStyle"), FontSize = 12, LineHeight = 17 },
         ActionsField f => BuildActions(f),
         _ => new TextBlock(),
@@ -357,6 +364,190 @@ public sealed partial class InspectorView : UserControl
             flyout.ShowAt(button);
         };
         return Row(f.Label, button);
+    }
+
+    /// <summary>
+    /// The sample board: the leading floor and wall share the first row, the other floors and walls the
+    /// second, then the chips six to a row, each keyed with its schedule code. The line underneath reads
+    /// out the sample under the pointer (or keyboard focus), like a drawing's title block.
+    /// </summary>
+    private UIElement BuildSampleBoard(SampleBoardField f)
+    {
+        const int Columns = 6;
+        const string Idle = "Hover a sample to find it in the model · click to paint with it";
+        var root = new StackPanel { Spacing = 10 };
+        var board = new Grid { RowSpacing = 6, ColumnSpacing = 6 };
+        for (var i = 0; i < Columns; i++)
+        {
+            board.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        }
+        var legend = new TextBlock { Style = StyleOf("CaptionTextStyle"), FontSize = 12, LineHeight = 17, TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis, MinHeight = 34 };
+        root.Children.Add(board);
+        root.Children.Add(legend);
+
+        var rings = new List<(Sample Sample, Border Ring)>();
+        string? signature = null;
+        var radius = (CornerRadius)Application.Current.Resources["Radius100CornerRadius"];
+        var mono = (FontFamily)Application.Current.Resources["MonoFontFamily"];
+
+        void ShowLegend(Sample? s)
+        {
+            legend.Inlines.Clear();
+            if (s is null)
+            {
+                legend.Inlines.Add(new Run { Text = rings.Count == 0 ? "Draw a room to start the board: its floor and walls come first." : Idle });
+                return;
+            }
+            legend.Inlines.Add(new Run { Text = s.Code + "  ", FontFamily = mono, Foreground = Res("PrimaryBrush") });
+            legend.Inlines.Add(new Run { Text = Materials.Get(s.MaterialId).Name, Foreground = Res("OnSurfaceBrush") });
+            legend.Inlines.Add(new Run { Text = " — " + s.Where });
+        }
+
+        void Hover(Sample s, bool on)
+        {
+            ShowLegend(on ? s : null);
+            if (_vm is null)
+            {
+                return;
+            }
+            if (on)
+            {
+                _vm.HighlightMaterialId = s.MaterialId;
+            }
+            else if (_vm.HighlightMaterialId == s.MaterialId)
+            {
+                _vm.HighlightMaterialId = null;
+            }
+        }
+
+        bool Active(Sample s) => _vm is { Tool: Tool.Paint } vm && vm.PaintMaterialId == s.MaterialId;
+
+        void Ring(Border ring, Sample s)
+        {
+            var active = Active(s);
+            ring.BorderThickness = new Thickness(active ? 2 : 1);
+            ring.BorderBrush = active ? Res("PrimaryBrush") : Res("OutlineVariantBrush");
+        }
+
+        Button Tile(Sample s, bool large, int thumb)
+        {
+            var swatch = new Grid();
+            swatch.Children.Add(new Image { Source = Thumbnails.Material(s.MaterialId, thumb), Stretch = Stretch.UniformToFill });
+            if (large)
+            {
+                // The schedule code on a paper tag, as pinned samples are labelled.
+                swatch.Children.Add(new Border
+                {
+                    Background = Res("SurfaceBrush"),
+                    CornerRadius = (CornerRadius)Application.Current.Resources["Radius050CornerRadius"],
+                    Padding = new Thickness(4, 1, 4, 1),
+                    Margin = new Thickness(5),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Child = new TextBlock { Text = s.Code, FontFamily = mono, FontSize = 10, Foreground = Res("OnSurfaceBrush") },
+                });
+            }
+            var ring = new Border { CornerRadius = radius, Child = swatch };
+            Ring(ring, s);
+            rings.Add((s, ring));
+            UIElement content = ring;
+            if (!large)
+            {
+                var stack = new StackPanel { Spacing = 3 };
+                ring.Height = 40;
+                stack.Children.Add(ring);
+                stack.Children.Add(new TextBlock { Text = s.Code, FontFamily = mono, FontSize = 10, Style = StyleOf("MonoTextStyle"), HorizontalAlignment = HorizontalAlignment.Center });
+                content = stack;
+            }
+            var button = new Button { Style = StyleOf("PlainButtonStyle"), Content = content };
+            AutomationProperties.SetName(button, $"{s.Code} {Materials.Get(s.MaterialId).Name}: {s.Where}. Paint with it.");
+            button.PointerEntered += (_, _) => Hover(s, true);
+            button.PointerExited += (_, _) => Hover(s, false);
+            button.GotFocus += (_, _) => Hover(s, true);
+            button.LostFocus += (_, _) => Hover(s, false);
+            var id = s.MaterialId;
+            button.Click += (_, _) => _vm?.StartPainting(id);
+            return button;
+        }
+
+        void Place(FrameworkElement e, int row, int column, int span)
+        {
+            Grid.SetRow(e, row);
+            Grid.SetColumn(e, column);
+            Grid.SetColumnSpan(e, span);
+            board.Children.Add(e);
+        }
+
+        void Update()
+        {
+            var samples = f.Get();
+            var sig = string.Join("|", samples.Select(s => $"{s.Code}:{s.MaterialId}:{s.Where}"));
+            if (sig == signature)
+            {
+                foreach (var (s, ring) in rings)
+                {
+                    Ring(ring, s);
+                }
+                return;
+            }
+            signature = sig;
+            board.Children.Clear();
+            board.RowDefinitions.Clear();
+            rings.Clear();
+            var large = samples.Where(s => s.Large).ToList();
+            var chips = samples.Where(s => !s.Large).ToList();
+            var row = 0;
+            void AddRow(double height)
+            {
+                board.RowDefinitions.Add(new RowDefinition { Height = height > 0 ? new GridLength(height) : GridLength.Auto });
+            }
+
+            // Row one: the leading floor wide, the leading wall beside it.
+            var floor = large.FirstOrDefault(s => s.Code.StartsWith("FL", StringComparison.Ordinal));
+            var wall = large.FirstOrDefault(s => s.Code.StartsWith("WL", StringComparison.Ordinal));
+            if (floor is not null || wall is not null)
+            {
+                AddRow(92);
+                if (floor is not null)
+                {
+                    Place(Tile(floor, true, 192), row, 0, wall is null ? Columns : 4);
+                }
+                if (wall is not null)
+                {
+                    Place(Tile(wall, true, 128), row, floor is null ? 0 : 4, floor is null ? Columns : 2);
+                }
+                row++;
+            }
+            // Then the other floors and walls, three to a row.
+            var rest = large.Where(s => s != floor && s != wall).ToList();
+            for (var i = 0; i < rest.Count; i += 3)
+            {
+                AddRow(58);
+                var chunk = rest.Skip(i).Take(3).ToList();
+                var span = Columns / chunk.Count;
+                for (var j = 0; j < chunk.Count; j++)
+                {
+                    Place(Tile(chunk[j], true, 128), row, j * span, span);
+                }
+                row++;
+            }
+            // Then the chips.
+            for (var i = 0; i < chips.Count; i += Columns)
+            {
+                AddRow(0);
+                var chunk = chips.Skip(i).Take(Columns).ToList();
+                for (var j = 0; j < chunk.Count; j++)
+                {
+                    Place(Tile(chunk[j], false, 64), row, j, 1);
+                }
+                row++;
+            }
+            ShowLegend(null);
+        }
+
+        Update();
+        _refreshers.Add(Update);
+        return root;
     }
 
     private static UIElement MaterialPicker(MaterialField f, Action close)
