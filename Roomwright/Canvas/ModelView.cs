@@ -126,6 +126,9 @@ public sealed partial class ModelView : UserControl
     /// <summary>Vertical field of view of the shaded view's overview.</summary>
     public const double PerspectiveFov = 45;
 
+    /// <summary>Room left around the projected model when the blueprint overview fits it.</summary>
+    private const double BlueprintFitMargin = 1.16;
+
     private double LensFov => _style == ModelStyle.Blueprint ? BlueprintFov : PerspectiveFov;
 
     /// <summary>The shift lens applies to the shaded (render) look; the blueprint lens keeps verticals parallel already.</summary>
@@ -311,6 +314,27 @@ public sealed partial class ModelView : UserControl
         var radius = Math.Max(2, new Vec2(b.Item3 - b.Item1, b.Item4 - b.Item2).Length / 2 + 0.6);
         var aspect = Math.Max(0.5, ActualWidth / Math.Max(1, ActualHeight));
         var fov = LensFov;
+        if (_style == ModelStyle.Blueprint)
+        {
+            // The long lens is close to orthographic, so fit the projected box exactly: the sphere
+            // estimate below crops tall, narrow views, where the plan's width sets the fit.
+            var pose = new CameraPose(center, 1, 0.62, 0.62, fov);
+            var cam = new Camera(pose, aspect, false);
+            var top = doc.Walls.Length == 0 ? doc.DefaultWallHeight : doc.Walls.Max(w => w.Height);
+            double x0 = double.MaxValue, x1 = double.MinValue, y0 = double.MaxValue, y1 = double.MinValue;
+            foreach (var x in new[] { b.Item1, b.Item3 })
+            foreach (var z in new[] { b.Item2, b.Item4 })
+            foreach (var y in new[] { 0.0, top })
+            {
+                var d = new Vec3(x, y, z) - center;
+                var u = Vec3.Dot(d, cam.Right);
+                var v = Vec3.Dot(d, cam.Up);
+                (x0, x1, y0, y1) = (Math.Min(x0, u), Math.Max(x1, u), Math.Min(y0, v), Math.Max(y1, v));
+            }
+            var framing = Math.Max(y1 - y0, (x1 - x0) / aspect) * BlueprintFitMargin;
+            var centred = pose with { Target = center + cam.Right * ((x0 + x1) / 2) + cam.Up * ((y0 + y1) / 2) };
+            return WithDistanceFor(centred, framing);
+        }
         var halfV = fov * Math.PI / 360;
         var halfH = Math.Atan(Math.Tan(halfV) * aspect);
         var distance = radius / Math.Sin(Math.Min(halfV, halfH)) * 0.92;
