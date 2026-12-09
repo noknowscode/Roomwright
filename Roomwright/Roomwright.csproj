@@ -31,4 +31,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Roomwright.Tests" />
   </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Roomwright.Core\Roomwright.Core.csproj" />
+  </ItemGroup>
 </Project>

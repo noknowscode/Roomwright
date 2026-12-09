@@ -13,7 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Core is pure .NET (no Uno or Skia types); the tests compile it directly, with no Uno head. -->
-    <Compile Include="..\Roomwright\Core\**\*.cs" LinkBase="Core" />
+    <!-- Core is pure .NET (no Uno or Skia types), so the tests run without a Uno head. -->
+    <ProjectReference Include="..\Roomwright.Core\Roomwright.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The design model, plan analysis, scene building and the path tracer: pure .NET, no Uno or Skia
+    types, so it builds and tests without a UI head.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Roomwright.Core</RootNamespace>
+
+    <!--
+      Always optimized: the path tracer is CPU-bound numeric code that runs about 6x slower in an
+      unoptimized Debug build. Keeping it in its own assembly lets the app stay a normal Debug build,
+      which Uno's Hot Reload and Studio need.
+    -->
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Roomwright.Tests" />
+  </ItemGroup>
+</Project>
