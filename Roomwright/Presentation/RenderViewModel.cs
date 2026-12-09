@@ -39,7 +39,8 @@ public sealed partial class RenderViewModel : ObservableObject
         _editor = editor;
     }
 
-    [ObservableProperty] public partial RenderQuality Quality { get; set; } = RenderQuality.Standard;
+    // The browser traces on one interpreted thread, about 40 times slower: start it at Draft.
+    [ObservableProperty] public partial RenderQuality Quality { get; set; } = OperatingSystem.IsBrowser() ? RenderQuality.Draft : RenderQuality.Standard;
     [ObservableProperty] public partial RenderAspect Aspect { get; set; } = RenderAspect.Landscape;
     [ObservableProperty] public partial bool StraightVerticals { get; set; } = true;
 
@@ -94,10 +95,13 @@ public sealed partial class RenderViewModel : ObservableObject
 
     private static double PredictSeconds(RenderSettings s)
     {
-        // Single-thread cost per path, measured on the sample apartment (optimized build), plus the denoiser.
+        // Single-thread cost per path, measured on the sample apartment (optimized build), plus the
+        // denoiser and the scene preparation. The browser's interpreter measured about 40x slower.
+        var browser = OperatingSystem.IsBrowser();
         var microsecondsPerPath = 1.2 + 1.1 * s.MaxBounces;
-        var threads = OperatingSystem.IsBrowser() ? 1.0 / 25 : RenderJob.Workers * 0.95;
-        return (double)s.Width * s.Height * (s.Passes + 0.6) * microsecondsPerPath / 1e6 / threads;
+        var threads = browser ? 1.0 / 40 : RenderJob.Workers * 0.95;
+        var prepareSeconds = browser ? 40 : 1;
+        return prepareSeconds + (double)s.Width * s.Height * (s.Passes + 0.6) * microsecondsPerPath / 1e6 / threads;
     }
 
     partial void OnStateChanged(RenderState value) => OnPropertyChanged(nameof(IsBusy));

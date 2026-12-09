@@ -26,8 +26,12 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         MainWindow = new Window { Title = "Roomwright" };
-        // The drafting-table layout needs room: open at a comfortable desktop size.
-        MainWindow.AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 900));
+        // The drafting-table layout needs room: open at a comfortable desktop size. A browser tab
+        // keeps its own size (resizing it throws on WebAssembly).
+        if (!OperatingSystem.IsBrowser())
+        {
+            MainWindow.AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 900));
+        }
 #if DEBUG
         // Headless verification runs (Xvfb) set ROOMWRIGHT_NO_STUDIO to skip the Studio connection.
         if (Environment.GetEnvironmentVariable("ROOMWRIGHT_NO_STUDIO") is null)
