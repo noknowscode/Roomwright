@@ -23,6 +23,7 @@ public sealed partial class MainPage : Page
 {
     private readonly ProjectStore _store = new();
     private readonly EditorViewModel _vm;
+    private readonly RenderViewModel _render;
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(6) };
     private readonly List<(ToggleButton Button, Tool Tool)> _railTools = [];
     private Stage? _railStage;
@@ -40,6 +41,27 @@ public sealed partial class MainPage : Page
         Plan.Attach(_vm);
         Model.Attach(_vm);
         Inspector.Attach(_vm);
+
+        _render = new RenderViewModel(_vm);
+        RenderPanel.Attach(_render, _vm);
+        RenderResult.Attach(_render);
+        RenderPanel.RenderRequested += () => _ = StartRenderAsync();
+        RenderPanel.ExportRequested += () => _ = ExportRenderAsync();
+        _render.PropertyChanged += OnRenderChanged;
+        _render.Shots.CollectionChanged += (_, _) =>
+        {
+            BuildResultsStrip();
+            UpdateRenderWorkspace();
+            RenderPanel.Refresh();
+        };
+        BackToCameraButton.Click += (_, _) => _render.ShowingResult = false;
+        LastRenderButton.Click += (_, _) =>
+        {
+            if (_render.Shots.FirstOrDefault() is { } latest)
+            {
+                _render.Pick(latest);
+            }
+        };
 
         _vm.PropertyChanged += OnViewModelChanged;
         _vm.DocumentChanged += OnDocumentChanged;
@@ -94,6 +116,7 @@ public sealed partial class MainPage : Page
         ApplyViewMode();
         UpdateStatus();
         UpdateEmptyState();
+        UpdateRenderWorkspace();
     }
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
@@ -105,6 +128,7 @@ public sealed partial class MainPage : Page
                 BuildRail();
                 UpdateEmptyState();
                 UpdateStatus();
+                UpdateRenderWorkspace();
                 break;
             case nameof(EditorViewModel.Tool):
                 SyncRail();
@@ -402,7 +426,166 @@ public sealed partial class MainPage : Page
             _vm.ViewMode = ViewMode.Model;
         }
         Model.StraightVerticals = vp.StraightVerticals;
+        _render.StraightVerticals = vp.StraightVerticals;
+        _render.ShowingResult = false;
         Model.AnimateTo(vp.Pose);
+    }
+
+    // ── Render stage ───────────────────────────────────────────────────────
+
+    private void OnRenderChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(RenderViewModel.ShowingResult):
+            case nameof(RenderViewModel.State):
+                UpdateRenderWorkspace();
+                break;
+            case nameof(RenderViewModel.Shown):
+            case nameof(RenderViewModel.CompareWith):
+                UpdateResultsSelection();
+                break;
+            case nameof(RenderViewModel.Aspect):
+                UpdateRenderWorkspace();
+                break;
+            case nameof(RenderViewModel.StraightVerticals):
+                Model.StraightVerticals = _render.StraightVerticals;
+                Model.Redraw();
+                break;
+        }
+    }
+
+    /// <summary>Panels, overlays and frame guides for the Render stage, or back to editing.</summary>
+    private void UpdateRenderWorkspace()
+    {
+        var render = _vm.Stage == Stage.Render;
+        Inspector.Visibility = render ? Visibility.Collapsed : Visibility.Visible;
+        RenderPanel.Visibility = render ? Visibility.Visible : Visibility.Collapsed;
+        if (render)
+        {
+            Model.StraightVerticals = _render.StraightVerticals;
+        }
+        Model.FrameAspect = render ? _render.AspectRatio : null;
+
+        var showResult = render && _render.ShowingResult;
+        var wasShown = RenderResult.Visibility == Visibility.Visible;
+        RenderResult.Visibility = showResult ? Visibility.Visible : Visibility.Collapsed;
+        var strip = render && _render.Shots.Count > 0;
+        ResultsStrip.Visibility = strip ? Visibility.Visible : Visibility.Collapsed;
+        RenderResult.BottomInset = strip ? 112 : 0;
+        OverviewButton.Visibility = showResult ? Visibility.Collapsed : Visibility.Visible;
+        EyeLevelButton.Visibility = showResult ? Visibility.Collapsed : Visibility.Visible;
+        BackToCameraButton.Visibility = showResult ? Visibility.Visible : Visibility.Collapsed;
+        LastRenderButton.Visibility = render && !showResult && _render.Shots.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ToastHost.Margin = new Thickness(0, 0, 0, strip ? 136 : 24);
+        if (showResult && !wasShown && !_vm.ReduceMotion)
+        {
+            Entrance.Play(RenderResult);
+        }
+        // A collapsed result view takes the keyboard focus with it, so Esc and Ctrl+Enter would go
+        // nowhere. Hand the focus to the 3D view that replaces it.
+        if (wasShown && !showResult && XamlRoot is { } root && FocusManager.GetFocusedElement(root) is null or RenderView)
+        {
+            Model.Focus(FocusState.Programmatic);
+        }
+        Model.Redraw();
+    }
+
+    private readonly Dictionary<RenderShot, Border> _shotTiles = [];
+
+    private void BuildResultsStrip()
+    {
+        ResultsItems.Children.Clear();
+        _shotTiles.Clear();
+        foreach (var shot in _render.Shots)
+        {
+            var image = new Image
+            {
+                Source = Thumbnails.FromBgra(shot.Result.Image.Pixels, shot.Result.Image.Width, shot.Result.Image.Height),
+                Height = 60,
+                Stretch = Stretch.Uniform,
+            };
+            var label = new TextBlock { Text = $"{shot.Title} · {shot.SchemeName}", FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 140 };
+            var content = new StackPanel { Spacing = 4 };
+            content.Children.Add(image);
+            content.Children.Add(label);
+            var button = new Button { Style = StyleOf("TileButtonStyle"), Content = content, Padding = new Thickness(4) };
+            AutomationProperties.SetName(button, $"{shot.Title}, {shot.Caption}");
+            ToolTipService.SetToolTip(button, $"{shot.Caption}\n{shot.Details}");
+            button.Click += (_, _) => _render.Pick(shot);
+
+            var remove = new MenuFlyoutItem { Text = "Remove", Icon = new FontIcon { Glyph = "\uE74D" } };
+            remove.Click += (_, _) => _render.Remove(shot);
+            var menu = new MenuFlyout();
+            menu.Items.Add(remove);
+            button.ContextFlyout = menu;
+
+            var frame = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2), Child = button };
+            ResultsItems.Children.Add(frame);
+            _shotTiles[shot] = frame;
+        }
+        UpdateResultsSelection();
+    }
+
+    private void UpdateResultsSelection()
+    {
+        foreach (var (shot, frame) in _shotTiles)
+        {
+            frame.BorderBrush = shot == _render.Shown || shot == _render.CompareWith
+                ? (Brush)Application.Current.Resources["PrimaryBrush"]
+                : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        }
+    }
+
+    private async Task StartRenderAsync()
+    {
+        if (_render.IsBusy)
+        {
+            return;
+        }
+        if (_vm.ViewMode == ViewMode.Plan)
+        {
+            _vm.ViewMode = ViewMode.Model;
+        }
+        var pose = Model.FramedPose(_render.AspectRatio);
+        await _render.RenderAsync(pose, ViewNameFor(Model.Pose));
+    }
+
+    /// <summary>The saved viewpoint the camera sits at, or "Custom view".</summary>
+    private string ViewNameFor(CameraPose pose)
+    {
+        foreach (var vp in _vm.Committed.Viewpoints)
+        {
+            var p = vp.Pose;
+            if ((p.Target - pose.Target).Length < 0.02 && Math.Abs(p.Distance - pose.Distance) < 0.02
+                && Math.Abs(p.Yaw - pose.Yaw) < 0.002 && Math.Abs(p.Pitch - pose.Pitch) < 0.002)
+            {
+                return vp.Name;
+            }
+        }
+        return "Custom view";
+    }
+
+    private async Task ExportRenderAsync()
+    {
+        if (_render.Shown is not { } shot)
+        {
+            return;
+        }
+        var frame = _render.ShowNoisy ? shot.Result.Noisy : shot.Result.Image;
+        try
+        {
+            var outcome = await ImageExport.SaveAsync(frame, $"{_vm.ProjectName} - {shot.Title}");
+            if (outcome.Saved)
+            {
+                _vm.ShowToast($"Exported {shot.Title} to {outcome.Where}", null, null);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Export failed: {ex}");
+            _vm.ShowToast($"Couldn't export {shot.Title}: {ex.Message}", "Retry", () => _ = ExportRenderAsync());
+        }
     }
 
     // ── Contextual toolbar ─────────────────────────────────────────────────
@@ -579,6 +762,9 @@ public sealed partial class MainPage : Page
                 case VirtualKey.D:
                     _vm.DuplicateSelectionCommand.Execute(null);
                     break;
+                case VirtualKey.Enter when _vm.Stage == Stage.Render:
+                    _ = StartRenderAsync();
+                    break;
                 default:
                     handled = false;
                     break;
@@ -589,6 +775,24 @@ public sealed partial class MainPage : Page
 
         var construct = _vm.Stage == Stage.Construct;
         var step = shift ? 0.1 : 0.01;
+        if (_vm.Stage == Stage.Render && key == VirtualKey.Escape && (_render.IsBusy || _render.ShowingResult))
+        {
+            if (_render.IsBusy)
+            {
+                _render.Cancel();
+            }
+            else
+            {
+                _render.ShowingResult = false;
+            }
+            e.Handled = true;
+            return;
+        }
+        if (e.Handled)
+        {
+            // A canvas used the key already (the render wipe's arrow keys).
+            return;
+        }
         switch (key)
         {
             case VirtualKey.Escape:

@@ -95,6 +95,14 @@
           </Grid>
           <Grid x:Name="ModelHost" Grid.Column="1" BorderBrush="{ThemeResource OutlineVariantBrush}">
             <canvas:ModelView x:Name="Model" />
+            <!-- Render stage: the result over the camera it was framed from -->
+            <canvas:RenderView x:Name="RenderResult" Visibility="Collapsed" />
+            <Border x:Name="ResultsStrip" Visibility="Collapsed" VerticalAlignment="Bottom" Height="112"
+                    Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,1,0,0">
+              <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="ResultsItems" Orientation="Horizontal" Spacing="8" Padding="12,10,12,10" />
+              </ScrollViewer>
+            </Border>
             <!-- Camera presets -->
             <Border x:Name="CameraBar" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12" CornerRadius="10" Padding="4"
                     Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1">
@@ -104,6 +112,12 @@
                 </Button>
                 <Button x:Name="EyeLevelButton" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Stand in the selected room (or the largest)">
                   <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE7B3;" FontSize="13" /><TextBlock Text="Eye level" FontSize="12" /></StackPanel>
+                </Button>
+                <Button x:Name="LastRenderButton" Visibility="Collapsed" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Show the latest render">
+                  <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE7C3;" FontSize="13" /><TextBlock Text="Latest render" FontSize="12" /></StackPanel>
+                </Button>
+                <Button x:Name="BackToCameraButton" Visibility="Collapsed" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Back to the 3D view to frame another shot (Esc)">
+                  <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE722;" FontSize="13" /><TextBlock Text="Back to camera" FontSize="12" /></StackPanel>
                 </Button>
               </StackPanel>
             </Border>
@@ -158,6 +172,7 @@
 
       <Grid x:Name="PropertiesHost" Grid.Column="3" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1,0,0,0">
         <views:InspectorView x:Name="Inspector" />
+        <views:RenderPanel x:Name="RenderPanel" Visibility="Collapsed" />
       </Grid>
     </Grid>
 

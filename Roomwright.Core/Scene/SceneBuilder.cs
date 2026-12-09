@@ -66,15 +66,19 @@ public sealed class RenderScene
         return found;
     }
 
-    private static readonly Func<Prim, bool> SkipForShadows = p =>
-        p.Surface.Kind is SurfaceKind.Shade or SurfaceKind.Glass or SurfaceKind.Emitter;
-
     /// <summary>True when something opaque lies between the origin and distance <paramref name="tMax"/>.</summary>
     public bool Occluded(in Ray ray, double tMax)
     {
-        Hit hit = default;
-        var t = tMax;
-        return Bvh.Intersect(ray, 1e-4, ref t, ref hit, SkipForShadows) || Ground.Intersect(ray, 1e-4, ref t, ref hit);
+        if (ray.Dir.Y < 0)
+        {
+            Hit hit = default;
+            var t = tMax;
+            if (Ground.Intersect(ray, 1e-4, ref t, ref hit))
+            {
+                return true;
+            }
+        }
+        return Bvh.Occluded(ray, 1e-4, tMax);
     }
 
     /// <summary>Picks the entity under a ray (3D selection).</summary>

@@ -105,6 +105,19 @@ public sealed partial class ModelView : UserControl
     /// <summary>Aspect of the render frame to show as composition guides (Render stage), or null.</summary>
     public double? FrameAspect { get; set; }
 
+    /// <summary>
+    /// The pose that frames exactly the guide rectangle for <paramref name="aspect"/>: same eye and
+    /// centre, with the vertical field of view narrowed to the guide's share of the view height.
+    /// </summary>
+    public CameraPose FramedPose(double aspect)
+    {
+        var w = Math.Max(1, ActualWidth);
+        var h = Math.Max(1, ActualHeight);
+        var guideHeight = ModelPainter.FrameGuideScale * (w / h > aspect ? h : w / aspect);
+        var tan = Math.Tan(_pose.FovDegrees * Math.PI / 360) * guideHeight / h;
+        return _pose with { FovDegrees = Math.Atan(tan) * 360 / Math.PI };
+    }
+
     public event Action? PoseChanged;
 
     public void Attach(EditorViewModel vm)
@@ -128,55 +141,13 @@ public sealed partial class ModelView : UserControl
     /// <summary>The scene for the current camera: walls between the camera and a room are cut down.</summary>
     public RenderScene SceneFor(Project doc, CameraPose pose, bool cutaway = true)
     {
-        var plan = PlanModel.For(doc);
-        var eye = pose.Eye;
-        var inside = plan.RoomAt(eye.ToPlan()) is { } room && eye.Y < room.Info.CeilingHeight;
-        var cut = new HashSet<string>();
-        if (cutaway && !inside && pose.Pitch > 0.1)
-        {
-            var target = pose.Target;
-            foreach (var face in plan.Faces)
-            {
-                if (face.RoomId is null)
-                {
-                    continue;
-                }
-                var mid = (face.A + face.B) / 2;
-                var toEye = new Vec2(eye.X - mid.X, eye.Z - mid.Y).Normalized();
-                if (Vec2.Dot(face.Normal, toEye) < -0.25)
-                {
-                    cut.Add(face.WallId);
-                }
-            }
-        }
-        var hidden = new HashSet<string>();
-        if (cut.Count > 0)
-        {
-            foreach (var item in doc.Items)
-            {
-                if (Furniture.Find(item.CatalogId) is not { Placement: Placement.Wall })
-                {
-                    continue;
-                }
-                foreach (var w in doc.Walls)
-                {
-                    if (cut.Contains(w.Id) && Segment.Distance(w.A, w.B, item.Position) < w.Thickness / 2 + item.Depth / 2 + 0.08)
-                    {
-                        hidden.Add(item.Id);
-                    }
-                }
-            }
-        }
-        var key = string.Join(",", cut.Order()) + "|" + string.Join(",", hidden.Order());
+        var options = cutaway ? Cutaway.For(doc, pose) : null;
+        var key = Cutaway.Key(options);
         if (_sceneCache is { } c && ReferenceEquals(c.Doc, doc) && c.Key == key)
         {
             return c.Scene;
         }
-        var scene = cut.Count == 0 ? RenderScene.For(doc) : SceneBuilder.Build(doc, new SceneOptions(cut, 0.25, Ceilings: false, HiddenItems: hidden));
-        if (cut.Count == 0 && inside == false)
-        {
-            // Without cutaway from outside, ceilings would hide nothing useful: keep the cached full scene.
-        }
+        var scene = options is null ? RenderScene.For(doc) : SceneBuilder.Build(doc, options);
         _sceneCache = (doc, key, scene);
         return scene;
     }

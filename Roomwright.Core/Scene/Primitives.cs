@@ -78,7 +78,10 @@ public struct Aabb
     public readonly Aabb Union(Aabb b) => new(Vec3.Min(Min, b.Min), Vec3.Max(Max, b.Max));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public readonly bool Intersects(in Vec3 o, in Vec3 inv, double tMax)
+    public readonly bool Intersects(in Vec3 o, in Vec3 inv, double tMax) => Intersects(o, inv, tMax, out _);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly bool Intersects(in Vec3 o, in Vec3 inv, double tMax, out double tNear)
     {
         var t1 = (Min.X - o.X) * inv.X;
         var t2 = (Max.X - o.X) * inv.X;
@@ -92,6 +95,7 @@ public struct Aabb
         t2 = (Max.Z - o.Z) * inv.Z;
         tmin = Math.Max(tmin, Math.Min(t1, t2));
         tmax = Math.Min(tmax, Math.Max(t1, t2));
+        tNear = tmin;
         return tmax >= Math.Max(tmin, 0) && tmin < tMax;
     }
 }
@@ -329,7 +333,11 @@ public sealed class GroundPrim : Prim
     }
 }
 
-/// <summary>Bounding volume hierarchy over the finite primitives (median split on the widest axis).</summary>
+/// <summary>
+/// Bounding volume hierarchy over the finite primitives: a binned surface-area-heuristic build, which
+/// suits rooms full of long thin walls far better than a median split, and front-to-back traversal.
+/// <see cref="Occluded"/> is the shadow-ray query: it stops at the first opaque hit.
+/// </summary>
 public sealed class Bvh
 {
     private struct Node
@@ -341,53 +349,156 @@ public sealed class Bvh
         public int Count;
     }
 
+    private const int Bins = 12;
     private readonly Prim[] _prims;
-    private readonly List<Node> _nodes = [];
+    private readonly Node[] _nodes;
 
     public Bvh(IEnumerable<Prim> prims)
     {
         _prims = prims.ToArray();
+        var nodes = new List<Node>(Math.Max(1, _prims.Length * 2));
         if (_prims.Length > 0)
         {
-            Build(0, _prims.Length);
+            Build(nodes, 0, _prims.Length);
         }
+        _nodes = [.. nodes];
     }
 
-    private int Build(int start, int count)
+    private int Build(List<Node> nodes, int start, int count)
     {
         var box = Aabb.Empty;
+        var centroids = Aabb.Empty;
         for (var i = start; i < start + count; i++)
         {
             box = box.Union(_prims[i].Bounds);
+            var c = _prims[i].Bounds.Center;
+            centroids = centroids.Union(new Aabb(c, c));
         }
-        var index = _nodes.Count;
-        _nodes.Add(default);
-        if (count <= 4)
+        var index = nodes.Count;
+        nodes.Add(default);
+        if (count <= 2)
         {
-            _nodes[index] = new Node { Box = box, Left = -1, Right = -1, Start = start, Count = count };
+            nodes[index] = new Node { Box = box, Left = -1, Right = -1, Start = start, Count = count };
             return index;
         }
-        var ext = box.Max - box.Min;
-        var axis = ext.X > ext.Y && ext.X > ext.Z ? 0 : ext.Y > ext.Z ? 1 : 2;
-        Array.Sort(_prims, start, count, Comparer<Prim>.Create((a, b) =>
+
+        // Pick the axis and bin boundary with the lowest SAH cost.
+        var bestAxis = -1;
+        var bestSplit = 0.0;
+        var bestCost = Area(box) * count; // cost of keeping a leaf
+        for (var axis = 0; axis < 3; axis++)
         {
-            var ca = a.Bounds.Center;
-            var cb = b.Bounds.Center;
-            return axis switch { 0 => ca.X.CompareTo(cb.X), 1 => ca.Y.CompareTo(cb.Y), _ => ca.Z.CompareTo(cb.Z) };
-        }));
-        var half = count / 2;
-        var left = Build(start, half);
-        var right = Build(start + half, count - half);
-        _nodes[index] = new Node { Box = box, Left = left, Right = right, Start = 0, Count = 0 };
+            var lo = Axis(centroids.Min, axis);
+            var hi = Axis(centroids.Max, axis);
+            if (hi - lo < 1e-9)
+            {
+                continue;
+            }
+            Span<int> binCount = stackalloc int[Bins];
+            var binBox = new Aabb[Bins];
+            for (var b = 0; b < Bins; b++)
+            {
+                binBox[b] = Aabb.Empty;
+            }
+            for (var i = start; i < start + count; i++)
+            {
+                var b = Math.Min(Bins - 1, (int)((Axis(_prims[i].Bounds.Center, axis) - lo) / (hi - lo) * Bins));
+                binCount[b]++;
+                binBox[b] = binBox[b].Union(_prims[i].Bounds);
+            }
+            for (var split = 1; split < Bins; split++)
+            {
+                var lb = Aabb.Empty;
+                var rb = Aabb.Empty;
+                int lc = 0, rc = 0;
+                for (var b = 0; b < split; b++)
+                {
+                    if (binCount[b] > 0)
+                    {
+                        lb = lb.Union(binBox[b]);
+                        lc += binCount[b];
+                    }
+                }
+                for (var b = split; b < Bins; b++)
+                {
+                    if (binCount[b] > 0)
+                    {
+                        rb = rb.Union(binBox[b]);
+                        rc += binCount[b];
+                    }
+                }
+                if (lc == 0 || rc == 0)
+                {
+                    continue;
+                }
+                var cost = 0.5 * Area(box) + Area(lb) * lc + Area(rb) * rc;
+                if (cost < bestCost)
+                {
+                    bestCost = cost;
+                    bestAxis = axis;
+                    bestSplit = lo + (hi - lo) * split / Bins;
+                }
+            }
+        }
+
+        if (bestAxis < 0)
+        {
+            if (count <= 6)
+            {
+                nodes[index] = new Node { Box = box, Left = -1, Right = -1, Start = start, Count = count };
+                return index;
+            }
+            // Everything shares a centroid: split by order.
+            bestAxis = 0;
+            bestSplit = double.NaN;
+        }
+
+        int mid;
+        if (double.IsNaN(bestSplit))
+        {
+            mid = start + count / 2;
+        }
+        else
+        {
+            var axis = bestAxis;
+            var split = bestSplit;
+            mid = start;
+            for (var i = start; i < start + count; i++)
+            {
+                if (Axis(_prims[i].Bounds.Center, axis) < split)
+                {
+                    (_prims[i], _prims[mid]) = (_prims[mid], _prims[i]);
+                    mid++;
+                }
+            }
+            if (mid == start || mid == start + count)
+            {
+                mid = start + count / 2;
+            }
+        }
+
+        var left = Build(nodes, start, mid - start);
+        var right = Build(nodes, mid, start + count - mid);
+        nodes[index] = new Node { Box = box, Left = left, Right = right };
         return index;
     }
 
+    private static double Axis(Vec3 v, int axis) => axis switch { 0 => v.X, 1 => v.Y, _ => v.Z };
+
+    private static double Area(Aabb b)
+    {
+        var e = b.Max - b.Min;
+        return e.X < 0 ? 0 : 2 * (e.X * e.Y + e.Y * e.Z + e.Z * e.X);
+    }
+
+    /// <summary>Closest hit between <paramref name="tMin"/> and <paramref name="tMax"/>, optionally skipping some primitives.</summary>
     public bool Intersect(in Ray ray, double tMin, ref double tMax, ref Hit hit, Func<Prim, bool>? skip = null)
     {
-        if (_nodes.Count == 0)
+        if (_nodes.Length == 0)
         {
             return false;
         }
+        var o = ray.Origin;
         var inv = new Vec3(1 / ray.Dir.X, 1 / ray.Dir.Y, 1 / ray.Dir.Z);
         Span<int> stack = stackalloc int[64];
         var sp = 0;
@@ -395,8 +506,8 @@ public sealed class Bvh
         var found = false;
         while (sp > 0)
         {
-            var node = _nodes[stack[--sp]];
-            if (!node.Box.Intersects(ray.Origin, inv, tMax))
+            ref readonly var node = ref _nodes[stack[--sp]];
+            if (!node.Box.Intersects(o, inv, tMax, out _))
             {
                 continue;
             }
@@ -414,13 +525,76 @@ public sealed class Bvh
                         found = true;
                     }
                 }
+                continue;
             }
-            else if (sp < 62)
+            // Visit the nearer child first so later boxes are culled by the closer hit.
+            var hl = _nodes[node.Left].Box.Intersects(o, inv, tMax, out var tl);
+            var hr = _nodes[node.Right].Box.Intersects(o, inv, tMax, out var tr);
+            if (hl && hr)
+            {
+                if (tl <= tr)
+                {
+                    stack[sp++] = node.Right;
+                    stack[sp++] = node.Left;
+                }
+                else
+                {
+                    stack[sp++] = node.Left;
+                    stack[sp++] = node.Right;
+                }
+            }
+            else if (hl)
             {
                 stack[sp++] = node.Left;
+            }
+            else if (hr)
+            {
                 stack[sp++] = node.Right;
             }
         }
         return found;
+    }
+
+    /// <summary>True when an opaque primitive lies on the ray before <paramref name="tMax"/>. Lamp shades, glass and bulbs let light through.</summary>
+    public bool Occluded(in Ray ray, double tMin, double tMax)
+    {
+        if (_nodes.Length == 0)
+        {
+            return false;
+        }
+        var o = ray.Origin;
+        var inv = new Vec3(1 / ray.Dir.X, 1 / ray.Dir.Y, 1 / ray.Dir.Z);
+        Span<int> stack = stackalloc int[64];
+        var sp = 0;
+        stack[sp++] = 0;
+        Hit hit = default;
+        while (sp > 0)
+        {
+            ref readonly var node = ref _nodes[stack[--sp]];
+            if (!node.Box.Intersects(o, inv, tMax, out _))
+            {
+                continue;
+            }
+            if (node.Left < 0)
+            {
+                for (var i = node.Start; i < node.Start + node.Count; i++)
+                {
+                    var p = _prims[i];
+                    if (p.Surface.Kind is SurfaceKind.Shade or SurfaceKind.Glass or SurfaceKind.Emitter)
+                    {
+                        continue;
+                    }
+                    var t = tMax;
+                    if (p.Intersect(ray, tMin, ref t, ref hit))
+                    {
+                        return true;
+                    }
+                }
+                continue;
+            }
+            stack[sp++] = node.Left;
+            stack[sp++] = node.Right;
+        }
+        return false;
     }
 }

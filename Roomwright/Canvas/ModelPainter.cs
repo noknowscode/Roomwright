@@ -203,11 +203,14 @@ public sealed class ModelPainter : IDisposable
         _shadow.MaskFilter = null;
     }
 
+    /// <summary>The render frame guide's size relative to the largest rectangle of its aspect that fits.</summary>
+    public const double FrameGuideScale = 0.92;
+
     private void DrawFrameGuides(SKCanvas c, float width, float height, double aspect, CanvasTheme t)
     {
         var (fw, fh) = width / height > aspect ? (height * aspect, (double)height) : (width, width / aspect);
-        fw *= 0.92;
-        fh *= 0.92;
+        fw *= FrameGuideScale;
+        fh *= FrameGuideScale;
         var r = SKRect.Create((float)((width - fw) / 2), (float)((height - fh) / 2), (float)fw, (float)fh);
         _fill.Color = CanvasTheme.WithAlpha(t.Background, 0.55);
         c.Save();
