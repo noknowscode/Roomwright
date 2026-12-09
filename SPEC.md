@@ -515,3 +515,177 @@ Test against the brief: intrinsic (it's the product's own data: your windows, yo
 - Should finished renders be presented as prints (a caption strip with viewpoint, time, scheme, passes), the photograph stage's own artifact?
 - Should Construct's plan open with a plotter-style draw-in on first launch, or does that delay work?
 - Light patches land on floors only; should low sun also paint the far walls?
+
+# Addendum: Study (space planning)
+
+The brief for this pass: turn Roomwright from a drawing-and-decorating tool into a place to *study* a home before committing to it. Define the shell and its fixed constraints, state what the home has to do, test layouts against both, and see the result in plan, section, 3D and at eye level.
+
+## Where it stands
+
+- **The shell is walls, openings and rooms.** There are no columns, stairs or fixed elements, and nothing says which walls carry load.
+- **Rooms have names, not uses.** The app can't tell a bedroom from a study, so it can't say whether a room works.
+- **Nothing is checked.** You can put an island 68 cm from the kitchen run, block a door swing with a wardrobe or leave the bath without a WC; the drawing looks the same either way. The sample has both of the first and the last.
+- **One layout at a time.** Schemes compare finishes on the same layout; there's no way to try two arrangements and compare them.
+- **Views stop at plan and 3D.** No section, and "Eye level" is a fixed pose you can't move through.
+
+## Point of view
+
+**Study is where the drawing starts answering back.** Architects test a brief against a shell with *test fits*: alternative layouts sketched over the base plan, each checked for circulation, clearances and access. Roomwright makes that loop direct: the shell is the base drawing, the brief is a short list of numbers, and every layout, yours or a generated one, is drawn with the space it needs and checked as you move it.
+
+The stages become **Construct → Study → Furnish → Refine → Render**: paper, then the analysis on top of it, then clay, light and the photograph.
+
+## Signature: the space between things
+
+Space planning is about the space *around* objects, which no drawing shows until you draw it. Study draws it the way a planner does on trace:
+
+- **Clearance envelopes:** the dashed zone each piece needs in front of it (a wardrobe's 900 mm, a kitchen aisle's 1000 mm), with its depth written on it.
+- **The circulation route:** a dashed line with arrowheads from the entrance to every room, kept to the middle of the free floor.
+- **Pinch points as dimension strings:** where the route narrows below its target, the clear width is drawn as the app's own dimension string, ticks and figure, in the error colour ("680").
+- **Turning circles:** the 1500 mm circle drawn where it fits in each room, or a hatched one where the largest circle falls short, with its diameter.
+
+It reuses the system's typographic signature (the dimension string) for the analysis itself, it's legible at 24 px (a dashed box with a number), and it's composed at full size (a whole plan annotated like a planner's markup).
+
+## Architecture Brief
+
+- **Module structure:**
+  - Core gains `Roomwright.Core.Analysis`: pure functions over a `Project`, with no UI dependencies, each covered by tests.
+    - `FloorGrid`: the plan rasterised at 5 cm into outside, wall, obstruction and free cells, with door cells marked.
+    - `Clearance`: an exact Euclidean distance transform over the free cells, so every cell knows how far it is from the nearest obstruction.
+    - `Circulation`: routes from the entrance to each room, bottleneck widths and pinch points, for walking and wheelchair widths.
+    - `Checks`: the issue list.
+    - `TestFit`: the layout generator.
+    - `Standards`: every threshold with its name and source.
+  - The app gains a Study stage (panels and plan overlays), column, stair and section tools, and a walk mode in the 3D view.
+- **Data model** (format version 2; version 1 files load unchanged):
+  - `Project.Columns`: `Column(Id, Position, Width, Depth, Rotation, Round)`.
+  - `Project.Stairs`: `Stair(Id, Start, Rotation, Width, Length, Risers)`. Straight flights going up from `Start` along the rotation.
+  - `Project.Brief`: occupants, bedrooms, dining seats, desks, storage and a step-free target.
+  - `Project.Section`: the section line, or none.
+  - `Wall.Structural`: a load-bearing wall. It is drawn in poché, and room dimension edits move the other side.
+  - `RoomInfo.Uses`: flags for living, kitchen, dining, sleeping, bathing, work, storage and hall. Old files infer them from the room name.
+  - Catalog entries gain a `Clearance(Front, Sides, Back)` and a list of companions allowed inside it (chairs at a table, nightstands beside a bed). The catalog gains a WC and a shower.
+  - Decision: columns, stairs and the brief are first-class records. Reason: analysis, drawing and the renderer all need them, and the existing immutable snapshot model takes new arrays for free (undo, autosave, preview). Tradeoff: the file format moves to version 2, so an older build refuses a newer file rather than dropping its columns silently.
+- **State model:**
+  - The brief, room uses, columns, stairs and section are document state: edits preview and commit through `Vm.Preview`/`Vm.Commit` like every other edit.
+  - Analysis is derived: `Analysis.For(project)` is cached per immutable project, the way `PlanModel.For` is, so the plan, the checks list and the 3D view share one computation per document version.
+  - Generated test fits live in the view model until one is applied. Applying is one undo step ("Apply test fit B").
+  - Overlay toggles are view state.
+- **Navigation:** five stages, keys 1–5. Study opens on the plan; Split and 3D still work there. Other stages show a checks count in the status bar that jumps to Study.
+- **Services:** none new. The generator and the analysis run synchronously on the UI thread, at about 20 ms for the sample; past that budget they would move to a background task with cancellation.
+- **Parametric behaviour:**
+  - A rectangular room's width and depth are inspector fields. Editing one moves a wall and stretches the rooms on both sides; a structural wall stays put and the opposite wall moves instead.
+  - Furniture hugging a wall that moves goes with it (within 5 cm of its face at the start of the edit), and so do openings, which already ride their wall. The same rule applies when a wall is dragged on the plan.
+- **Section:**
+  - A vertical cut plane defined by a line on the plan and a look direction. The 3D mesh is clipped against it face by face (Sutherland–Hodgman), so the painter's algorithm is unchanged.
+  - Cut walls, columns and the floor slab get solid caps computed from their footprints, with openings left open.
+  - The "Section" view is the same scene seen square-on through the blueprint lens, with level dimensions drawn as dimension strings.
+- **Walk:**
+  - A first-person camera at 1.6 m: drag to look, WASD or the arrow keys to move, and double-click to walk to a spot.
+  - Movement is refused into cells with less than 0.25 m clearance, using the same `FloorGrid`.
+- **Platform constraints:** CPU only, the same on desktop and WebAssembly. A 20 × 15 m plan is 120,000 cells; the distance transform is linear in cells.
+- **Validation:**
+  - Unit tests pin the grid, distance transform, routes, turning circles, every check on small hand-built plans, the sample's known issues, format v1 loading, and the generator's guarantees (no overlaps, no blocked doors, deterministic for a seed).
+  - Runtime checks on desktop (light, dark, 1024×768) and WebAssembly.
+
+## Design Brief
+
+- **Visual direction:** the analysis is drawn as a planner's markup on the base plan, using drawing conventions only: dashed envelopes, arrowed routes, dimension strings and hatching. No new colours.
+- **Colour roles:**
+  - The route and envelopes that pass use `Primary` (ink blue).
+  - Pinch points, conflicts and failed circles use `Error`, always with a second cue: a 45° hatch at 6 px pitch, and a figure where there is a measurement.
+  - Warnings use `Tertiary` (brass) with a dashed outline.
+  - Turning circles that fit use `Primary` at 1 px, dashed 4/3, with "Ø1500" in mono 10.
+- **Shell drawing conventions:**
+  - **Columns:** solid poché.
+  - **Structural walls:** solid poché; non-structural walls keep the current fill.
+  - **Stairs:** treads at their going, a walking line with an arrow and "UP", and the 45° break line at the plan's cut height, past which the treads are dashed.
+- **Study layout:**
+  - Left pane: **The brief**. The numbers that define what the home must do, then each room with its use chips.
+  - Canvas: the plan, with a layer bar at the top (Routes · Clearances · Access · Areas), in the same chrome as Refine's scheme bar.
+  - Right pane: **Checks** first: a one-line verdict ("4 to fix · 3 to review"), then issues grouped by category, each with its figure in mono ("680 mm clear, needs 900"). Below that, **Test fits**: a Generate button, then option cards with a small plan, three figures (issues, free floor, longest route) and "Use this layout".
+- **Areas layer:** each room label gains net floor, free floor and the turning-circle verdict in mono; unreachable floor (dead space) gets a light hatch.
+- **Section drawing:**
+  - Cut walls and the slab in poché, everything beyond in the blueprint shading.
+  - Level dimensions at the side: floor ±0, ceiling height, and window sill and head heights.
+- **Typography:** unchanged ramp. Every measurement is mono, in millimetres for clearances and in metres for areas and lengths, as elsewhere.
+- **Responsive:** at 1024 wide, the right pane stays 300 px and the layer bar wraps its labels to icons with tooltips.
+
+## Interaction Brief
+
+- **Flows:**
+  - Construct: draw the shell; place columns (K) and stairs (T); mark walls structural in the inspector.
+  - Study:
+    - Set the brief and room uses; the checks update live.
+    - Click an issue: the plan pans to it and pulses its markup once.
+    - Generate test fits, hover a card to preview it on the plan, and press "Use this layout" to commit it.
+  - Furnish: fine-tune; envelopes appear around the piece being dragged, and the conflicts it would cause show before release.
+- **Input:**
+  - Keys 1–5 switch stages. In Construct, K places a column, T a stair and X draws a section line; in the 3D view, G toggles walk mode. Esc leaves any of them.
+  - Stairs place like items: click to place, R to rotate, and drag the end handle to set the length.
+- **Empty states:**
+  - No rooms: "Draw a room in Construct to study it."
+  - No uses set: the brief lists the rooms with "Set a use" chips.
+  - No issues: "Nothing to fix. Routes reach every room at 900 mm."
+- **Loading:** analysis is synchronous. The generator shows "Testing layouts…" on the button when it runs past 150 ms.
+- **Errors:** none new. Numeric fields clamp (occupants 1–12, risers 3–24) and say so in the field's description.
+- **Motion:**
+  - Locating an issue moves the camera over 520 ms (`CameraMs`, `EaseInOut`), then pulses the markup once (opacity 1→0.4→1 over 600 ms).
+  - Hovering a test-fit card cross-fades the plan's furniture over 150 ms (`EaseHover`).
+  - Walk moves at 1.2 m/s.
+  - Reduced motion: cuts instead of moves, no pulse.
+- **Feedback:**
+  - Checks never block an edit.
+  - A Furnish drag shows the dragged piece's envelope, and the issues it would add, live.
+  - The status bar count changes as you edit.
+- **Accessibility:**
+  - Every overlay has a text equivalent in the checks list.
+  - Issues are buttons with full names ("Kitchen aisle: 680 mm clear, needs 1000").
+  - Pass and fail are never carried by colour alone (hatch, figure and dash pattern).
+  - Walk mode has a keyboard path.
+- **Runtime checks:**
+  - Sample checks: kitchen aisle, missing WC, door swings.
+  - Locate an issue.
+  - Generate and apply a test fit; undo it.
+  - Edit a room width with furniture following.
+  - Place a column and a stair.
+  - Section through the bedroom.
+  - Walk from the entrance to the bedroom.
+  - Dark theme, 1024×768 and WebAssembly.
+
+## Standards (simplified)
+
+Thresholds are rules of thumb drawn from published standards, named in the app as a study aid and not as a code review.
+
+| Rule | Value | Source |
+|---|---|---|
+| Walking route clear width | 600 mm min | Common planning practice |
+| Accessible route clear width | 900 mm | ADA 2010 §403.5.1 (915 mm), rounded |
+| Door clear width (accessible) | 800 mm | ADA 2010 §404.2.3 (815 mm), rounded |
+| Turning circle | Ø1500 mm | ADA 2010 §304.3.1 (1525 mm), rounded |
+| Kitchen work aisle | 1000 mm | NKBA guideline (1070 mm for one cook) |
+| Bed access | 600 mm sides and foot | Common planning practice |
+| Wardrobe / fridge front | 900 mm | Door swing and standing room |
+| Dining chair pull-out | 900 mm from table edge | Common planning practice |
+| WC front | 600 mm | NKBA (535 mm min, 760 mm recommended) |
+| Single bedroom | 7.5 m², 2.15 m wide | UK Nationally Described Space Standard (2015) |
+| Double bedroom | 11.5 m², 2.75 m wide | UK Nationally Described Space Standard (2015) |
+| Stair riser / going | 150–190 / 250–300 mm, 2R+G 600–650 mm | Blondel's rule; common residential codes |
+| Stair width | 860 mm min | Common residential codes |
+
+## Implementation Plan
+
+1. Model: columns, stairs, structural walls, room uses, brief, section line, clearances and the new catalog pieces; format v2 with a v1 load test. Commit.
+2. Analysis: grid, distance transform, circulation, turning circles and areas, with tests. Then the checks, with tests on small plans and on the sample. Commit each.
+3. The Study stage: five stages, the brief, the checks list with locate, and the plan overlays. Commit.
+4. Construct: column and stair tools, their drawing in plan and 3D, and the renderer. Commit.
+5. Test fits: generator with tests, then the cards, preview and apply. Commit.
+6. Parametric rooms: width and depth fields, with furniture following its wall on edits and drags. Commit.
+7. Section cut and section view, then walk mode. Commit each.
+8. Verify, update the README and this addendum, push.
+
+## Unresolved Questions
+
+- Test fits arrange furniture inside the shell you drew; they don't move partition walls. Should a later pass generate partition options (for example, one bedroom against two)?
+- Generated options are kept only until you leave Study. Should options be saved with the project, like schemes?
+- The project is a single storey: a stair leads up through the ceiling, and nothing models the floor above. Is multi-storey in scope?
+- Spatial scanning (LiDAR room capture) isn't part of Roomwright; the shell is drawn. Should a scan import be on the roadmap?
