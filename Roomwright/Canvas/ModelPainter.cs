@@ -1,5 +1,6 @@
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
+using Roomwright.Core.Plan;
 using Roomwright.Core.Rendering;
 using Roomwright.Core.Scene;
 using SkiaSharp;
@@ -28,7 +29,8 @@ public sealed record ModelFrame(
     ModelStyle Style = ModelStyle.Shaded,
     bool Clay = false,
     ModelGizmo? Gizmo = null,
-    GizmoHandle ActiveHandle = GizmoHandle.None);
+    GizmoHandle ActiveHandle = GizmoHandle.None,
+    double Sunlight = 0);
 
 /// <summary>
 /// The 3D preview: a painter's-algorithm renderer over the scene the path tracer uses. Flat shading
@@ -48,6 +50,9 @@ public sealed class ModelPainter : IDisposable
     private readonly SKPathEffect _dash = SKPathEffect.CreateDash([4, 3], 0);
     private readonly List<SKPoint> _dotPoints = [];
     private readonly SKMaskFilter _shadedBlur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 6);
+    private readonly SKPaint _sun = new() { IsAntialias = true, Style = SKPaintStyle.Fill, BlendMode = SKBlendMode.Screen };
+    private SKMaskFilter? _sunBlur;
+    private float _sunSigma;
     private SKMaskFilter? _tightBlur;
     private SKMaskFilter? _wideBlur;
     private (float Tight, float Wide) _blurSigma;
@@ -140,6 +145,7 @@ public sealed class ModelPainter : IDisposable
         {
             if (p.Layer == 2 && !shadowsDrawn)
             {
+                DrawSunlight(c, f, cam, Project, ppm, t);
                 DrawGroundContact(c, f, cam, mesh, Project, ppm, t);
                 shadowsDrawn = true;
             }
@@ -154,6 +160,7 @@ public sealed class ModelPainter : IDisposable
         }
         if (!shadowsDrawn)
         {
+            DrawSunlight(c, f, cam, Project, ppm, t);
             DrawGroundContact(c, f, cam, mesh, Project, ppm, t);
         }
 
@@ -762,6 +769,150 @@ public sealed class ModelPainter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Sunlight through the exterior windows, doors and passages: each opening's clear area cast
+    /// along the sun onto the floor of the room behind it, with frames and mullions left out. Light
+    /// needs shade to read on a pale floor, so while the sun is up every room floor takes a gentle
+    /// cool shade with the patches cut softly out of it, then the patches add warm light on top.
+    /// Drawn over floors and rugs and under walls and furniture, so furniture stands in the light.
+    /// </summary>
+    private void DrawSunlight(SKCanvas c, ModelFrame f, Camera cam, Func<Vec3, SKPoint> project, double ppm, CanvasTheme t)
+    {
+        var scene = f.Scene;
+        var sky = scene.Sky;
+        var sun = sky.SunDirection;
+        if (f.Sunlight <= 0 || !sky.SunUp || sun.Y < 0.03 || scene.Rooms.Count == 0)
+        {
+            return;
+        }
+        // Fades in over the first hour of daylight and out over the last.
+        var strength = f.Sunlight * SmoothStep(0.03, 0.22, sun.Y);
+        var sigma = (float)Math.Clamp(0.018 * ppm, 0.8, 4);
+        if (_sunBlur is null || Math.Abs(sigma - _sunSigma) > 0.05f)
+        {
+            _sunBlur?.Dispose();
+            _sunBlur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, sigma);
+            _sunSigma = sigma;
+        }
+
+        // Patches per room.
+        var patches = new List<SKPath>?[scene.Rooms.Count];
+        foreach (var os in PlanModel.For(scene.Project).Openings)
+        {
+            if (!os.IsExterior)
+            {
+                continue;
+            }
+            var w = os.Wall;
+            var o = os.Opening;
+            // Light comes in on the side away from the sun; skip a sun that only grazes the wall.
+            var facing = w.Normal.X * sun.X + w.Normal.Y * sun.Z;
+            if (Math.Abs(facing) < 0.03)
+            {
+                continue;
+            }
+            var inward = facing > 0 ? -w.Normal : w.Normal;
+            var probe = os.Center + inward * (w.Thickness / 2 + 0.15);
+            var roomIndex = scene.RoomIndexAt(probe.X, probe.Y);
+            if (roomIndex < 0)
+            {
+                continue;
+            }
+            var length = os.Start.DistanceTo(os.End);
+            var top = Math.Min(w.Height, o.Sill + o.Height);
+            var window = o.Kind == OpeningKind.Window;
+            var frame = window ? 0.05 : 0.04;
+            var y0 = window ? o.Sill + frame : 0.0;
+            var y1 = top - frame;
+            if (y1 <= y0 || length <= 2 * frame)
+            {
+                continue;
+            }
+            // A wide window has a mullion down the middle, and so does its patch of light.
+            var panes = window && length > 1.2
+                ? new[] { (frame, length / 2 - 0.02), (length / 2 + 0.02, length - frame) }
+                : new[] { (frame, length - frame) };
+            var dir = w.Direction;
+            var face = os.Start + inward * (w.Thickness / 2);
+            foreach (var (a0, a1) in panes)
+            {
+                Vec3 Cast(double along, double y)
+                {
+                    var q = face + dir * along;
+                    return new Vec3(q.X, y, q.Y) - sun * (y / sun.Y) + new Vec3(0, 0.003, 0);
+                }
+                Vec3[] quad = [Cast(a0, y0), Cast(a1, y0), Cast(a1, y1), Cast(a0, y1)];
+                if (ClipAndProject(cam, quad, project) is { } pts)
+                {
+                    (patches[roomIndex] ??= []).Add(PathOf(pts));
+                }
+            }
+        }
+
+        var tint = Vec3.Lerp(sky.SunIrradiance / Math.Max(1e-6, sky.SunIrradiance.MaxComponent), new Vec3(1, 0.86, 0.62), 0.35);
+        _sun.Color = Rgba(tint, (t.IsDark ? 0.5 : 0.62) * strength);
+        _sun.BlendMode = SKBlendMode.Screen;
+        _sun.MaskFilter = _sunBlur;
+        var shadeAmount = (t.IsDark ? 0.16 : 0.12) * strength;
+        var shade = Rgba(new Vec3(1 - shadeAmount, 1 - shadeAmount * 0.9, 1 - shadeAmount * 0.6), 1);
+        using var layer = new SKPaint { BlendMode = SKBlendMode.Multiply };
+        using var cut = new SKPaint { IsAntialias = true, BlendMode = SKBlendMode.DstOut, MaskFilter = _sunBlur, Color = SKColors.Black };
+        using var flat = new SKPaint { IsAntialias = true, Color = shade };
+
+        for (var r = 0; r < scene.Rooms.Count; r++)
+        {
+            var polygon = scene.Rooms[r].Polygon;
+            var floor = new Vec3[polygon.Length];
+            for (var i = 0; i < floor.Length; i++)
+            {
+                floor[i] = new Vec3(polygon[i].X, 0.003, polygon[i].Y);
+            }
+            if (ClipAndProject(cam, floor, project) is not { } clip)
+            {
+                continue;
+            }
+            using var room = PathOf(clip);
+            c.Save();
+            c.ClipPath(room, antialias: true);
+            // The shade, with this room's patches erased from it, multiplied over the floor.
+            c.SaveLayer(room.Bounds, layer);
+            c.DrawPath(room, flat);
+            foreach (var patch in patches[r] ?? [])
+            {
+                c.DrawPath(patch, cut);
+            }
+            c.Restore();
+            foreach (var patch in patches[r] ?? [])
+            {
+                c.DrawPath(patch, _sun);
+                patch.Dispose();
+            }
+            c.Restore();
+        }
+    }
+
+    private static SKColor Rgba(Vec3 rgb, double alpha) => new(
+        (byte)(255 * Math.Clamp(rgb.X, 0, 1)), (byte)(255 * Math.Clamp(rgb.Y, 0, 1)), (byte)(255 * Math.Clamp(rgb.Z, 0, 1)),
+        (byte)(255 * Math.Clamp(alpha, 0, 1)));
+
+    private static SKPath PathOf(SKPoint[] pts)
+    {
+        using var b = new SKPathBuilder();
+        b.MoveTo(pts[0]);
+        for (var i = 1; i < pts.Length; i++)
+        {
+            b.LineTo(pts[i]);
+        }
+        b.Close();
+        return b.Detach();
+    }
+
+    private static double SmoothStep(double e0, double e1, double x)
+    {
+        var u = Math.Clamp((x - e0) / (e1 - e0), 0, 1);
+        return u * u * (3 - 2 * u);
+    }
+
     private void Polygon(SKPoint[] pts)
     {
         _path.Rewind();
@@ -837,6 +988,8 @@ public sealed class ModelPainter : IDisposable
         _dash.Dispose();
         _path.Dispose();
         _shadedBlur.Dispose();
+        _sun.Dispose();
+        _sunBlur?.Dispose();
         _tightBlur?.Dispose();
         _wideBlur?.Dispose();
     }

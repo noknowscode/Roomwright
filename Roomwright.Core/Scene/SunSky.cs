@@ -24,19 +24,9 @@ public sealed class SunSky
 
     public SunSky(Atmosphere a)
     {
-        var north = new Vec2(0, -1).Rotate(a.NorthDegrees * Math.PI / 180);
-        var east = north.Rotate(Math.PI / 2);
-        var south = -north;
-        var f = (a.TimeOfDay - 6) / 14.0; // daylight 06:00–20:00
-        var azimuth = east * Math.Cos(Math.PI * f) + south * Math.Sin(Math.PI * f);
-        var elevation = 58 * Math.PI / 180 * Math.Sin(Math.PI * Math.Clamp(f, -0.05, 1.05));
-        if (f < 0 || f > 1)
-        {
-            elevation = -0.05;
-        }
-        SunDirection = new Vec3(azimuth.X * Math.Cos(elevation), Math.Sin(elevation), azimuth.Y * Math.Cos(elevation)).Normalized();
+        SunDirection = DirectionAt(a.TimeOfDay, a.NorthDegrees);
 
-        var sinE = Math.Sin(elevation);
+        var sinE = SunDirection.Y;
         var day = SmoothStep(-0.08, 0.3, sinE);
         var warm = SmoothStep(0.0, 0.45, sinE);
         var sunColor = Vec3.Lerp(new Vec3(1.0, 0.52, 0.26), new Vec3(1.0, 0.94, 0.86), warm);
@@ -86,6 +76,22 @@ public sealed class SunSky
         }
         var solidAngle = 2 * Math.PI * (1 - CosSunRadius);
         return SunIrradiance / solidAngle;
+    }
+
+    /// <summary>
+    /// Unit vector toward the sun at a time of day (hours) for a plan whose north is rotated
+    /// <paramref name="northDegrees"/> from "up". Daylight runs 06:00–20:00, rising in the east and
+    /// peaking at 58°; outside it the sun sits just below the horizon.
+    /// </summary>
+    public static Vec3 DirectionAt(double timeOfDay, double northDegrees)
+    {
+        var north = new Vec2(0, -1).Rotate(northDegrees * Math.PI / 180);
+        var east = north.Rotate(Math.PI / 2);
+        var south = -north;
+        var f = (timeOfDay - 6) / 14.0;
+        var azimuth = east * Math.Cos(Math.PI * f) + south * Math.Sin(Math.PI * f);
+        var elevation = f is < 0 or > 1 ? -0.05 : 58 * Math.PI / 180 * Math.Sin(Math.PI * f);
+        return new Vec3(azimuth.X * Math.Cos(elevation), Math.Sin(elevation), azimuth.Y * Math.Cos(elevation)).Normalized();
     }
 
     private static double SmoothStep(double e0, double e1, double x)

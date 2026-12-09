@@ -63,4 +63,19 @@ public class SceneTests
         var hit = scene.Pick(new Ray(origin, new Core.Geometry.Vec3(0, -1, 0)), e => e.Kind == EntityKind.Item);
         Assert.That(hit?.Id, Is.EqualTo("i-sofa"));
     }
+
+    [Test]
+    public void Sun_direction_matches_the_sky_and_follows_the_day()
+    {
+        var sky = new SunSky(new Atmosphere(TimeOfDay: 9.5, NorthDegrees: 30));
+        var d = SunSky.DirectionAt(9.5, 30);
+        Assert.That((sky.SunDirection - d).Length, Is.LessThan(1e-12));
+        Assert.That(d.Length, Is.EqualTo(1).Within(1e-9));
+        Assert.That(SunSky.DirectionAt(13, 0).Y, Is.GreaterThan(SunSky.DirectionAt(9, 0).Y));
+        Assert.That(SunSky.DirectionAt(21, 0).Y, Is.LessThan(0));
+        // Morning and evening suns stand on opposite sides of the plan.
+        var m = SunSky.DirectionAt(7, 0);
+        var e = SunSky.DirectionAt(19, 0);
+        Assert.That(m.X * e.X + m.Z * e.Z, Is.LessThan(0));
+    }
 }

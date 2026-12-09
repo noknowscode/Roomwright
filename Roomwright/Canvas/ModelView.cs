@@ -48,6 +48,7 @@ public sealed partial class ModelView : UserControl
     private CameraPose? _animationTarget;
     private ModelStyle _style;
     private bool _clay;
+    private bool _sunlight;
     private Point _last;
     private Point _pressPoint;
     private Mode _mode;
@@ -145,11 +146,12 @@ public sealed partial class ModelView : UserControl
     /// Sets the look for the stage. Changing between shaded and blueprint also changes the lens with a
     /// dolly zoom: same target and framing, the field of view narrowing to near-parallel or widening back.
     /// </summary>
-    public void SetStyle(ModelStyle style, bool clay)
+    public void SetStyle(ModelStyle style, bool clay, bool sunlight)
     {
         var lensChanges = style != _style;
         _style = style;
         _clay = clay;
+        _sunlight = sunlight;
         if (lensChanges && _framed && _vm is not null)
         {
             var from = _animationTarget ?? _pose;
@@ -269,7 +271,7 @@ public sealed partial class ModelView : UserControl
             _handle = GizmoHandle.None;
         }
         _surface.Show(new ModelFrame(scene, _pose, Straight, CanvasTheme.Current(ActualTheme == ElementTheme.Dark),
-            selected, Index(_hover), ghost, conflict, FrameAspect, Style: _style, Clay: _clay, Gizmo: _gizmo, ActiveHandle: _handle));
+            selected, Index(_hover), ghost, conflict, FrameAspect, Style: _style, Clay: _clay, Gizmo: _gizmo, ActiveHandle: _handle, Sunlight: _sunlight ? 1 : 0));
     }
 
     private static int IndexOf(RenderScene scene, Entity e)
