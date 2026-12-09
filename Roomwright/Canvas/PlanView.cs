@@ -24,7 +24,8 @@ public sealed partial class PlanView : UserControl
     private readonly PlanSurface _surface = new();
     private EditorViewModel? _vm;
     private PlanCamera _camera = new(new Vec2(0, 0), 60, 800, 600);
-    private bool _cameraFitted;
+    /// <summary>True until the user pans or zooms: until then the camera refits whenever the view resizes.</summary>
+    private bool _followLayout = true;
     private PlanOverlay _overlay = PlanOverlay.Empty;
     private Selection? _hover;
     private Gesture? _gesture;
@@ -60,7 +61,7 @@ public sealed partial class PlanView : UserControl
                 _fitPending = null;
                 FrameAll(animate);
             }
-            else if (!_cameraFitted && e.NewSize.Width > 10)
+            else if (_followLayout && e.NewSize.Width > 10)
             {
                 FrameAll(animate: false);
             }
@@ -114,15 +115,16 @@ public sealed partial class PlanView : UserControl
 
     public void FrameAll(bool animate)
     {
-        if (_vm is null || ActualWidth < 10)
+        // The camera carries the size from the last SizeChanged; ActualWidth can still be the old one then.
+        if (_vm is null || _camera.Width < 10)
         {
             return;
         }
         var doc = Vm.Document;
         var pts = doc.Walls.SelectMany(w => new[] { w.A, w.B }).Concat(doc.Items.Select(i => i.Position)).ToArray();
         var bounds = pts.Length == 0 ? (-3.0, -3.0, 3.0, 3.0) : Polygon.Bounds(pts);
-        var target = PlanCamera.Fit((bounds.Item1 - 0.8, bounds.Item2 - 0.8, bounds.Item3 + 0.8, bounds.Item4 + 0.8), ActualWidth, ActualHeight);
-        _cameraFitted = true;
+        var target = PlanCamera.Fit((bounds.Item1 - 0.8, bounds.Item2 - 0.8, bounds.Item3 + 0.8, bounds.Item4 + 0.8), _camera.Width, _camera.Height);
+        _followLayout = true;
         AnimateCamera(target, animate);
     }
 
@@ -152,6 +154,7 @@ public sealed partial class PlanView : UserControl
         var p = e.GetCurrentPoint(this);
         var delta = p.Properties.MouseWheelDelta;
         _cameraAnimation?.Stop();
+        _followLayout = false;
         _camera = _camera.ZoomAbout(p.Position.X, p.Position.Y, Math.Pow(1.0015, delta));
         Redraw();
         e.Handled = true;
@@ -844,6 +847,7 @@ public sealed partial class PlanView : UserControl
             var dx = screen.X - View._lastPointer.X;
             var dy = screen.Y - View._lastPointer.Y;
             _moved |= Math.Abs(dx) + Math.Abs(dy) > 0;
+            View._followLayout &= !_moved;
             View._camera = View._camera with { Center = View._camera.Center - new Vec2(dx, dy) / View._camera.Scale };
         }
     }

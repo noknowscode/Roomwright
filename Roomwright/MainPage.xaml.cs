@@ -445,7 +445,7 @@ public sealed partial class MainPage : Page
         Model.StraightVerticals = vp.StraightVerticals;
         _render.StraightVerticals = vp.StraightVerticals;
         _render.ShowingResult = false;
-        Model.AnimateTo(vp.Pose);
+        Model.GoTo(vp.Pose);
     }
 
     // ── Render stage ───────────────────────────────────────────────────────

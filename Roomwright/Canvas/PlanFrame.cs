@@ -22,12 +22,13 @@ public readonly record struct PlanCamera(Vec2 Center, double Scale, double Width
         return this with { Center = center, Scale = scale };
     }
 
-    /// <summary>Fits a world rectangle with a margin in pixels.</summary>
-    public static PlanCamera Fit((double MinX, double MinY, double MaxX, double MaxY) b, double width, double height, double margin = 72)
+    /// <summary>Fits a world rectangle with a margin in pixels: 72 px, or less on a narrow canvas so the drawing keeps the room.</summary>
+    public static PlanCamera Fit((double MinX, double MinY, double MaxX, double MaxY) b, double width, double height, double? margin = null)
     {
+        var m = margin ?? Math.Clamp(0.11 * Math.Min(width, height), 40, 72);
         var w = Math.Max(1, b.MaxX - b.MinX);
         var h = Math.Max(1, b.MaxY - b.MinY);
-        var scale = Math.Min((width - 2 * margin) / w, (height - 2 * margin) / h);
+        var scale = Math.Min((width - 2 * m) / w, (height - 2 * m) / h);
         return new PlanCamera(new Vec2((b.MinX + b.MaxX) / 2, (b.MinY + b.MaxY) / 2), Math.Clamp(scale, 12, 400), width, height);
     }
 }

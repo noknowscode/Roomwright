@@ -57,6 +57,9 @@ public sealed partial class ModelView : UserControl
     private Entity? _hover;
     private (Project Doc, string Key, RenderScene Scene)? _sceneCache;
     private bool _framed;
+
+    /// <summary>True until the user moves the camera or picks a framing: until then a resize refits the overview.</summary>
+    private bool _followLayout = true;
     private Action? _pendingFit;
 
     private ModelGizmo? _gizmo;
@@ -106,6 +109,10 @@ public sealed partial class ModelView : UserControl
                 {
                     _framed = true;
                     FrameAll(animate: false);
+                }
+                else if (_followLayout && _animationTarget is null)
+                {
+                    SetPose(OverviewPose() with { Yaw = _pose.Yaw });
                 }
             }
             Redraw();
@@ -286,6 +293,13 @@ public sealed partial class ModelView : UserControl
         Redraw();
     }
 
+    /// <summary>Flies to a chosen framing (a saved viewpoint) and keeps it through resizes.</summary>
+    public void GoTo(CameraPose target)
+    {
+        _followLayout = false;
+        AnimateTo(target);
+    }
+
     public void AnimateTo(CameraPose target)
     {
         StopAnimation();
@@ -352,7 +366,7 @@ public sealed partial class ModelView : UserControl
         {
             return;
         }
-        var target = _framed ? WithLens(_animationTarget ?? _pose, LensFov) : OverviewPose();
+        var target = _framed && !_followLayout ? WithLens(_animationTarget ?? _pose, LensFov) : OverviewPose();
         _framed = true;
         SetPose(target with { Yaw = 0, Pitch = 1.45, Distance = target.Distance * 1.1 });
         AnimateTo(target);
@@ -361,7 +375,7 @@ public sealed partial class ModelView : UserControl
     /// <summary>Refits once the view has its new size: a fly-in from the plan, or a smooth reframe.</summary>
     public void RequestFit(bool flyIn)
     {
-        _pendingFit = flyIn ? FlyIn : () => FrameAll(animate: _framed);
+        _pendingFit = flyIn ? FlyIn : () => { if (_followLayout || !_framed) FrameAll(animate: _framed); };
         // When the view comes back at the size it had, no SizeChanged arrives: fit after the next layout.
         LayoutUpdated -= FitAfterLayout;
         LayoutUpdated += FitAfterLayout;
@@ -385,6 +399,7 @@ public sealed partial class ModelView : UserControl
         }
         var pose = OverviewPose() with { Yaw = _framed && animate ? _pose.Yaw : 0.62 };
         if (animate) AnimateTo(pose); else SetPose(pose);
+        _followLayout = true;
     }
 
     /// <summary>Flies to a room: from above for an overview, or to standing eye height in a corner.</summary>
@@ -395,6 +410,7 @@ public sealed partial class ModelView : UserControl
         {
             return;
         }
+        _followLayout = false;
         var (minX, minY, maxX, maxY) = Polygon.Bounds(room.Polygon);
         var c = room.LabelPoint;
         if (!eyeLevel)
@@ -414,6 +430,7 @@ public sealed partial class ModelView : UserControl
     {
         var delta = e.GetCurrentPoint(this).Properties.MouseWheelDelta;
         StopAnimation();
+        _followLayout = false;
         // Zoom by framing height, so a wheel notch feels the same through the long lens and the wide one.
         SetPose(WithDistanceFor(_pose, Math.Clamp(Framing(_pose) * Math.Pow(1.0015, -delta), 0.5, 100)));
         e.Handled = true;
@@ -589,10 +606,12 @@ public sealed partial class ModelView : UserControl
         switch (_mode)
         {
             case Mode.Orbit:
+                _followLayout &= Math.Abs(pt.X - _pressPoint.X) + Math.Abs(pt.Y - _pressPoint.Y) < 4;
                 SetPose(_pose with { Yaw = _pose.Yaw - dx * 0.008, Pitch = Math.Clamp(_pose.Pitch + dy * 0.006, -0.2, 1.48) });
                 return;
             case Mode.Pan:
             {
+                _followLayout = false;
                 var right = new Vec3(Math.Cos(_pose.Yaw), 0, -Math.Sin(_pose.Yaw));
                 var forward = new Vec3(-Math.Sin(_pose.Yaw), 0, -Math.Cos(_pose.Yaw));
                 var k = Framing(_pose) / Math.Max(1, ActualHeight);
