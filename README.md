@@ -59,7 +59,7 @@ Measured with the sample apartment on a 4-core machine (three tracer threads):
 | Quality | Size (3:2) | Passes | Time |
 |---|---|---|---|
 | Draft | 640 × 427 | 12 | about 5 s |
-| Standard | 960 × 640 | 32 | about 35 s |
+| Standard | 960 × 640 | 32 | about 25 s |
 | High | 1440 × 960 | 64 | about 3 min |
 
 In the browser the tracer runs on one interpreted thread: a Draft takes about 10 minutes, so the browser starts at Draft. Each quality tile shows an estimate that recalibrates after every render.
