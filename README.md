@@ -1,7 +1,99 @@
 # Roomwright
 
-- **Owner:** Matthew Mattei (@mtmattei)
+- **Owner:** Matthew Mattei (@noknowscode)
 - **Status:** in progress
 - **What it is:** An interior design prototype that pairs CAD precision with a playful build mode: draw rooms, furnish them, compare finishes and lighting, then render a path-traced image. Uno Platform, desktop and WebAssembly.
 
 Paths and commands in this README are relative to this folder. The full spec is in [SPEC.md](SPEC.md).
+
+## Try it
+
+Requires the .NET 10 SDK. The Uno.Sdk version is pinned in `global.json` (7.0.22).
+
+```bash
+dotnet run --project Roomwright -f net10.0-desktop
+```
+
+The app opens on a sample apartment, "Loft on Clark". Your project autosaves to this device; **Construct → Start over → Load the sample apartment** brings the sample back.
+
+WebAssembly needs the `wasm-tools` workload once:
+
+```bash
+dotnet workload install wasm-tools
+```
+
+```bash
+dotnet run --project Roomwright -f net10.0-browserwasm
+```
+
+Then open the URL it prints (http://localhost:5000).
+
+## The workflow
+
+The stepper at the top walks through four stages. Keys 1–4 jump between them.
+
+1. **Construct.** Draw walls corner to corner (W) or drag a room as a rectangle (R). While drawing, type a length and press Enter (`3.4`, `340cm`, `11'6"`). Walls snap to the grid, to 15° angles and to alignment guides; hold Alt to turn snapping off. Add doors (D), windows (N) and passages (P) by hovering a wall. Rooms are detected from closed walls, with area and ceiling height shown live.
+2. **Furnish.** Drag pieces from the library onto the plan or the 3D view. Selected pieces get an outline and a context bar: rotate (R), duplicate (Ctrl+D), delete (Del), nudge with the arrow keys (Shift for 10 cm steps). Drag the handles to resize.
+3. **Refine.** Pick a material and click a floor, wall or piece of furniture (Paint, B), or use the inspector. Set the time of day, the sky, the lamps and the exposure. Schemes keep their own finishes and light on the same layout: switch between A and B to compare them, or start a new one from the current scheme.
+4. **Render.** Frame the shot in the 3D view (the guide shows the image edges) or pick a saved viewpoint. Choose an aspect and a quality, then Render (Ctrl+Enter). The progress bar shows the pass, elapsed time and time left over a live noisy preview. "Stop and keep passes" ends early and keeps what was traced. Results collect in a strip: compare two with a wipe, view the image before denoising, export a PNG, or remove one (with undo). Esc goes back to the camera.
+
+Undo and redo (Ctrl+Z, Ctrl+Y) cover every edit. The header shows the save status.
+
+## What is real and what is simulated
+
+| Part | Status |
+|---|---|
+| Plan geometry, room detection, snapping, measurements, undo, autosave | Real |
+| Render | Real: a CPU path tracer with sun, sky through the windows and lamps, soft shadows, bounce light, glossy metals and glass, then a denoiser and ACES tone mapping |
+| 3D view | A fast flat-shaded preview; the Render stage does the lighting |
+| Furniture | Simulated: parametric stand-ins built from boxes, cylinders and spheres, sized to real pieces |
+| Materials | Simulated: procedural textures (planks, tiles, weaves, marble) generated in code |
+| Sky | Simulated: an analytic sun and sky model in place of a captured HDR environment |
+
+The app states the same in **Settings → About this prototype** and in the Render panel.
+
+## Render times
+
+Measured with the sample apartment on a 4-core machine (three tracer threads):
+
+| Quality | Size (3:2) | Passes | Time |
+|---|---|---|---|
+| Draft | 640 × 427 | 12 | about 5 s |
+| Standard | 960 × 640 | 32 | about 35 s |
+| High | 1440 × 960 | 64 | about 3 min |
+
+In the browser the tracer runs on one interpreted thread: a Draft takes about 10 minutes, so the browser starts at Draft. Each quality tile shows an estimate that recalibrates after every render.
+
+## Project layout
+
+```text
+Roomwright/          Uno app: shell, canvases (plan, 3D preview, render result), panels, view models
+Roomwright.Core/     pure .NET: model, plan analysis, catalog, scene building, path tracer, denoiser
+Roomwright.Tests/    NUnit tests for Core, no UI head needed
+```
+
+`Roomwright.Core` always builds optimized (`<Optimize>true</Optimize>`): the path tracer runs about 6x slower without it. The app stays a normal Debug build, which Hot Reload and Studio need.
+
+## Tests
+
+```bash
+dotnet test Roomwright.Tests
+```
+
+The render tests check determinism, daylight against night, lamp light, colour reaching the image, denoiser brightness and cancellation. `RenderTests.Benchmark` is explicit: run it by name to time each preset; set `ROOMWRIGHT_RENDER_OUT` to a folder to also write the images.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `ROOMWRIGHT_RENDER_THREADS` | Number of tracer threads (default: processor count minus one) |
+| `ROOMWRIGHT_X11_BACKEND` | Forces an X11 rendering backend, e.g. `Software` |
+| `ROOMWRIGHT_NO_STUDIO` | Debug builds skip the Studio connection (headless runs) |
+
+On a headless X server (Xvfb), the GPU backends present a frame only after input, so render progress looks frozen in screenshots. Run with `ROOMWRIGHT_X11_BACKEND=Software` there.
+
+## Known limitations
+
+- Switching the system theme while the app runs leaves some panels on the old theme until the next launch. Light and dark both render correctly at startup.
+- One storey only: no stairs, sloped ceilings or multiple levels.
+- On Linux without a session bus (no desktop portal), Export PNG saves to `Pictures/Roomwright` instead of opening a save dialog; the toast shows the path.

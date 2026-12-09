@@ -28,21 +28,22 @@ Tradeoff: if a second page appears (project gallery), adopt Navigation Extension
 ### Layering
 
 ```text
-Roomwright/                      Uno single project
-├─ Core/          pure .NET, no Uno or Skia types; compiled into Roomwright.Tests as linked files (Patina pattern)
+Roomwright.Core/                 pure .NET class library, no Uno or Skia types; always built with Optimize=true
 │  ├─ Geometry/     Vec2, Vec3, polygon math
 │  ├─ Model/        Project, Wall, Opening, Item, RoomInfo, Scheme, Atmosphere, Viewpoint (immutable records)
 │  ├─ Plan/         wall-graph normalization (splits, merges), room detection, wall footprints, snapping engine
 │  ├─ Editing/      History (snapshot undo/redo with labels)
 │  ├─ Catalog/      furniture definitions (parametric part builders), material library (procedural textures)
-│  ├─ Scene/        Project + Scheme → render primitives (prisms, spheres, flat polygons, lights, window portals)
-│  ├─ Rendering/    BVH, path tracer, denoiser, tone mapping, camera
+│  ├─ Scene/        Project + Scheme → render primitives (prisms, spheres, flat polygons, lights, window portals), BVH, cutaway
+│  ├─ Rendering/    camera, path tracer, denoiser, tone mapping, RenderJob (threads, progress, cancel)
 │  └─ Persistence/  JSON (System.Text.Json source generation, trim-safe on WASM)
-├─ Presentation/  MainPage (shell), EditorViewModel, RenderViewModel, panel view models
-├─ Canvas/        PlanCanvas (2D), ViewCanvas (3D preview), RenderCanvas (result + compare wipe), thumbnails, CanvasTheme
-├─ Services/      ProjectStore (autosave to LocalFolder), image export
+Roomwright/                      Uno single project, references Roomwright.Core
+├─ Presentation/  EditorViewModel, RenderViewModel, inspector field models
+├─ Canvas/        PlanView (2D), ModelView (3D preview), RenderView (result + compare wipe), thumbnails, CanvasTheme
+├─ Views/         panels built in code: inspector, library, render panel, stage stepper
+├─ Services/      ProjectStore (autosave to LocalFolder), ImageExport
 └─ Styles/        ColorPaletteOverride, fonts override, MotionTokens, app styles
-Roomwright.Tests/ NUnit, runs Core without launching the app
+Roomwright.Tests/ NUnit, references Roomwright.Core; runs without launching the app
 ```
 
 ### State model
@@ -59,30 +60,32 @@ Roomwright.Tests/ NUnit, runs Core without launching the app
 Pointer / keys ─► Tool (PlanInteraction / ViewInteraction) ─► EditorViewModel.Preview(doc) ─► canvases invalidate
                                                        └────► EditorViewModel.Commit(doc, label) ─► History ─► ProjectStore (debounced autosave)
 Property panel field ─► EditorViewModel.Commit(doc with value, label)
-Render button ─► RenderViewModel ─► SceneBuilder(Project, Scheme, Viewpoint) ─► PathTracer (background, progressive) ─► RenderCanvas
+Render button ─► RenderViewModel ─► RenderJob ─► Cutaway.SceneFor(Project, pose) ─► PathTracer passes on tracer threads ─► Denoiser ─► ToneMap ─► RenderView
 ```
 
 ### Rendering
 
 - **Plan (2D)**: `SKCanvasElement`, vector drawing of poché walls, door swings, window glazing lines, room labels, furniture symbols generated from the same 3D part definitions, dimensions and guides.
 - **3D preview**: `SKCanvasElement`, CPU projection with painter's sort over subdivided faces, flat Lambert shading, hairline edges, contact shadows, cutaway walls. No GPU 3D API is needed, so it runs identically on every Skia head.
-- **Final render**: CPU path tracer in Core. Primitives: convex prisms (walls, furniture), spheres, flat polygons (floors, ceilings). BVH, next-event estimation to the sun, to lamps and to exterior window/door openings used as sky portals; soft shadows from the sun's angular radius; Fresnel-weighted glossy coats and metals for reflections; procedural albedo textures; edge-aware à-trous denoiser on albedo-demodulated radiance; ACES tone mapping. Desktop renders passes in parallel across cores; WASM runs single-threaded in yielded chunks.
+- **Final render**: CPU path tracer in Core. Primitives: convex prisms (walls, furniture), spheres, flat polygons (floors, ceilings). BVH, next-event estimation to the sun, to lamps and to exterior window/door openings used as sky portals; soft shadows from the sun's angular radius; Fresnel-weighted glossy coats and metals for reflections; procedural albedo textures; edge-aware à-trous denoiser on albedo-demodulated radiance; ACES tone mapping. Desktop traces on dedicated threads (processor count minus one, below-normal priority) that claim rows of each pass; WASM runs single-threaded in yielded chunks.
+- **Presets** (long edge, passes, bounces): Draft 640 px, 12, 3; Standard 960 px, 32, 4; High 1440 px, 64, 5. The image follows the chosen aspect (3:2, 16:9, 4:5, 1:1); the 3D view draws the matching frame guide and the render uses exactly that framing.
 
 ### Platform constraints and fallbacks
 
 | Capability | Desktop | WASM | Where |
 |---|---|---|---|
 | `SKCanvasElement` | yes | yes (SkiaRenderer) | `Canvas/` |
-| Parallel path tracing | `Parallel.For` | sequential, yields every ~30 ms | `Core/Rendering/RenderJob` checks `OperatingSystem.IsBrowser()` |
+| Parallel path tracing | dedicated tracer threads | sequential, yields every ~30 ms; about 40x slower, Draft by default | `Roomwright.Core/Rendering/RenderJob` checks `OperatingSystem.IsBrowser()` |
 | Autosave | `ApplicationData.LocalFolder` file | same API (IndexedDB-backed) | `Services/ProjectStore` |
-| PNG export | `FileSavePicker` | `FileSavePicker` (browser download) | `Services/ImageExport` |
+| PNG export | `FileSavePicker`; Linux without a session bus saves to `Pictures/Roomwright` | `FileSavePicker` (browser download) | `Services/ImageExport` |
+| Window size | opens at 1440×900 | the tab's size | `App.OnLaunched` |
 
 ### Errors and logging
 
 - Load failure (corrupt JSON): keep the file, start from the sample, show a toast "Couldn't open the saved project — started from the sample. Your file is kept as roomwright.project.bak.json".
 - Save failure: status chip turns to "Not saved — Retry"; the document stays in memory.
-- Render failure or cancel: progress area shows what happened and keeps the last completed pass.
-- Logs: `ILogger` category per service; no document contents, no file paths beyond the app folder name.
+- Render cancel keeps the completed passes and denoises them; cancel before the first pass says nothing was traced. A failure shows the message and Retry.
+- Logs: failures only (unhandled exceptions, render and export failures) to stderr; no document contents.
 
 ### Testing and validation
 
@@ -291,16 +294,17 @@ App.xaml @App
 
 ## Risks
 
-- `SKCanvasElement` keyboard focus and `KeyDown` delivery on X11 — spike during step 3.
+- Keyboard delivery on Uno Skia: key events go nowhere while no element has focus. Resolved: the page hands focus back to the canvas in use after a press clears it and when a view collapses.
 - Painter's sort artifacts in the 3D preview — mitigated by face subdivision; the final render is exact.
 - Path tracer speed on WASM (interpreter) — Draft quality is the default there.
 - Material `TextBox` is 56 px tall; property fields use a compact derived style.
 
 ## Unresolved Questions
 
-- Owner set to Matthew Mattei (@noknowscode) as in other samples here — confirm.
 - Placed under `projects/` as a prototype; move to `samples-staging/` if it should become a public sample.
 - Substituted: furniture models are procedural placeholders, materials are procedural, the sky is analytic. Acceptable for the prototype?
 - Omitted: multi-storey, stairs, sloped ceilings, cloud sync.
 - App MCP visual-tree verification, `uno-break-it`, `gold-standard-pass` and `uno-audit` need a session rooted in the project on Windows.
-- WASM rendering is single-threaded; WASM threading or AOT would speed it up but changes the build.
+- WASM rendering is single-threaded and interpreted (Draft about 10 min, scene preparation about 40 s); WASM threading or AOT would speed it up but changes the build.
+- Live theme switching: panels built in code resolve their brushes once, so a system theme change while the app runs leaves them on the old theme until relaunch. Both themes are correct at startup.
+- Headless verification: under Xvfb the GPU backends present frames only after input; runs use `ROOMWRIGHT_X11_BACKEND=Software`. Live render progress has not been watched on a Windows desktop yet.
