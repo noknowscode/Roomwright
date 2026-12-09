@@ -344,7 +344,7 @@ public static class Inspector
         [
             new ActionsField(
             [
-                new InspectorAction("Rotate 90°", "", () => vm.RotateSelectionCommand.Execute(null)),
+                new InspectorAction("Rotate", "", () => vm.RotateSelectionCommand.Execute(null)),
                 new InspectorAction("Duplicate", "", () => vm.DuplicateSelectionCommand.Execute(null)),
                 new InspectorAction("Delete", "", () => vm.DeleteSelectionCommand.Execute(null), true),
             ]),
