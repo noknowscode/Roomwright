@@ -427,8 +427,10 @@ public sealed class Study
         var entryIndex = doors.FindIndex(d => d.IsEntry);
         var starts = Enumerable.Range(0, grid.Count).Where(i => _doorZone[i] == entryIndex).ToList();
 
-        var (walk, walkFrom) = Widest(grid, starts, i => Capacity(grid, i, Standards.WalkWidth, Standards.WalkWidth));
-        var (access, accessFrom) = Widest(grid, starts, i => Capacity(grid, i, Standards.AccessWidth, Standards.DoorAccessWidth));
+        var walkCapacity = Capacities(grid, Standards.WalkWidth, Standards.WalkWidth);
+        var accessCapacity = Capacities(grid, Standards.AccessWidth, Standards.DoorAccessWidth);
+        var (walk, walkFrom) = Widest(grid, starts, walkCapacity);
+        var (access, accessFrom) = Widest(grid, starts, accessCapacity);
         var usable = Usable(grid, starts);
         var routeFrom = Cheapest(grid, starts, walk);
 
@@ -486,15 +488,27 @@ public sealed class Study
     /// Widest-path search: for every cell, the best route's narrowest capacity from the entrance,
     /// with each cell's predecessor on that route.
     /// </summary>
-    private static (double[] Bottleneck, int[] From) Widest(FloorGrid grid, List<int> starts, Func<int, double> capacity)
+    private double[] Capacities(FloorGrid grid, double route, double door)
+    {
+        var capacity = new double[grid.Count];
+        for (var i = 0; i < capacity.Length; i++)
+        {
+            capacity[i] = Capacity(grid, i, route, door);
+        }
+        return capacity;
+    }
+
+    private static (double[] Bottleneck, int[] From) Widest(FloorGrid grid, List<int> starts, double[] capacity)
     {
         var best = new double[grid.Count];
         var from = new int[grid.Count];
         Array.Fill(from, -1);
         var queue = new PriorityQueue<int, double>();
+        Span<int> next = stackalloc int[8];
+        Span<double> steps = stackalloc double[8];
         foreach (var s in starts)
         {
-            var c = capacity(s);
+            var c = capacity[s];
             if (c <= 0) continue;
             best[s] = c;
             queue.Enqueue(s, -c);
@@ -505,9 +519,11 @@ public sealed class Study
             {
                 continue;
             }
-            foreach (var (j, _) in grid.Neighbours(i))
+            var count = grid.Neighbours(i, next, steps);
+            for (var k = 0; k < count; k++)
             {
-                var cj = capacity(j);
+                var j = next[k];
+                var cj = capacity[j];
                 if (cj <= 0) continue;
                 var b = Math.Min(best[i], cj);
                 if (b > best[j] + 1e-9)
@@ -529,6 +545,8 @@ public sealed class Study
         var from = new int[grid.Count];
         Array.Fill(from, -1);
         var queue = new PriorityQueue<int, double>();
+        Span<int> next = stackalloc int[8];
+        Span<double> steps = stackalloc double[8];
         foreach (var s in starts.Where(s => walk[s] >= 1 - 1e-6))
         {
             cost[s] = 0;
@@ -537,8 +555,11 @@ public sealed class Study
         while (queue.TryDequeue(out var i, out var c))
         {
             if (c > cost[i]) continue;
-            foreach (var (j, step) in grid.Neighbours(i))
+            var count = grid.Neighbours(i, next, steps);
+            for (var k = 0; k < count; k++)
             {
+                var j = next[k];
+                var step = steps[k];
                 if (walk[j] < 1 - 1e-6) continue;
                 var nc = c + step * (1 + 0.15 / Math.Max(grid.Clear[j], 0.05));
                 if (nc < cost[j])
@@ -557,6 +578,8 @@ public sealed class Study
     {
         var reach = new bool[grid.Count];
         var queue = new Queue<int>();
+        Span<int> next = stackalloc int[8];
+        Span<double> steps = stackalloc double[8];
         foreach (var s in starts)
         {
             reach[s] = true;
@@ -564,8 +587,10 @@ public sealed class Study
         }
         while (queue.TryDequeue(out var i))
         {
-            foreach (var (j, _) in grid.Neighbours(i))
+            var count = grid.Neighbours(i, next, steps);
+            for (var k = 0; k < count; k++)
             {
+                var j = next[k];
                 if (!reach[j] && grid.Passable(j) && (2 * grid.Clear[j] >= Standards.SqueezeWidth || _doorZone[j] >= 0))
                 {
                     reach[j] = true;
@@ -578,19 +603,21 @@ public sealed class Study
         var frontier = Enumerable.Range(0, grid.Count).Where(i => reach[i]).ToList();
         for (var step = 0; step < 5; step++)
         {
-            var next = new List<int>();
+            var ring = new List<int>();
             foreach (var i in frontier)
             {
-                foreach (var (j, _) in grid.Neighbours(i))
+                var count = grid.Neighbours(i, next, steps);
+                for (var k = 0; k < count; k++)
                 {
+                    var j = next[k];
                     if (!usable[j] && grid.Kinds[j] == CellKind.Free)
                     {
                         usable[j] = true;
-                        next.Add(j);
+                        ring.Add(j);
                     }
                 }
             }
-            frontier = next;
+            frontier = ring;
         }
         return usable;
     }

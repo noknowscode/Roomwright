@@ -162,11 +162,17 @@ public sealed class FloorGrid
         static double Intersect(double[] f, int q, int p) => (f[q] + (double)q * q - (f[p] + (double)p * p)) / (2.0 * q - 2.0 * p);
     }
 
-    /// <summary>The 8 neighbours of a cell that exist, with step lengths in cells.</summary>
-    public IEnumerable<(int Index, double Step)> Neighbours(int i)
+    private const double Diagonal = 1.4142135623730951;
+
+    /// <summary>
+    /// Writes the 8 neighbours of a cell that exist, with step lengths in cells, and returns how many.
+    /// Spans instead of an iterator: the searches visit every cell, so this runs ~250,000 times a study.
+    /// </summary>
+    public int Neighbours(int i, Span<int> index, Span<double> step)
     {
         var x = i % Width;
         var y = i / Width;
+        var n = 0;
         for (var dy = -1; dy <= 1; dy++)
         {
             for (var dx = -1; dx <= 1; dx++)
@@ -177,8 +183,11 @@ public sealed class FloorGrid
                 if (nx < 0 || ny < 0 || nx >= Width || ny >= Height) continue;
                 // No corner cutting between two impassable cells.
                 if (dx != 0 && dy != 0 && (!Passable(y * Width + nx) || !Passable(ny * Width + x))) continue;
-                yield return (ny * Width + nx, dx != 0 && dy != 0 ? Math.Sqrt(2) : 1);
+                index[n] = ny * Width + nx;
+                step[n] = dx != 0 && dy != 0 ? Diagonal : 1;
+                n++;
             }
         }
+        return n;
     }
 }
