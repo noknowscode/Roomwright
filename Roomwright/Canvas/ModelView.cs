@@ -84,7 +84,7 @@ public sealed partial class ModelView : UserControl
     private bool _sunHover;
     private Point _sunGrab;
 
-    private enum Mode { None, Orbit, Pan, MoveItem, ResizeWidth, ResizeHeight, Sun }
+    private enum Mode { None, Orbit, Pan, MoveItem, ResizeWidth, ResizeHeight, Sun, Look }
 
     public ModelView()
     {
@@ -349,6 +349,7 @@ public sealed partial class ModelView : UserControl
         {
             return;
         }
+        EndWalk();
         SectionView = true;
         _followLayout = false;
         AnimateTo(SectionPose(Vm.Document, Vm.Document.Section));
@@ -468,6 +469,8 @@ public sealed partial class ModelView : UserControl
     /// <summary>Flies to a chosen framing (a saved viewpoint) and keeps it through resizes.</summary>
     public void GoTo(CameraPose target)
     {
+        EndWalk();
+        SectionView = false;
         _followLayout = false;
         AnimateTo(target);
     }
@@ -554,6 +557,7 @@ public sealed partial class ModelView : UserControl
         {
             return;
         }
+        EndWalk();
         var target = _framed && !_followLayout ? WithLens(_animationTarget ?? _pose, LensFov) : OverviewPose();
         _framed = true;
         SetPose(target with { Yaw = 0, Pitch = 1.45, Distance = target.Distance * 1.1 });
@@ -585,6 +589,7 @@ public sealed partial class ModelView : UserControl
         {
             return;
         }
+        EndWalk();
         SectionView = false;
         var pose = OverviewPose(_framed && animate ? _pose.Yaw : 0.62);
         if (animate) AnimateTo(pose); else SetPose(pose);
@@ -599,6 +604,7 @@ public sealed partial class ModelView : UserControl
         {
             return;
         }
+        EndWalk();
         SectionView = false;
         _followLayout = false;
         var (minX, minY, maxX, maxY) = Polygon.Bounds(room.Polygon);
@@ -620,6 +626,12 @@ public sealed partial class ModelView : UserControl
     {
         var delta = e.GetCurrentPoint(this).Properties.MouseWheelDelta;
         StopAnimation();
+        if (_walking)
+        {
+            WalkWheel(delta);
+            e.Handled = true;
+            return;
+        }
         _followLayout = false;
         // Zoom by framing height, so a wheel notch feels the same through the long lens and the wide one.
         SetPose(WithDistanceFor(_pose, Math.Clamp(Framing(_pose) * Math.Pow(1.0015, -delta), 0.5, 100)));
@@ -797,6 +809,12 @@ public sealed partial class ModelView : UserControl
         _last = _pressPoint = pt.Position;
         CapturePointer(e.Pointer);
         e.Handled = true;
+        if (_walking)
+        {
+            // The route a double-click set survives this press: Uno raises DoubleTapped before the second press arrives.
+            _mode = Mode.Look;
+            return;
+        }
         if (pt.Properties.IsRightButtonPressed || pt.Properties.IsMiddleButtonPressed)
         {
             _mode = Mode.Pan;
@@ -858,6 +876,14 @@ public sealed partial class ModelView : UserControl
         _last = pt;
         switch (_mode)
         {
+            case Mode.Look:
+                if (Math.Abs(pt.X - _pressPoint.X) + Math.Abs(pt.Y - _pressPoint.Y) >= 4)
+                {
+                    // A real drag takes the view back from any route being walked.
+                    _route = null;
+                    Look(dx, dy);
+                }
+                return;
             case Mode.Orbit:
                 _followLayout &= Math.Abs(pt.X - _pressPoint.X) + Math.Abs(pt.Y - _pressPoint.Y) < 4;
                 SetPose(_pose with { Yaw = _pose.Yaw - dx * 0.008, Pitch = Math.Clamp(_pose.Pitch + dy * 0.006, -0.2, 1.48) });
@@ -1070,6 +1096,11 @@ public sealed partial class ModelView : UserControl
 
     private void OnDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
+        if (_walking)
+        {
+            WalkTo(e.GetPosition(this));
+            return;
+        }
         if (PickAt(e.GetPosition(this)) is { Entity: var en, Hit: var hit })
         {
             var room = en.Kind == EntityKind.Room ? Vm.Plan.FindRoom(en.Id) : Vm.Plan.RoomAt(hit.Point.ToPlan());
@@ -1142,6 +1173,15 @@ public sealed partial class ModelView : UserControl
 
     public bool HandleKey(VirtualKey key)
     {
+        if (_walking)
+        {
+            return HandleWalkKey(key);
+        }
+        if (key == VirtualKey.G && ActualWidth > 10 && _vm is not null)
+        {
+            StartWalk();
+            return true;
+        }
         if (key == VirtualKey.Escape && _mode is Mode.MoveItem or Mode.ResizeWidth or Mode.ResizeHeight or Mode.Sun)
         {
             EndDrag(commit: false);

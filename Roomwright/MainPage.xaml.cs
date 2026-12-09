@@ -100,6 +100,12 @@ public sealed partial class MainPage : Page
             }
         };
         Model.SectionViewChanged += UpdateSectionButton;
+        WalkButton.Click += (_, _) => Model.ToggleWalk();
+        Model.WalkingChanged += () =>
+        {
+            WalkButtonText.Text = Model.Walking ? "Stop walking" : "Walk";
+            ToolTipService.SetToolTip(WalkButton, Model.Walking ? "Back to the orbit camera (G or Esc)" : "Walk through at eye height (G)");
+        };
         _vm.SectionRequested += () =>
         {
             // The plan stays beside the section, so the line and what it cuts read together.
@@ -128,6 +134,8 @@ public sealed partial class MainPage : Page
         BuildSnapToggles();
         BuildLayerToggles();
         Root.AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), handledEventsToo: true);
+        // Walking reads held keys, so it needs to hear them let go.
+        Root.AddHandler(KeyUpEvent, new KeyEventHandler((_, e) => Model.HandleKeyUp(e.Key)), handledEventsToo: true);
         Root.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => DispatcherQueue.TryEnqueue(KeepKeyboardHome)), handledEventsToo: true);
 
         Loaded += async (_, _) =>
@@ -615,6 +623,7 @@ public sealed partial class MainPage : Page
         RenderResult.BottomInset = strip ? 112 : 0;
         OverviewButton.Visibility = showResult ? Visibility.Collapsed : Visibility.Visible;
         EyeLevelButton.Visibility = showResult ? Visibility.Collapsed : Visibility.Visible;
+        WalkButton.Visibility = showResult ? Visibility.Collapsed : Visibility.Visible;
         UpdateSectionButton();
         BackToCameraButton.Visibility = showResult ? Visibility.Visible : Visibility.Collapsed;
         LastRenderButton.Visibility = render && !showResult && _render.Shots.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -895,6 +904,12 @@ public sealed partial class MainPage : Page
         var shift = IsDown(VirtualKey.Shift);
         var key = e.Key;
 
+        // While walking, the 3D view owns the movement keys, even beside the plan in Split.
+        if (!ctrl && Model.Walking && Model.HandleKey(key))
+        {
+            e.Handled = true;
+            return;
+        }
         if (!ctrl && _vm.ViewMode != ViewMode.Model && Plan.HandleKey(key, shift))
         {
             e.Handled = true;

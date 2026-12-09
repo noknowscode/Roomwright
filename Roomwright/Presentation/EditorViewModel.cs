@@ -268,6 +268,9 @@ public sealed partial class EditorViewModel : ObservableObject
         Hint = $"Click to place the {Furniture.Get(catalogId).Name.ToLowerInvariant()} · Shift keeps placing · Esc stops";
     }
 
+    /// <summary>Puts back the stage and tool's own hint after a mode that set its own (walking).</summary>
+    public void ResetHint() => Hint = HintFor(Stage, Tool);
+
     /// <summary>Raised to show the project's section in the 3D view; the page owns the views.</summary>
     public event Action? SectionRequested;
 
