@@ -466,7 +466,9 @@ Test against the brief: intrinsic (it's the product's own data: your windows, yo
 - **Visual direction:** paper, clay, light, photograph. Boldness is spent on light; everything around it stays quiet.
 - **Colour:** no new colours. Light uses the palette's Brass (`Tertiary`) for the sun and its pill, and the sky model's own sun colour for the patches (warm and low at dawn and dusk, near-white at noon), blended with Screen so it brightens what it lands on.
 - **Sunlight patches:** opacity 0.5 × the sun's height factor (fades over the first and last hour of daylight); edge blur from 0.8 to 4 px with zoom; clipped to the room floor; mullion bars and 5 cm frames left dark. None when the sky is overcast or the sun is down.
-- **Sun-path diagram:** ground ring at 1.15 × the model's radius, dashed `Outline` at 1 px, with tick marks at N, E, S and W and an "N" in mono 10. Day arc in `Tertiary` at 1.2 px, alpha 0.7; hour ticks 4 px, labels at 6, 9, 12, 15, 18 in mono 10. Sun: a 7 px brass disc with a 1.5 px `Surface` ring; hover and drag grow it to 8.5 px. Time pill: the gizmo's pill (20 px, mono 11), paper with a brass outline at rest, filled brass while dragging.
+- **Sun-path diagram:** ground ring at 1.12 × the plan's half-diagonal (it clears the corners), dashed `Outline` at 1 px, with tick marks at N, E, S and W and an "N" in mono 10. Day arc in `Tertiary` at 1.2 px, alpha 0.85, over a 4 px paper halo (alpha 0.6) so it reads where it crosses the model; the hour of twilight either side is dashed. Hour ticks 4 px, labels at 6, 9, 12, 15, 18 in mono 10 with a 3 px paper halo. Sun: a 7 px brass disc with a 1.5 px `Surface` ring, hollow when below the horizon; hover and drag grow it to 8.5 px and drop a dashed plumb line to its bearing on the ground. Time pill: the gizmo's pill (20 px, mono 11), paper with a brass outline at rest, filled brass while dragging.
+- **The dome is drawn 1.4 × tall.** Decision: exaggerate altitude. Reason: from the blueprint's isometric angle, a true hemisphere's day arc is seen nearly edge-on when the camera faces north (its plane tilts 32° from vertical, the camera looks down 35°), and it collapses into a line across the model; at 1.4 it reads as an arch. Tradeoff: bearings are true, altitudes are not; the light itself uses the true sun.
+- **Framing:** while the camera follows the layout, the Refine overview takes in the ring and the whole arc, so entering Refine pulls the camera back (about 18% on the sample) and leaving it moves in again.
 - **Sample board:** the scheme's floor and wall finishes as the two large samples, then fabrics, woods and metals as smaller chips, each with a caption naming where it is used.
 - **Typography:** unchanged ramp. Times and hours are mono, like every number.
 
@@ -481,7 +483,7 @@ Test against the brief: intrinsic (it's the product's own data: your windows, yo
   - No exterior windows: the diagram shows, and the hint says "Add windows to let the sun in."
   - Sun down: no patches; the pill reads the time and "after sunset".
 - **Loading:** none; every frame is synchronous.
-- **Errors:** none new. Time is clamped to 05:00–21:00.
+- **Errors:** none new. Time is clamped to 05:00–21:00, and the inspector's time slider now covers the same range.
 - **Motion:**
   - Clay ↔ light sweep: 480 ms on `EaseInOut`. Each face turns over about 35% of the travel, smoothstepped.
   - Patches fade in over the last 40% of the sweep.
@@ -498,9 +500,9 @@ Test against the brief: intrinsic (it's the product's own data: your windows, yo
 
 ## Implementation Plan
 
-1. Cameras follow the layout until moved (plan and 3D). Commit.
-2. `SunSky.DirectionAt` with a test, and the sunlight pass. Commit.
-3. Sun-path diagram and the sun gesture. Commit.
+1. Cameras follow the layout until moved (plan and 3D). Commit. *(Done.)*
+2. `SunSky.DirectionAt` with a test, and the sunlight pass. Commit. *(Done.)*
+3. Sun-path diagram and the sun gesture. Commit. *(Done.)*
 4. The clay ↔ light sweep. Commit.
 5. The sample board. Commit.
 6. Verify, update the README and this addendum, push.

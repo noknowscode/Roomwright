@@ -70,7 +70,11 @@ public sealed partial class ModelView : UserControl
     private (double X, double Y) _heightPixelsPerMetre;
     private InputSystemCursorShape _cursor = InputSystemCursorShape.Arrow;
 
-    private enum Mode { None, Orbit, Pan, MoveItem, ResizeWidth, ResizeHeight }
+    private SunPath? _sunPath;
+    private bool _sunHover;
+    private Point _sunGrab;
+
+    private enum Mode { None, Orbit, Pan, MoveItem, ResizeWidth, ResizeHeight, Sun }
 
     public ModelView()
     {
@@ -88,10 +92,11 @@ public sealed partial class ModelView : UserControl
         PointerCanceled += (_, _) => EndDrag(commit: false);
         PointerExited += (_, _) =>
         {
-            if (_mode == Mode.None && (_hover is not null || _handle != GizmoHandle.None))
+            if (_mode == Mode.None && (_hover is not null || _handle != GizmoHandle.None || _sunHover))
             {
                 _hover = null;
                 _handle = GizmoHandle.None;
+                _sunHover = false;
                 Redraw();
             }
         };
@@ -113,7 +118,7 @@ public sealed partial class ModelView : UserControl
                 }
                 else if (_followLayout && _animationTarget is null)
                 {
-                    SetPose(OverviewPose() with { Yaw = _pose.Yaw });
+                    SetPose(OverviewPose(_pose.Yaw));
                 }
             }
             Redraw();
@@ -149,6 +154,7 @@ public sealed partial class ModelView : UserControl
     public void SetStyle(ModelStyle style, bool clay, bool sunlight)
     {
         var lensChanges = style != _style;
+        var hadSunPath = ShowsSunPath;
         _style = style;
         _clay = clay;
         _sunlight = sunlight;
@@ -157,11 +163,19 @@ public sealed partial class ModelView : UserControl
             var from = _animationTarget ?? _pose;
             AnimateTo(WithLens(from, LensFov));
         }
+        else if (hadSunPath != ShowsSunPath && _framed && _followLayout && _vm is not null)
+        {
+            // The sun-path diagram comes or goes: the overview widens to take in its ring and arc.
+            AnimateTo(OverviewPose(_pose.Yaw));
+        }
         else
         {
             Redraw();
         }
     }
+
+    /// <summary>The sun-path diagram floats over the blueprint model when sunlight is on (Refine).</summary>
+    private bool ShowsSunPath => _style == ModelStyle.Blueprint && _sunlight;
 
     /// <summary>Height of the view at the camera target, in metres.</summary>
     private static double Framing(CameraPose p) => 2 * p.Distance * Math.Tan(p.FovDegrees * Math.PI / 360);
@@ -270,8 +284,14 @@ public sealed partial class ModelView : UserControl
         {
             _handle = GizmoHandle.None;
         }
+        _sunPath = ShowsSunPath && ActualWidth > 10 && SunPath.For(Vm.Document) is { } sun ? sun with { Hover = _sunHover, Active = _mode == Mode.Sun } : null;
+        if (_sunPath is null)
+        {
+            _sunHover = false;
+        }
         _surface.Show(new ModelFrame(scene, _pose, Straight, CanvasTheme.Current(ActualTheme == ElementTheme.Dark),
-            selected, Index(_hover), ghost, conflict, FrameAspect, Style: _style, Clay: _clay, Gizmo: _gizmo, ActiveHandle: _handle, Sunlight: _sunlight ? 1 : 0));
+            selected, Index(_hover), ghost, conflict, FrameAspect, Style: _style, Clay: _clay, Gizmo: _gizmo, ActiveHandle: _handle,
+            Sunlight: _sunlight ? 1 : 0, SunPath: _sunPath));
     }
 
     private static int IndexOf(RenderScene scene, Entity e)
@@ -321,7 +341,7 @@ public sealed partial class ModelView : UserControl
         _animationTarget = null;
     }
 
-    public CameraPose OverviewPose()
+    public CameraPose OverviewPose(double yaw = 0.62)
     {
         var doc = Vm.Document;
         var pts = doc.Walls.SelectMany(w => new[] { w.A, w.B }).Concat(doc.Items.Select(i => i.Position)).ToArray();
@@ -334,18 +354,34 @@ public sealed partial class ModelView : UserControl
         {
             // The long lens is close to orthographic, so fit the projected box exactly: the sphere
             // estimate below crops tall, narrow views, where the plan's width sets the fit.
-            var pose = new CameraPose(center, 1, 0.62, 0.62, fov);
+            var pose = new CameraPose(center, 1, yaw, 0.62, fov);
             var cam = new Camera(pose, aspect, false);
             var top = doc.Walls.Length == 0 ? doc.DefaultWallHeight : doc.Walls.Max(w => w.Height);
             double x0 = double.MaxValue, x1 = double.MinValue, y0 = double.MaxValue, y1 = double.MinValue;
+            void Include(Vec3 w)
+            {
+                var d = w - center;
+                var u = Vec3.Dot(d, cam.Right);
+                var v = Vec3.Dot(d, cam.Up);
+                (x0, x1, y0, y1) = (Math.Min(x0, u), Math.Max(x1, u), Math.Min(y0, v), Math.Max(y1, v));
+            }
             foreach (var x in new[] { b.Item1, b.Item3 })
             foreach (var z in new[] { b.Item2, b.Item4 })
             foreach (var y in new[] { 0.0, top })
             {
-                var d = new Vec3(x, y, z) - center;
-                var u = Vec3.Dot(d, cam.Right);
-                var v = Vec3.Dot(d, cam.Up);
-                (x0, x1, y0, y1) = (Math.Min(x0, u), Math.Max(x1, u), Math.Min(y0, v), Math.Max(y1, v));
+                Include(new Vec3(x, y, z));
+            }
+            if (ShowsSunPath && SunPath.For(doc) is { } sun)
+            {
+                // The ring with its N, and the whole draggable arc.
+                for (var k = 0; k < 24; k++)
+                {
+                    Include(sun.Compass(k * 15, 1.18));
+                }
+                for (var h = SunPath.FirstHour; h <= SunPath.LastHour; h += 0.5)
+                {
+                    Include(sun.At(h));
+                }
             }
             var framing = Math.Max(y1 - y0, (x1 - x0) / aspect) * BlueprintFitMargin;
             var centred = pose with { Target = center + cam.Right * ((x0 + x1) / 2) + cam.Up * ((y0 + y1) / 2) };
@@ -355,7 +391,7 @@ public sealed partial class ModelView : UserControl
         var halfH = Math.Atan(Math.Tan(halfV) * aspect);
         var distance = radius / Math.Sin(Math.Min(halfV, halfH)) * 0.92;
         // The blueprint lens looks down at close to the isometric angle (35°).
-        return new CameraPose(center, distance, 0.62, _style == ModelStyle.Blueprint ? 0.62 : 0.68, fov);
+        return new CameraPose(center, distance, yaw, _style == ModelStyle.Blueprint ? 0.62 : 0.68, fov);
     }
 
     /// <summary>
@@ -399,7 +435,7 @@ public sealed partial class ModelView : UserControl
         {
             return;
         }
-        var pose = OverviewPose() with { Yaw = _framed && animate ? _pose.Yaw : 0.62 };
+        var pose = OverviewPose(_framed && animate ? _pose.Yaw : 0.62);
         if (animate) AnimateTo(pose); else SetPose(pose);
         _followLayout = true;
     }
@@ -486,6 +522,46 @@ public sealed partial class ModelView : UserControl
         return GizmoHandle.None;
     }
 
+    /// <summary>True when <paramref name="p"/> is on the sun or its time pill (both drag).</summary>
+    private bool HitSun(Point p)
+    {
+        if (_sunPath is not { } s || ToScreen(s.Sun) is not { } q)
+        {
+            return false;
+        }
+        var dx = p.X - q.X;
+        var dy = p.Y - q.Y;
+        if (dx * dx + dy * dy <= SunPath.SunHitRadius * SunPath.SunHitRadius)
+        {
+            return true;
+        }
+        var (px, py) = SunPath.PillCentre((float)q.X, (float)q.Y);
+        return Math.Abs(p.X - px) <= ModelGizmo.PillWidth(s.Label, grip: false) / 2 + 2 && Math.Abs(p.Y - py) <= ModelGizmo.PillHeight / 2 + 2;
+    }
+
+    /// <summary>
+    /// The time whose sun lands nearest <paramref name="p"/> on screen, in <paramref name="minutes"/> steps.
+    /// A small bias toward the current time keeps the drag on its side where the projected arc crosses itself.
+    /// </summary>
+    private double NearestSunTime(SunPath s, Point p, double minutes)
+    {
+        var best = s.Time;
+        var bestScore = double.MaxValue;
+        for (var t = SunPath.FirstHour; t <= SunPath.LastHour + 1e-9; t += 5 / 60.0)
+        {
+            if (ToScreen(s.At(t)) is not { } q)
+            {
+                continue;
+            }
+            var score = Math.Sqrt((q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y)) + 4 * Math.Abs(t - s.Time);
+            if (score < bestScore)
+            {
+                (best, bestScore) = (t, score);
+            }
+        }
+        return SunPath.Snap(best, minutes);
+    }
+
     private void SetCursor(InputSystemCursorShape shape)
     {
         if (shape != _cursor)
@@ -558,6 +634,15 @@ public sealed partial class ModelView : UserControl
         if (pt.Properties.IsRightButtonPressed || pt.Properties.IsMiddleButtonPressed)
         {
             _mode = Mode.Pan;
+            return;
+        }
+
+        if (_sunPath is { } sun && HitSun(pt.Position) && ToScreen(sun.Sun) is { } sunAt)
+        {
+            _mode = Mode.Sun;
+            _sunHover = true;
+            _sunGrab = new Point(sunAt.X - pt.Position.X, sunAt.Y - pt.Position.Y);
+            Redraw();
             return;
         }
 
@@ -642,6 +727,20 @@ public sealed partial class ModelView : UserControl
                 }
                 return;
             }
+            case Mode.Sun when _sunPath is { } sun:
+            {
+                // Direct manipulation: the sun follows the pointer along its arc, with no easing.
+                var minutes = (e.KeyModifiers & VirtualKeyModifiers.Shift) != 0 ? 15 : 5;
+                var time = NearestSunTime(sun, new Point(pt.X + _sunGrab.X, pt.Y + _sunGrab.Y), minutes);
+                if (Math.Abs(time - Vm.Document.ActiveScheme.Atmosphere.TimeOfDay) > 1e-6)
+                {
+                    var a = Vm.Committed.ActiveScheme.Atmosphere;
+                    Vm.Preview(Edits.SetAtmosphere(Vm.Committed, a with { TimeOfDay = time }));
+                }
+                return;
+            }
+            case Mode.Sun:
+                return;
             case Mode.MoveItem when _dragOriginal is { } original:
             {
                 if (_dragCurrent is null && Math.Abs(pt.X - _pressPoint.X) + Math.Abs(pt.Y - _pressPoint.Y) < 4)
@@ -662,7 +761,18 @@ public sealed partial class ModelView : UserControl
             }
         }
 
-        // Hover feedback: handles first, then what a click would pick.
+        // Hover feedback: the sun first, then handles, then what a click would pick.
+        var overSun = HitSun(pt);
+        if (overSun != _sunHover)
+        {
+            _sunHover = overSun;
+            Redraw();
+        }
+        if (overSun)
+        {
+            SetCursor(InputSystemCursorShape.Hand);
+            return;
+        }
         var overHandle = HitHandle(pt);
         if (overHandle != _handle)
         {
@@ -752,6 +862,18 @@ public sealed partial class ModelView : UserControl
             }
             _handle = GizmoHandle.None;
         }
+        if (_mode == Mode.Sun)
+        {
+            var moved = Math.Abs(Vm.Document.ActiveScheme.Atmosphere.TimeOfDay - Vm.Committed.ActiveScheme.Atmosphere.TimeOfDay) > 1e-6;
+            if (commit && moved)
+            {
+                Vm.Commit(Vm.Document, "Set time of day");
+            }
+            else
+            {
+                Vm.CancelPreview();
+            }
+        }
         if (_mode == Mode.MoveItem && _dragOriginal is { } original)
         {
             if (commit && _dragCurrent is { } item && item != original)
@@ -763,9 +885,21 @@ public sealed partial class ModelView : UserControl
                 Vm.CancelPreview();
             }
         }
+        var redraw = _mode == Mode.Sun;
         _mode = Mode.None;
         _dragOriginal = null;
         _dragCurrent = null;
+        if (redraw)
+        {
+            // The sun may have jumped back (Esc) from under the pointer: hover follows where it is now.
+            _sunHover = false;
+            Redraw();
+            if (HitSun(_last))
+            {
+                _sunHover = true;
+                Redraw();
+            }
+        }
     }
 
     private void OnDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
@@ -842,7 +976,7 @@ public sealed partial class ModelView : UserControl
 
     public bool HandleKey(VirtualKey key)
     {
-        if (key == VirtualKey.Escape && _mode is Mode.MoveItem or Mode.ResizeWidth or Mode.ResizeHeight)
+        if (key == VirtualKey.Escape && _mode is Mode.MoveItem or Mode.ResizeWidth or Mode.ResizeHeight or Mode.Sun)
         {
             EndDrag(commit: false);
             return true;

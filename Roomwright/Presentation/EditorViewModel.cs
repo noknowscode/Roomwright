@@ -152,6 +152,11 @@ public sealed partial class EditorViewModel : ObservableObject
         OnPropertyChanged(nameof(RedoTip));
         OnPropertyChanged(nameof(SchemeName));
         OnPropertyChanged(nameof(ProjectName));
+        if (Tool == Tool.Select)
+        {
+            // The Refine hint depends on the plan: no exterior window, no sun to drag.
+            Hint = HintFor(Stage, Tool);
+        }
     }
 
     private static bool Exists(Project p, Selection s) => s.Kind switch
@@ -247,7 +252,7 @@ public sealed partial class EditorViewModel : ObservableObject
         Hint = $"Click a floor, a wall or a piece of furniture to apply {Materials.Get(materialId).Name} · Esc stops";
     }
 
-    private static string HintFor(Stage stage, Tool tool) => tool switch
+    private string HintFor(Stage stage, Tool tool) => tool switch
     {
         Tool.Wall => "Click to start a wall, click again for each corner · type a length + Enter · click the start to close · Esc ends",
         Tool.Room => "Drag to draw a rectangular room",
@@ -257,7 +262,9 @@ public sealed partial class EditorViewModel : ObservableObject
         {
             Stage.Construct => "Draw walls (W) or a room (R) · select a wall to set its exact length",
             Stage.Furnish => "Drag furniture from the library into the room · select a piece and drag its handles to resize",
-            Stage.Refine => "Pick a material and click a surface · compare schemes A and B",
+            Stage.Refine when !Plan.Openings.Any(o => o.IsExterior && o.Opening.Kind == OpeningKind.Window) =>
+                "Add windows to let the sun in · pick a material and click a surface",
+            Stage.Refine => "Drag the sun along its arc to follow the light · pick a material and click a surface",
             _ => "Frame the shot in 3D, choose a quality and render",
         },
     };

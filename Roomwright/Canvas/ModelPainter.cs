@@ -30,7 +30,8 @@ public sealed record ModelFrame(
     bool Clay = false,
     ModelGizmo? Gizmo = null,
     GizmoHandle ActiveHandle = GizmoHandle.None,
-    double Sunlight = 0);
+    double Sunlight = 0,
+    SunPath? SunPath = null);
 
 /// <summary>
 /// The 3D preview: a painter's-algorithm renderer over the scene the path tracer uses. Flat shading
@@ -145,6 +146,7 @@ public sealed class ModelPainter : IDisposable
         {
             if (p.Layer == 2 && !shadowsDrawn)
             {
+                DrawSunPathGround(c, f.SunPath, cam, Project, t);
                 DrawSunlight(c, f, cam, Project, ppm, t);
                 DrawGroundContact(c, f, cam, mesh, Project, ppm, t);
                 shadowsDrawn = true;
@@ -160,6 +162,7 @@ public sealed class ModelPainter : IDisposable
         }
         if (!shadowsDrawn)
         {
+            DrawSunPathGround(c, f.SunPath, cam, Project, t);
             DrawSunlight(c, f, cam, Project, ppm, t);
             DrawGroundContact(c, f, cam, mesh, Project, ppm, t);
         }
@@ -170,6 +173,10 @@ public sealed class ModelPainter : IDisposable
             if (f.Gizmo is { } gizmo)
             {
                 DrawGizmo(c, gizmo, f.ActiveHandle, cam, Project, t);
+            }
+            if (f.SunPath is { } sunPath)
+            {
+                DrawSunPathSky(c, sunPath, cam, Project, t);
             }
         }
 
@@ -305,7 +312,7 @@ public sealed class ModelPainter : IDisposable
         return len < 1e-3f ? to : new SKPoint(to.X + dx / len * extra, to.Y + dy / len * extra);
     }
 
-    private void DrawPill(SKCanvas c, SKFont font, string label, SKPoint centre, SKColor ink, SKColor paper, bool filled, bool grip, bool active, CanvasTheme t)
+    private void DrawPill(SKCanvas c, SKFont font, string label, SKPoint centre, SKColor ink, SKColor paper, bool filled, bool grip, bool active, CanvasTheme t, SKColor? edge = null)
     {
         var w = ModelGizmo.PillWidth(label, grip);
         var h = ModelGizmo.PillHeight;
@@ -316,7 +323,7 @@ public sealed class ModelPainter : IDisposable
         if (!filled)
         {
             _edge.PathEffect = null;
-            _edge.Color = active ? ink : t.Outline;
+            _edge.Color = active ? ink : edge ?? t.Outline;
             _edge.StrokeWidth = active ? 1.5f : 1;
             c.DrawRoundRect(r, h / 2, h / 2, _edge);
         }
@@ -889,6 +896,175 @@ public sealed class ModelPainter : IDisposable
             }
             c.Restore();
         }
+    }
+
+    // ── Sun path ───────────────────────────────────────────────────────────
+
+    /// <summary>The compass on the ground: a dashed ring around the plan, ticks at the four points and an N.</summary>
+    private void DrawSunPathGround(SKCanvas c, SunPath? s, Camera cam, Func<Vec3, SKPoint> project, CanvasTheme t)
+    {
+        if (s is null)
+        {
+            return;
+        }
+        SKPoint? P(Vec3 w) => cam.ToView(w) is { Z: > 0.05 } v ? project(v) : null;
+        using (var b = new SKPathBuilder())
+        {
+            var started = false;
+            for (var i = 0; i <= 96; i++)
+            {
+                if (P(s.Compass(i * 360.0 / 96)) is not { } q)
+                {
+                    started = false;
+                    continue;
+                }
+                if (started) b.LineTo(q); else b.MoveTo(q);
+                started = true;
+            }
+            using var ring = b.Detach();
+            _edge.Color = t.Outline;
+            _edge.StrokeWidth = 1;
+            _edge.PathEffect = _dash;
+            c.DrawPath(ring, _edge);
+            _edge.PathEffect = null;
+        }
+        for (var k = 0; k < 4; k++)
+        {
+            if (P(s.Compass(k * 90, 0.94)) is { } a && P(s.Compass(k * 90, 1.06)) is { } z)
+            {
+                _edge.Color = k == 0 ? t.OnSurfaceVariant : t.Outline;
+                _edge.StrokeWidth = k == 0 ? 1.4f : 1;
+                c.DrawLine(a, z, _edge);
+            }
+        }
+        if (P(s.Compass(0, 1.15)) is { } n)
+        {
+            using var font = new SKFont(CanvasTheme.MonoMedium, SunPath.LabelFontSize);
+            font.GetFontMetrics(out var m);
+            _fill.Shader = null;
+            _fill.Color = t.OnSurfaceVariant;
+            c.DrawText("N", n.X, n.Y - (m.Ascent + m.Descent) / 2, SKTextAlign.Center, font, _fill);
+        }
+    }
+
+    /// <summary>
+    /// The day's arc on its dome, hour ticks and labels, the brass sun and its time pill. Twilight
+    /// either side of the day is dashed; a sun below the horizon is drawn hollow. While the sun is
+    /// hovered or dragged a plumb line drops to the ground, so its bearing reads on the compass.
+    /// </summary>
+    private void DrawSunPathSky(SKCanvas c, SunPath s, Camera cam, Func<Vec3, SKPoint> project, CanvasTheme t)
+    {
+        SKPoint? P(Vec3 w) => cam.ToView(w) is { Z: > 0.05 } v ? project(v) : null;
+        var brass = t.Tertiary;
+        var centre = P(s.Centre) ?? default;
+
+        void Arc(double from, double to, bool dashed)
+        {
+            using var b = new SKPathBuilder();
+            var started = false;
+            var steps = (int)Math.Ceiling((to - from) * 6);
+            for (var i = 0; i <= steps; i++)
+            {
+                if (P(s.At(from + (to - from) * i / steps)) is not { } q)
+                {
+                    started = false;
+                    continue;
+                }
+                if (started) b.LineTo(q); else b.MoveTo(q);
+                started = true;
+            }
+            using var path = b.Detach();
+            // A paper halo under the line keeps it legible where it crosses the model, as on a map.
+            _edge.PathEffect = null;
+            _edge.Color = CanvasTheme.WithAlpha(t.Background, dashed ? 0.35 : 0.6);
+            _edge.StrokeWidth = 4;
+            c.DrawPath(path, _edge);
+            _edge.Color = CanvasTheme.WithAlpha(brass, dashed ? 0.5 : 0.85);
+            _edge.StrokeWidth = 1.2f;
+            _edge.PathEffect = dashed ? _dash : null;
+            c.DrawPath(path, _edge);
+            _edge.PathEffect = null;
+        }
+        Arc(SunPath.FirstHour, SunPath.Sunrise, dashed: true);
+        Arc(SunPath.Sunrise, SunPath.Sunset, dashed: false);
+        Arc(SunPath.Sunset, SunPath.LastHour, dashed: true);
+
+        // Hour ticks point away from the dome's centre; every third hour is labelled.
+        using (var font = new SKFont(CanvasTheme.Mono, SunPath.LabelFontSize))
+        {
+            font.GetFontMetrics(out var m);
+            for (var h = (int)SunPath.Sunrise; h <= (int)SunPath.Sunset; h++)
+            {
+                if (P(s.At(h)) is not { } q || P(s.At(h - 0.1)) is not { } q0 || P(s.At(h + 0.1)) is not { } q1)
+                {
+                    continue;
+                }
+                var tx = q1.X - q0.X;
+                var ty = q1.Y - q0.Y;
+                var len = MathF.Sqrt(tx * tx + ty * ty);
+                if (len < 1e-3f)
+                {
+                    continue;
+                }
+                var nx = -ty / len;
+                var ny = tx / len;
+                if (nx * (q.X - centre.X) + ny * (q.Y - centre.Y) < 0)
+                {
+                    (nx, ny) = (-nx, -ny);
+                }
+                _edge.Color = CanvasTheme.WithAlpha(brass, 0.8);
+                _edge.StrokeWidth = 1.2f;
+                c.DrawLine(q.X, q.Y, q.X + nx * 4, q.Y + ny * 4, _edge);
+                if (h % 3 == 0)
+                {
+                    var label = h.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    var lx = q.X + nx * 13;
+                    var ly = q.Y + ny * 13 - (m.Ascent + m.Descent) / 2;
+                    _edge.Color = CanvasTheme.WithAlpha(t.Background, 0.85);
+                    _edge.StrokeWidth = 3;
+                    c.DrawText(label, lx, ly, SKTextAlign.Center, font, _edge);
+                    _fill.Shader = null;
+                    _fill.Color = t.OnSurfaceVariant;
+                    c.DrawText(label, lx, ly, SKTextAlign.Center, font, _fill);
+                }
+            }
+        }
+
+        if (P(s.Sun) is not { } sun)
+        {
+            return;
+        }
+        var engaged = s.Hover || s.Active;
+        if (engaged && P(s.Foot) is { } foot)
+        {
+            _edge.Color = CanvasTheme.WithAlpha(brass, 0.7);
+            _edge.StrokeWidth = 1;
+            _edge.PathEffect = _dash;
+            c.DrawLine(sun, foot, _edge);
+            _edge.PathEffect = null;
+            _fill.Shader = null;
+            _fill.Color = brass;
+            c.DrawCircle(foot, 2, _fill);
+        }
+
+        var radius = engaged ? SunPath.SunHoverRadius : SunPath.SunRadius;
+        _fill.Shader = null;
+        _fill.Color = s.IsDown ? t.Surface : brass;
+        c.DrawCircle(sun, radius, _fill);
+        _edge.PathEffect = null;
+        if (s.IsDown)
+        {
+            _edge.Color = brass;
+            _edge.StrokeWidth = 1.5f;
+            c.DrawCircle(sun, radius - 0.75f, _edge);
+        }
+        _edge.Color = t.Surface;
+        _edge.StrokeWidth = 1.5f;
+        c.DrawCircle(sun, radius + 0.75f, _edge);
+
+        var (px, py) = SunPath.PillCentre(sun.X, sun.Y);
+        using var pillFont = new SKFont(CanvasTheme.MonoMedium, ModelGizmo.PillFontSize);
+        DrawPill(c, pillFont, s.Label, new SKPoint(px, py), brass, t.Surface, filled: s.Active, grip: false, active: false, t, edge: brass);
     }
 
     private static SKColor Rgba(Vec3 rgb, double alpha) => new(

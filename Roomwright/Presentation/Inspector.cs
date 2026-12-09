@@ -246,7 +246,7 @@ public static class Inspector
         };
         var light = new List<Field>
         {
-            new SliderField("Time of day", () => A().TimeOfDay, v => Preview(a => a with { TimeOfDay = v }), v => Set(a => a with { TimeOfDay = v }, "Set time of day"), 6, 20, 0.25,
+            new SliderField("Time of day", () => A().TimeOfDay, v => Preview(a => a with { TimeOfDay = v }), v => Set(a => a with { TimeOfDay = v }, "Set time of day"), 5, 21, 0.25,
                 v => { var m = (int)Math.Round(v * 60); return $"{m / 60:00}:{m % 60:00}"; }),
             new ChoiceField("Sky", ["Clear", "Overcast"], () => (int)A().Sky, i => Set(a => a with { Sky = (SkyKind)i }, "Set sky")),
             new SliderField("North", () => A().NorthDegrees, v => Preview(a => a with { NorthDegrees = v }), v => Set(a => a with { NorthDegrees = v }, "Turn north"), 0, 359, 1, v => $"{v:0}°"),
