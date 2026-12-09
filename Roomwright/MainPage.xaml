@@ -1,19 +1,183 @@
 ﻿<Page x:Class="Roomwright.MainPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      xmlns:local="using:Roomwright"
-      xmlns:utu="using:Uno.Toolkit.UI"
-      xmlns:um="using:Uno.Material"
+      xmlns:canvas="using:Roomwright.Canvas"
+      xmlns:views="using:Roomwright.Views"
       Background="{ThemeResource BackgroundBrush}">
-  <ScrollViewer IsTabStop="True">
-    <Grid utu:SafeArea.Insets="VisibleBounds">
-      <StackPanel
-        HorizontalAlignment="Center"
-        VerticalAlignment="Center">
-        <TextBlock AutomationProperties.AutomationId="HelloTextBlock"
-          Text="Hello Uno Platform!"
-          HorizontalAlignment="Center" />
+
+  <Grid x:Name="Root">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="56" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="30" />
+    </Grid.RowDefinitions>
+
+    <!-- ── Top bar: identity · stages · history and view ───────────────── -->
+    <Grid Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,0,0,1" Padding="20,0,12,0" ColumnSpacing="16">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="300" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+
+      <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+        <TextBlock Text="Roomwright" FontFamily="{StaticResource DisplayFontFamily}" FontSize="26" VerticalAlignment="Center" Margin="0,0,0,2" />
+        <Rectangle Width="1" Height="22" Fill="{ThemeResource OutlineVariantBrush}" VerticalAlignment="Center" />
+        <StackPanel VerticalAlignment="Center" Spacing="0">
+          <TextBlock x:Name="ProjectNameText" FontSize="13" FontWeight="Medium" MaxWidth="150" TextTrimming="CharacterEllipsis" />
+          <Button x:Name="SaveStatusButton" Style="{StaticResource PlainButtonStyle}" AutomationProperties.Name="Save status">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <FontIcon x:Name="SaveIcon" FontSize="11" Glyph="&#xE73E;" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+              <TextBlock x:Name="SaveText" Style="{StaticResource CaptionTextStyle}" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </StackPanel>
+
+      <views:StageStepper x:Name="Stepper" Grid.Column="1" MaxWidth="560" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <Button x:Name="UndoButton" Style="{StaticResource QuietIconButtonStyle}" AutomationProperties.Name="Undo">
+          <FontIcon Glyph="&#xE7A7;" FontSize="16" />
+        </Button>
+        <Button x:Name="RedoButton" Style="{StaticResource QuietIconButtonStyle}" AutomationProperties.Name="Redo">
+          <FontIcon Glyph="&#xE7A6;" FontSize="16" />
+        </Button>
+        <Rectangle Width="1" Height="22" Fill="{ThemeResource OutlineVariantBrush}" Margin="8,0" VerticalAlignment="Center" />
+        <Border CornerRadius="8" Padding="3" Background="{ThemeResource SurfaceVariantBrush}">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <ToggleButton x:Name="PlanModeButton" Style="{StaticResource SegmentToggleStyle}" AutomationProperties.Name="Plan view" ToolTipService.ToolTip="Plan (Tab cycles views)">
+              <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE80A;" FontSize="13" /><TextBlock Text="Plan" /></StackPanel>
+            </ToggleButton>
+            <ToggleButton x:Name="SplitModeButton" Style="{StaticResource SegmentToggleStyle}" AutomationProperties.Name="Split view" ToolTipService.ToolTip="Plan and 3D side by side">
+              <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8A0;" FontSize="13" /><TextBlock Text="Split" /></StackPanel>
+            </ToggleButton>
+            <ToggleButton x:Name="ModelModeButton" Style="{StaticResource SegmentToggleStyle}" AutomationProperties.Name="3D view" ToolTipService.ToolTip="3D model">
+              <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xF158;" FontSize="13" /><TextBlock Text="3D" /></StackPanel>
+            </ToggleButton>
+          </StackPanel>
+        </Border>
+        <Button x:Name="SettingsButton" Style="{StaticResource QuietIconButtonStyle}" AutomationProperties.Name="Settings and about" ToolTipService.ToolTip="Settings and about this prototype" Margin="6,0,0,0">
+          <FontIcon Glyph="&#xE713;" FontSize="16" />
+        </Button>
       </StackPanel>
     </Grid>
-  </ScrollViewer>
+
+    <!-- ── Body: rail · library · workspace · properties ───────────────── -->
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="{StaticResource RailWidth}" />
+        <ColumnDefinition x:Name="LibraryColumn" Width="{StaticResource LibraryWidth}" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition x:Name="PropertiesColumn" Width="{StaticResource PropertiesWidth}" />
+      </Grid.ColumnDefinitions>
+
+      <Grid Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,0,1,0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="*" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel x:Name="Rail" Spacing="4" Padding="6,10,6,10" HorizontalAlignment="Center" />
+        <StackPanel x:Name="RailFooter" Grid.Row="1" Spacing="4" Padding="6,10,6,12" HorizontalAlignment="Center" />
+      </Grid>
+
+      <views:LibraryView x:Name="Library" Grid.Column="1" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,0,1,0" />
+
+      <!-- Workspace -->
+      <Grid x:Name="Workspace" Grid.Column="2">
+        <Grid x:Name="ViewsHost" ColumnSpacing="0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="PlanColumn" Width="*" />
+            <ColumnDefinition x:Name="ModelColumn" Width="0" />
+          </Grid.ColumnDefinitions>
+          <Grid x:Name="PlanHost">
+            <canvas:PlanView x:Name="Plan" />
+          </Grid>
+          <Grid x:Name="ModelHost" Grid.Column="1" BorderBrush="{ThemeResource OutlineVariantBrush}">
+            <canvas:ModelView x:Name="Model" />
+            <!-- Camera presets -->
+            <Border x:Name="CameraBar" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12" CornerRadius="10" Padding="4"
+                    Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button x:Name="OverviewButton" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Overview of the whole plan">
+                  <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xF158;" FontSize="13" /><TextBlock Text="Overview" FontSize="12" /></StackPanel>
+                </Button>
+                <Button x:Name="EyeLevelButton" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Stand in the selected room (or the largest)">
+                  <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE7B3;" FontSize="13" /><TextBlock Text="Eye level" FontSize="12" /></StackPanel>
+                </Button>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Grid>
+
+        <!-- Finish schemes: switch alternatives without touching the layout -->
+        <Border x:Name="SchemeBar" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" CornerRadius="10" Padding="4"
+                Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <TextBlock Text="SCHEME" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center" Margin="8,0,4,0" />
+            <Border CornerRadius="7" Padding="2" Background="{ThemeResource SurfaceVariantBrush}">
+              <StackPanel x:Name="SchemeToggles" Orientation="Horizontal" Spacing="2" />
+            </Border>
+            <Button x:Name="NewSchemeButton" Style="{StaticResource QuietIconButtonStyle}" AutomationProperties.Name="New scheme from this one" ToolTipService.ToolTip="New scheme from this one: same layout, its own finishes and light">
+              <FontIcon Glyph="&#xE710;" FontSize="14" />
+            </Button>
+          </StackPanel>
+        </Border>
+
+        <!-- Empty state -->
+        <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Visibility="Collapsed" MaxWidth="380">
+          <TextBlock Text="An empty site." FontFamily="{StaticResource DisplayFontFamily}" FontSize="40" HorizontalAlignment="Center" />
+          <TextBlock Style="{StaticResource BodyTextStyle}" TextAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                     Text="Drag out a room, or click corner to corner to draw walls. Type exact lengths as you go." />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,8,0,0">
+            <Button x:Name="EmptyRoomButton" Style="{StaticResource FilledButtonStyle}" Content="Draw a room" />
+            <Button x:Name="EmptySampleButton" Style="{StaticResource OutlinedButtonStyle}" Content="Open the sample" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Floating contextual toolbar for the selection -->
+        <Canvas x:Name="OverlayCanvas" IsHitTestVisible="True">
+          <Border x:Name="ContextBar" Visibility="Collapsed" CornerRadius="10" Padding="4"
+                  Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1">
+            <StackPanel x:Name="ContextBarItems" Orientation="Horizontal" Spacing="2" />
+          </Border>
+        </Canvas>
+
+        <!-- Toasts -->
+        <Border x:Name="ToastHost" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,24"
+                CornerRadius="10" Padding="16,8,8,8" Background="{ThemeResource SurfaceInverseBrush}">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <TextBlock x:Name="ToastText" Foreground="{ThemeResource OnSurfaceInverseBrush}" VerticalAlignment="Center" FontSize="13" MaxWidth="460" TextWrapping="Wrap" />
+            <Button x:Name="ToastAction" Style="{StaticResource TextButtonStyle}" Foreground="{ThemeResource PrimaryInverseBrush}" Padding="10,4" />
+            <Button x:Name="ToastClose" Style="{StaticResource QuietIconButtonStyle}" Foreground="{ThemeResource OnSurfaceInverseBrush}" AutomationProperties.Name="Dismiss">
+              <FontIcon Glyph="&#xE711;" FontSize="12" />
+            </Button>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <Grid x:Name="PropertiesHost" Grid.Column="3" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1,0,0,0">
+        <views:InspectorView x:Name="Inspector" />
+      </Grid>
+    </Grid>
+
+    <!-- ── Status bar: cursor · snaps · hint · title block ─────────────── -->
+    <Grid Grid.Row="2" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,1,0,0" Padding="16,0,16,0" ColumnSpacing="20">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="150" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <TextBlock x:Name="CursorText" Style="{StaticResource MonoTextStyle}" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <TextBlock Text="SNAP" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center" />
+        <Border CornerRadius="6" Padding="2" Background="{ThemeResource SurfaceVariantBrush}">
+          <StackPanel x:Name="SnapToggles" Orientation="Horizontal" Spacing="2" />
+        </Border>
+      </StackPanel>
+      <TextBlock x:Name="HintText" Grid.Column="2" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      <TextBlock x:Name="TitleBlock" Grid.Column="3" Style="{StaticResource MonoTextStyle}" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+    </Grid>
+  </Grid>
 </Page>

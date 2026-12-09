@@ -13,15 +13,27 @@ public partial class App : Application
     public App()
     {
         this.InitializeComponent();
+        // Keep the editor alive through a failing handler and leave a trace for diagnosis.
+        UnhandledException += (_, e) =>
+        {
+            Console.Error.WriteLine($"Unhandled: {e.Exception}");
+            e.Handled = true;
+        };
     }
 
     protected Window? MainWindow { get; private set; }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        MainWindow = new Window();
+        MainWindow = new Window { Title = "Roomwright" };
+        // The drafting-table layout needs room: open at a comfortable desktop size.
+        MainWindow.AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 900));
 #if DEBUG
-        MainWindow.UseStudio();
+        // Headless verification runs (Xvfb) set ROOMWRIGHT_NO_STUDIO to skip the Studio connection.
+        if (Environment.GetEnvironmentVariable("ROOMWRIGHT_NO_STUDIO") is null)
+        {
+            MainWindow.UseStudio();
+        }
 #endif
 
 

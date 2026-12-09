@@ -164,3 +164,86 @@ public class PlanTests
         Assert.That(snap.OverlapsWall, Is.False);
     }
 }
+
+public class UnitsTests
+{
+    [TestCase("3.4", 3.4)]
+    [TestCase("3.4 m", 3.4)]
+    [TestCase("340", 3.4)]
+    [TestCase("340cm", 3.4)]
+    [TestCase("3400 mm", 3.4)]
+    [TestCase("10'", 3.048)]
+    [TestCase("10' 6\"", 3.2004)]
+    [TestCase("12in", 0.3048)]
+    [TestCase("2,5", 2.5)]
+    public void ParsesLengths(string text, double expected)
+    {
+        Assert.That(Roomwright.Core.Editing.Units.TryParseLength(text, out var m), Is.True);
+        Assert.That(m, Is.EqualTo(expected).Within(1e-6));
+    }
+
+    [TestCase("")]
+    [TestCase("abc")]
+    [TestCase("-2")]
+    [TestCase("0")]
+    public void RejectsBadLengths(string text) =>
+        Assert.That(Roomwright.Core.Editing.Units.TryParseLength(text, out _), Is.False);
+}
+
+public class EditsTests
+{
+    private static Project Blank() => Roomwright.Core.Samples.SampleProject.CreateBlank("Test");
+
+    [Test]
+    public void RoomRectangleMakesOneRoom()
+    {
+        var p = Edits.AddRoomRectangle(Blank(), new Vec2(0, 0), new Vec2(4, 3));
+        Assert.That(p.Walls, Has.Length.EqualTo(4));
+        Assert.That(PlanModel.For(p).Rooms, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void MovingAWallStretchesItsNeighbours()
+    {
+        var p = Edits.AddRoomRectangle(Blank(), new Vec2(0, 0), new Vec2(4, 3));
+        var east = p.Walls.Single(w => Math.Abs(w.A.X - 4) < 1e-6 && Math.Abs(w.B.X - 4) < 1e-6);
+        var roomId = p.Rooms[0].Id;
+        var moved = Edits.MoveWall(p, east.Id, new Vec2(1, 0));
+        var room = PlanModel.For(moved).Rooms.Single();
+        Assert.That(room.Area, Is.EqualTo(15).Within(1e-6));
+        Assert.That(room.Info.Id, Is.EqualTo(roomId), "room identity survives the edit");
+    }
+
+    [Test]
+    public void SettingWallLengthMovesItsEnd()
+    {
+        var p = Edits.AddWallChain(Blank(), [new Vec2(0, 0), new Vec2(2, 0)], closed: false);
+        var w = p.Walls.Single();
+        var next = Edits.SetWallLength(p, w.Id, 3.25);
+        Assert.That(next.Walls.Single().Length, Is.EqualTo(3.25).Within(1e-9));
+    }
+
+    [Test]
+    public void DeletingARoomKeepsSharedWalls()
+    {
+        var p = Edits.AddRoomRectangle(Blank(), new Vec2(0, 0), new Vec2(4, 3));
+        p = Edits.AddRoomRectangle(p, new Vec2(4, 0), new Vec2(7, 3));
+        Assert.That(PlanModel.For(p).Rooms, Has.Count.EqualTo(2));
+        var west = PlanModel.For(p).Rooms.First(r => r.LabelPoint.X < 4).Info.Id;
+        var after = Edits.DeleteRoom(p, west);
+        Assert.That(PlanModel.For(after).Rooms, Has.Count.EqualTo(1));
+        Assert.That(after.Walls.Any(w => Math.Abs(w.A.X - 4) < 1e-6 && Math.Abs(w.B.X - 4) < 1e-6), Is.True);
+    }
+
+    [Test]
+    public void DuplicateCopiesFinishes()
+    {
+        var p = Roomwright.Core.Samples.SampleProject.Create();
+        var sofa = p.FindItem("i-sofa")!;
+        p = Edits.SetFinish(p, Scheme.ItemSlotKey(sofa.Id, "fabric"), "velvet-rust");
+        var (next, copy) = Edits.DuplicateItem(p, sofa.Id);
+        Assert.That(next.Items, Has.Length.EqualTo(p.Items.Length + 1));
+        Assert.That(next.ActiveScheme.Finish(Scheme.ItemSlotKey(copy.Id, "fabric")), Is.EqualTo("velvet-rust"));
+        Assert.That(Edits.DeleteItem(next, copy.Id).ActiveScheme.Finish(Scheme.ItemSlotKey(copy.Id, "fabric")), Is.Null);
+    }
+}

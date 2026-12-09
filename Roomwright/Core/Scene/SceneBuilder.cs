@@ -102,10 +102,22 @@ public sealed class RenderScene
     }
 }
 
+/// <summary>
+/// Options for a cutaway build: walls in <see cref="CutWalls"/> (and their openings) are cut down to
+/// <see cref="CutHeight"/>, the way a dollhouse view lowers the walls between the camera and the room.
+/// </summary>
+public sealed record SceneOptions(IReadOnlySet<string> CutWalls, double CutHeight = 0.25, bool Ceilings = true, IReadOnlySet<string>? HiddenItems = null)
+{
+    public static SceneOptions Full { get; } = new(new HashSet<string>());
+}
+
 public static class SceneBuilder
 {
-    public static RenderScene Build(Project project)
+    public static RenderScene Build(Project project) => Build(project, SceneOptions.Full);
+
+    public static RenderScene Build(Project project, SceneOptions options)
     {
+        var cap = double.MaxValue;
         var plan = PlanModel.For(project);
         var scheme = project.ActiveScheme;
         var atmosphere = scheme.Atmosphere;
@@ -144,10 +156,13 @@ public static class SceneBuilder
             {
                 Surface = new Surface { Material = floorMat, Kind = SurfaceKind.Floor, Uv = UvMode.Plan, Entity = e },
             });
-            prims.Add(new FlatPolyPrim(r.Polygon, r.Info.CeilingHeight, false)
+            if (options.Ceilings)
             {
-                Surface = new Surface { Material = Materials.IndexOf("ceiling"), Kind = SurfaceKind.Ceiling, Uv = UvMode.Plan, Entity = e },
-            });
+                prims.Add(new FlatPolyPrim(r.Polygon, r.Info.CeilingHeight, false)
+                {
+                    Surface = new Surface { Material = Materials.IndexOf("ceiling"), Kind = SurfaceKind.Ceiling, Uv = UvMode.Plan, Entity = e },
+                });
+            }
         }
 
         var frameMat = Materials.IndexOf(Finish(Scheme.FrameKey, Materials.DefaultFrame));
@@ -162,6 +177,7 @@ public static class SceneBuilder
                 continue;
             }
             var e = EntityOf(EntityKind.Wall, w.Id);
+            cap = options.CutWalls.Contains(w.Id) ? options.CutHeight : double.MaxValue;
             Surface WallSurface() => new() { Kind = SurfaceKind.Wall, Uv = UvMode.WallAlong, WallOrigin = w.A, WallDir = w.Direction, Entity = e };
 
             var openings = plan.Openings.Where(o => o.Wall.Id == w.Id).OrderBy(o => o.Opening.Offset).ToList();
@@ -173,24 +189,34 @@ public static class SceneBuilder
                 var s1 = Math.Min(w.Length, o.Offset + o.Width / 2);
                 if (s0 > cursor + 1e-4)
                 {
-                    AddPrism(prims, WallFootprints.Slice(w, quad, cursor, s0), 0, w.Height, WallSurface());
+                    Cut(WallFootprints.Slice(w, quad, cursor, s0), 0, w.Height, WallSurface());
                 }
                 var column = WallFootprints.Slice(w, quad, s0, s1);
                 if (o.Sill > 0.005)
                 {
-                    AddPrism(prims, column, 0, Math.Min(o.Sill, w.Height), WallSurface());
+                    Cut(column, 0, Math.Min(o.Sill, w.Height), WallSurface());
                 }
                 var head = o.Sill + o.Height;
                 if (head < w.Height - 0.005)
                 {
-                    AddPrism(prims, column, head, w.Height, WallSurface());
+                    Cut(column, head, w.Height, WallSurface());
                 }
                 AddOpening(os, s0, s1);
                 cursor = Math.Max(cursor, s1);
             }
             if (cursor < w.Length - 1e-4)
             {
-                AddPrism(prims, WallFootprints.Slice(w, quad, cursor, w.Length), 0, w.Height, WallSurface());
+                Cut(WallFootprints.Slice(w, quad, cursor, w.Length), 0, w.Height, WallSurface());
+            }
+        }
+
+        cap = double.MaxValue;
+
+        void Cut(Vec2[] polygon, double y0, double y1, Surface surface)
+        {
+            if (y0 < cap)
+            {
+                AddPrism(prims, polygon, y0, Math.Min(y1, cap), surface);
             }
         }
 
@@ -217,27 +243,27 @@ public static class SceneBuilder
             {
                 const double ft = 0.05;
                 var depth = Math.Min(0.07, w.Thickness * 0.8) / 2;
-                AddPrism(prims, Rect(s0, s1, -depth, depth), o.Sill, o.Sill + ft, Frame(frameMat));
-                AddPrism(prims, Rect(s0, s1, -depth, depth), top - ft, top, Frame(frameMat));
-                AddPrism(prims, Rect(s0, s0 + ft, -depth, depth), o.Sill + ft, top - ft, Frame(frameMat));
-                AddPrism(prims, Rect(s1 - ft, s1, -depth, depth), o.Sill + ft, top - ft, Frame(frameMat));
+                Cut(Rect(s0, s1, -depth, depth), o.Sill, o.Sill + ft, Frame(frameMat));
+                Cut(Rect(s0, s1, -depth, depth), top - ft, top, Frame(frameMat));
+                Cut(Rect(s0, s0 + ft, -depth, depth), o.Sill + ft, top - ft, Frame(frameMat));
+                Cut(Rect(s1 - ft, s1, -depth, depth), o.Sill + ft, top - ft, Frame(frameMat));
                 if (s1 - s0 > 1.2)
                 {
                     var m = (s0 + s1) / 2;
-                    AddPrism(prims, Rect(m - 0.02, m + 0.02, -depth, depth), o.Sill + ft, top - ft, Frame(frameMat));
+                    Cut(Rect(m - 0.02, m + 0.02, -depth, depth), o.Sill + ft, top - ft, Frame(frameMat));
                 }
-                AddPrism(prims, Rect(s0 + ft, s1 - ft, -0.005, 0.005), o.Sill + ft, top - ft,
+                Cut(Rect(s0 + ft, s1 - ft, -0.005, 0.005), o.Sill + ft, top - ft,
                     new Surface { Material = glassMat, Kind = SurfaceKind.Glass, Uv = UvMode.Box, Entity = e });
                 // A sill board on the room side(s).
-                AddPrism(prims, Rect(s0 - 0.03, s1 + 0.03, -w.Thickness / 2 - 0.025, w.Thickness / 2 + 0.025), o.Sill - 0.02, o.Sill, Frame(doorMat));
+                Cut(Rect(s0 - 0.03, s1 + 0.03, -w.Thickness / 2 - 0.025, w.Thickness / 2 + 0.025), o.Sill - 0.02, o.Sill, Frame(doorMat));
             }
             else
             {
                 const double casing = 0.04;
                 var depth = w.Thickness / 2 + 0.01;
-                AddPrism(prims, Rect(s0, s0 + casing, -depth, depth), 0, top, Frame(doorMat));
-                AddPrism(prims, Rect(s1 - casing, s1, -depth, depth), 0, top, Frame(doorMat));
-                AddPrism(prims, Rect(s0, s1, -depth, depth), top - casing, top, Frame(doorMat));
+                Cut(Rect(s0, s0 + casing, -depth, depth), 0, top, Frame(doorMat));
+                Cut(Rect(s1 - casing, s1, -depth, depth), 0, top, Frame(doorMat));
+                Cut(Rect(s0, s1, -depth, depth), top - casing, top, Frame(doorMat));
                 if (o.Kind == OpeningKind.Door)
                 {
                     // Leaf standing open at 90° on the swing side.
@@ -248,7 +274,7 @@ public static class SceneBuilder
                     var a1 = o.HingeAtEnd ? hinge : hinge + 0.04;
                     var n0 = side * w.Thickness / 2;
                     var n1 = side * (w.Thickness / 2 + leafWidth);
-                    AddPrism(prims, Rect(a0, a1, Math.Min(n0, n1), Math.Max(n0, n1)), 0.01, top - casing - 0.005, Frame(doorMat));
+                    Cut(Rect(a0, a1, Math.Min(n0, n1), Math.Max(n0, n1)), 0.01, top - casing - 0.005, Frame(doorMat));
                 }
             }
 
@@ -271,7 +297,7 @@ public static class SceneBuilder
         foreach (var item in project.Items)
         {
             var def = Furniture.Find(item.CatalogId);
-            if (def is null)
+            if (def is null || options.HiddenItems?.Contains(item.Id) == true)
             {
                 continue;
             }

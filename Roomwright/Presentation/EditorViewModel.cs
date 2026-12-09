@@ -1,0 +1,362 @@
+using Roomwright.Core.Catalog;
+using Roomwright.Core.Editing;
+using Roomwright.Core.Geometry;
+using Roomwright.Core.Model;
+using Roomwright.Core.Plan;
+using Roomwright.Core.Scene;
+using Roomwright.Services;
+
+namespace Roomwright.Presentation;
+
+public enum Stage { Construct, Furnish, Refine, Render }
+
+public enum Tool { Select, Wall, Room, Door, Window, Passage, Place, Paint }
+
+public enum ViewMode { Plan, Split, Model }
+
+public enum SaveState { Saved, Saving, Unsaved, Failed }
+
+public readonly record struct Selection(EntityKind Kind, string Id);
+
+/// <summary>A transient message; <see cref="Action"/> is the recovery path ("Undo").</summary>
+public sealed record Toast(string Message, string? ActionLabel, Action? Action, long Id);
+
+/// <summary>
+/// The editor's state: the document (with a live preview during gestures), history, stage, tool,
+/// view mode, selection and save status. Canvases and panels read it; only <see cref="Preview"/>
+/// and <see cref="Commit"/> write the document.
+/// </summary>
+public sealed partial class EditorViewModel : ObservableObject
+{
+    private readonly History _history;
+    private readonly ProjectStore _store;
+    private long _toastIds;
+
+    public EditorViewModel(Project initial, ProjectStore store)
+    {
+        _history = new History(initial);
+        _store = store;
+        Document = initial;
+        Hint = HintFor(Stage, Tool);
+    }
+
+    /// <summary>The document on screen: the committed state, or a gesture's preview of it.</summary>
+    public Project Document { get; private set; }
+
+    public Project Committed => _history.Current;
+
+    public PlanModel Plan => PlanModel.For(Document);
+
+    /// <summary>Raised whenever <see cref="Document"/> changes (preview or commit).</summary>
+    public event Action? DocumentChanged;
+
+    [ObservableProperty] public partial Stage Stage { get; set; }
+    [ObservableProperty] public partial Tool Tool { get; set; }
+    [ObservableProperty] public partial ViewMode ViewMode { get; set; }
+    [ObservableProperty] public partial Selection? Selection { get; set; }
+    [ObservableProperty] public partial SnapSettings Snap { get; set; } = new();
+    [ObservableProperty] public partial string? PlacingCatalogId { get; set; }
+    [ObservableProperty] public partial string? PaintMaterialId { get; set; }
+    [ObservableProperty] public partial SaveState SaveState { get; set; } = SaveState.Saved;
+    [ObservableProperty] public partial string Hint { get; set; }
+    [ObservableProperty] public partial string CursorText { get; set; } = "";
+    [ObservableProperty] public partial Toast? Toast { get; set; }
+    [ObservableProperty] public partial bool ReduceMotion { get; set; }
+
+    public bool CanUndo => _history.CanUndo;
+    public bool CanRedo => _history.CanRedo;
+    public string UndoTip => _history.UndoLabel is { } l ? $"Undo {l} (Ctrl+Z)" : "Nothing to undo";
+    public string RedoTip => _history.RedoLabel is { } l ? $"Redo {l} (Ctrl+Y)" : "Nothing to redo";
+
+    public string SaveText => SaveState switch
+    {
+        SaveState.Saved => "Saved",
+        SaveState.Saving => "Saving…",
+        SaveState.Unsaved => "Unsaved changes",
+        _ => "Not saved — Retry",
+    };
+
+    public string ProjectName => Committed.Name;
+
+    public string SchemeName => Document.ActiveScheme.Name;
+
+    // ── Document ────────────────────────────────────────────────────────────
+
+    public void Preview(Project doc)
+    {
+        if (ReferenceEquals(doc, Document))
+        {
+            return;
+        }
+        Document = doc;
+        DocumentChanged?.Invoke();
+    }
+
+    public void CancelPreview() => Preview(_history.Current);
+
+    /// <summary>Commits a document as one undoable step. Wall and opening edits are normalized here.</summary>
+    public void Commit(Project doc, string label)
+    {
+        var current = _history.Current;
+        if (!doc.Walls.Equals(current.Walls) || !doc.Openings.Equals(current.Openings))
+        {
+            doc = WallGraph.Normalize(doc);
+        }
+        if (_history.Commit(doc, label))
+        {
+            AfterHistoryChange();
+            ScheduleSave();
+        }
+        else
+        {
+            Preview(current);
+        }
+    }
+
+    [RelayCommand]
+    private void Undo()
+    {
+        var label = _history.Undo();
+        if (label is not null)
+        {
+            AfterHistoryChange();
+            ScheduleSave();
+            ShowToast($"Undid {label}", "Redo", () => Redo());
+        }
+    }
+
+    [RelayCommand]
+    private void Redo()
+    {
+        var label = _history.Redo();
+        if (label is not null)
+        {
+            AfterHistoryChange();
+            ScheduleSave();
+            ShowToast($"Redid {label}", "Undo", () => Undo());
+        }
+    }
+
+    private void AfterHistoryChange()
+    {
+        Preview(_history.Current);
+        if (Selection is { } s && !Exists(Document, s))
+        {
+            Selection = null;
+        }
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+        OnPropertyChanged(nameof(UndoTip));
+        OnPropertyChanged(nameof(RedoTip));
+        OnPropertyChanged(nameof(SchemeName));
+        OnPropertyChanged(nameof(ProjectName));
+    }
+
+    private static bool Exists(Project p, Selection s) => s.Kind switch
+    {
+        EntityKind.Item => p.FindItem(s.Id) is not null,
+        EntityKind.Wall => p.FindWall(s.Id) is not null,
+        EntityKind.Opening => p.FindOpening(s.Id) is not null,
+        EntityKind.Room => p.FindRoom(s.Id) is not null,
+        _ => false,
+    };
+
+    /// <summary>Replaces the whole project (open sample, new project): history starts over.</summary>
+    public void Load(Project project)
+    {
+        _history.Reset(project);
+        Selection = null;
+        AfterHistoryChange();
+        ScheduleSave();
+    }
+
+    // ── Saving ──────────────────────────────────────────────────────────────
+
+    private void ScheduleSave()
+    {
+        SaveState = SaveState.Unsaved;
+        _ = _store.SaveSoonAsync(_history.Current, state => SaveState = state);
+    }
+
+    [RelayCommand]
+    private void RetrySave() => ScheduleSave();
+
+    partial void OnSaveStateChanged(SaveState value) => OnPropertyChanged(nameof(SaveText));
+
+    // ── Stage, tool, view ───────────────────────────────────────────────────
+
+    partial void OnStageChanged(Stage value)
+    {
+        Tool = Tool.Select;
+        PlacingCatalogId = null;
+        PaintMaterialId = null;
+        if (value == Stage.Render && ViewMode == ViewMode.Plan)
+        {
+            ViewMode = ViewMode.Model;
+        }
+        Hint = HintFor(value, Tool);
+    }
+
+    partial void OnToolChanged(Tool value)
+    {
+        if (value != Tool.Place)
+        {
+            PlacingCatalogId = null;
+        }
+        if (value != Tool.Paint)
+        {
+            PaintMaterialId = null;
+        }
+        Hint = HintFor(Stage, value);
+    }
+
+    [RelayCommand]
+    private void SetStage(string stage) => Stage = Enum.Parse<Stage>(stage);
+
+    [RelayCommand]
+    private void SetTool(string tool) => Tool = Enum.Parse<Tool>(tool);
+
+    [RelayCommand]
+    private void SetViewMode(string mode) => ViewMode = Enum.Parse<ViewMode>(mode);
+
+    public void StartPlacing(string catalogId)
+    {
+        Tool = Tool.Place;
+        PlacingCatalogId = catalogId;
+        Selection = null;
+        Hint = $"Click to place the {Furniture.Get(catalogId).Name.ToLowerInvariant()} · Shift keeps placing · Esc stops";
+    }
+
+    public void StartPainting(string materialId)
+    {
+        Tool = Tool.Paint;
+        PaintMaterialId = materialId;
+        Hint = $"Click a floor, a wall or a piece of furniture to apply {Materials.Get(materialId).Name} · Esc stops";
+    }
+
+    private static string HintFor(Stage stage, Tool tool) => tool switch
+    {
+        Tool.Wall => "Click to start a wall, click again for each corner · type a length + Enter · click the start to close · Esc ends",
+        Tool.Room => "Drag to draw a rectangular room",
+        Tool.Door or Tool.Window or Tool.Passage => $"Hover a wall and click to add a {tool.ToString().ToLowerInvariant()}",
+        Tool.Paint => "Pick a material in the library, then click a surface",
+        _ => stage switch
+        {
+            Stage.Construct => "Draw walls (W) or a room (R) · select a wall to set its exact length",
+            Stage.Furnish => "Drag furniture from the library onto the plan · it snaps flush to walls",
+            Stage.Refine => "Pick a material and click a surface · compare schemes A and B",
+            _ => "Frame the shot in 3D, choose a quality and render",
+        },
+    };
+
+    // ── Selection operations ────────────────────────────────────────────────
+
+    public Item? SelectedItem => Selection is { Kind: EntityKind.Item } s ? Document.FindItem(s.Id) : null;
+
+    [RelayCommand]
+    private void DeleteSelection()
+    {
+        if (Selection is not { } s)
+        {
+            return;
+        }
+        var name = NameOf(s);
+        var (doc, label) = s.Kind switch
+        {
+            EntityKind.Item => (Edits.DeleteItem(Committed, s.Id), $"Delete {NameOf(s)}"),
+            EntityKind.Wall => (Edits.DeleteWall(Committed, s.Id), "Delete wall"),
+            EntityKind.Opening => (Edits.DeleteOpening(Committed, s.Id), $"Delete {NameOf(s).ToLowerInvariant()}"),
+            EntityKind.Room => (Edits.DeleteRoom(Committed, s.Id), $"Delete {NameOf(s)}"),
+            _ => (Committed, ""),
+        };
+        Selection = null;
+        Commit(doc, label);
+        ShowToast($"Deleted {(s.Kind == EntityKind.Wall ? "wall" : name)}", "Undo", () => Undo());
+    }
+
+    [RelayCommand]
+    private void DuplicateSelection()
+    {
+        if (Selection is { Kind: EntityKind.Item } s && Committed.FindItem(s.Id) is not null)
+        {
+            var (doc, copy) = Edits.DuplicateItem(Committed, s.Id);
+            Commit(doc, $"Duplicate {NameOf(s)}");
+            Selection = new Selection(EntityKind.Item, copy.Id);
+        }
+    }
+
+    [RelayCommand]
+    private void RotateSelection()
+    {
+        if (Selection is { Kind: EntityKind.Item } s)
+        {
+            Commit(Edits.RotateItem(Committed, s.Id, 90), $"Rotate {NameOf(s)}");
+        }
+        else if (Selection is { Kind: EntityKind.Opening } o && Committed.FindOpening(o.Id) is { } op)
+        {
+            // Cycle the four swing/hinge combinations, the way you'd flip a door on a drawing.
+            var next = (op.SwingToNormalSide, op.HingeAtEnd) switch
+            {
+                (false, false) => op with { HingeAtEnd = true },
+                (false, true) => op with { SwingToNormalSide = true },
+                (true, true) => op with { HingeAtEnd = false },
+                _ => op with { SwingToNormalSide = false },
+            };
+            Commit(Committed.ReplaceOpening(next), "Flip door swing");
+        }
+    }
+
+    public void Nudge(Vec2 delta)
+    {
+        if (Selection is { Kind: EntityKind.Item } s && Committed.FindItem(s.Id) is { } item)
+        {
+            Commit(Committed.ReplaceItem(item with { Position = item.Position + delta }), $"Nudge {NameOf(s)}");
+        }
+        else if (Selection is { Kind: EntityKind.Wall } w)
+        {
+            Commit(Edits.MoveWall(Committed, w.Id, delta), "Nudge wall");
+        }
+    }
+
+    public string NameOf(Selection s) => s.Kind switch
+    {
+        EntityKind.Item => Document.FindItem(s.Id) is { } i ? Furniture.Find(i.CatalogId)?.Name ?? "Item" : "Item",
+        EntityKind.Wall => "Wall",
+        EntityKind.Opening => Document.FindOpening(s.Id)?.DisplayName ?? "Opening",
+        EntityKind.Room => Document.FindRoom(s.Id)?.Name ?? "Room",
+        _ => "",
+    };
+
+    // ── Schemes ─────────────────────────────────────────────────────────────
+
+    public void ActivateScheme(string schemeId)
+    {
+        if (Committed.ActiveSchemeId != schemeId)
+        {
+            Commit(Committed with { ActiveSchemeId = schemeId }, "Switch scheme");
+        }
+    }
+
+    [RelayCommand]
+    private void DuplicateScheme()
+    {
+        Commit(Edits.DuplicateScheme(Committed), "Duplicate scheme");
+        ShowToast($"{SchemeName} created from the previous scheme · layout is shared", null, null);
+    }
+
+    // ── Toasts ──────────────────────────────────────────────────────────────
+
+    public void ShowToast(string message, string? actionLabel, Action? action) =>
+        Toast = new Toast(message, actionLabel, action, ++_toastIds);
+
+    [RelayCommand]
+    private void RunToastAction()
+    {
+        var action = Toast?.Action;
+        Toast = null;
+        action?.Invoke();
+    }
+
+    [RelayCommand]
+    private void DismissToast() => Toast = null;
+}

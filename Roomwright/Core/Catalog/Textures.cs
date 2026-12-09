@@ -64,8 +64,12 @@ public static class Textures
         }
     }
 
-    /// <summary>Mean albedo over a patch, for flat-shaded preview faces.</summary>
-    public static Vec3 Average(MaterialDef m)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Vec3> Averages = new();
+
+    /// <summary>Mean albedo over a patch, for flat-shaded preview faces (cached per material).</summary>
+    public static Vec3 Average(MaterialDef m) => Averages.GetOrAdd(m.Id, _ => ComputeAverage(m));
+
+    private static Vec3 ComputeAverage(MaterialDef m)
     {
         if (m.Pattern is Pattern.None or Pattern.Plaster or Pattern.Brushed)
         {

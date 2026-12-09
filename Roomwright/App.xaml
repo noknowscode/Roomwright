@@ -1,27 +1,23 @@
 <Application x:Class="Roomwright.App"
-       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-       xmlns:um="using:Uno.Material">
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <!-- Load WinUI resources -->
         <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
-        <utum:MaterialToolkitTheme
-          xmlns:utum="using:Uno.Toolkit.UI.Material"
-          ColorOverrideSource="ms-appx:///Styles/ColorPaletteOverride.xaml">
-          <!-- NOTE: You can override the default Roboto font by providing your font assets here. -->
-          <!-- <utum:MaterialToolkitTheme.FontOverrideDictionary>
+        <utum:MaterialToolkitTheme xmlns:utum="using:Uno.Toolkit.UI.Material"
+                                   ColorOverrideSource="ms-appx:///Styles/ColorPaletteOverride.xaml">
+          <utum:MaterialToolkitTheme.FontOverrideDictionary>
             <ResourceDictionary>
-              <FontFamily x:Key="DefaultFontFamily">ms-appx:///Assets/Fonts/MyFont.ttf#MyFont</FontFamily>
+              <!-- Static instances per weight; the .ttf.manifest next to the file maps weights to files on Skia. -->
+              <FontFamily x:Key="DefaultFontFamily">ms-appx:///Assets/Fonts/SchibstedGrotesk_Regular.ttf#Schibsted Grotesk</FontFamily>
             </ResourceDictionary>
-          </utum:MaterialToolkitTheme.FontOverrideDictionary> -->
+          </utum:MaterialToolkitTheme.FontOverrideDictionary>
         </utum:MaterialToolkitTheme>
+        <ResourceDictionary Source="ms-appx:///Styles/MotionTokens.xaml" />
+        <ResourceDictionary Source="ms-appx:///Styles/AppStyles.xaml" />
       </ResourceDictionary.MergedDictionaries>
-
-      <!-- Add resources here -->
-
     </ResourceDictionary>
   </Application.Resources>
 
