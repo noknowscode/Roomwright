@@ -397,10 +397,15 @@ Request: make the building stages read as "ambient occlusion meets CAD blueprint
 
 ## Implementation Plan
 
-1. Lens and stage view defaults, a dot-grid ground, the clay/studio massing, contact AO and the edge treatment. Commit.
-2. Blueprint selection, hover and ghost, with door swings. Commit.
-3. `ModelGizmo` dimensions, pills, handles and gestures, plus cursors. Commit.
-4. Verify (Xvfb, WASM), then update the README and this spec. Commit and push.
+1. Done. Lens and stage view defaults, a dot-grid ground, the clay/studio massing, contact AO and the edge treatment.
+2. Done. Blueprint selection, hover and ghost, with door swings.
+3. Done. `ModelGizmo` dimensions, pills, handles and gestures, plus cursors.
+4. Done. Verified on Linux desktop (Xvfb, 1440×900 and 1024×768, light and dark) and WebAssembly (Chromium): look, selection, width and height drags, Esc, undo, door gizmo. README and this spec updated.
+
+Found while verifying:
+
+- Committing a gesture's previewed document kept the same reference, so `DocumentChanged` didn't fire and the inspector showed stale values. `AfterHistoryChange` now always notifies.
+- The sphere-based overview fit cropped tall, narrow 3D columns. The blueprint lens now fits and centres the projected box exactly (margin 1.16); the shaded fit is unchanged.
 
 ## Unresolved Questions
 
@@ -408,3 +413,5 @@ Request: make the building stages read as "ambient occlusion meets CAD blueprint
 - Should the clay massing in Furnish be optional (a toggle), or should materials show in Furnish as well?
 - Should the 2D plan adopt the dot-grid ground?
 - Ray-cast AO (inside shelves, under overhangs) is a possible later step if the analytic AO reads too simple.
+- A pose framed at one window size is kept when the window shrinks, so the model can be cropped until Fit. Should a resize refit while the user hasn't moved the camera?
+- The 3D gizmo resizes width and height only. Should depth and rotation get 3D handles too?

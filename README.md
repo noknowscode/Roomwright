@@ -30,10 +30,10 @@ Then open the URL it prints (http://localhost:5000).
 
 ## The workflow
 
-The stepper at the top walks through four stages. Keys 1–4 jump between them.
+The stepper at the top walks through four stages. Keys 1–4 jump between them. Construct opens on the plan; Furnish and Refine open on the 3D view, drawn as a blueprint: a long lens that reads as isometric, a dot grid, soft ambient occlusion and white edge highlights. Furnish shows the model in clay so the layout reads first; Refine shows the finishes. Each stage remembers the last view you chose for it.
 
 1. **Construct.** Draw walls corner to corner (W) or drag a room as a rectangle (R). While drawing, type a length and press Enter (`3.4`, `340cm`, `11'6"`). Walls snap to the grid, to 15° angles and to alignment guides; hold Alt to turn snapping off. Add doors (D), windows (N) and passages (P) by hovering a wall. Rooms are detected from closed walls, with area and ceiling height shown live.
-2. **Furnish.** Drag pieces from the library onto the plan or the 3D view. Selected pieces get an outline and a context bar: rotate (R), duplicate (Ctrl+D), delete (Del), nudge with the arrow keys (Shift for 10 cm steps). Drag the handles to resize.
+2. **Furnish.** Drag pieces from the library onto the plan or the 3D view. Selected pieces get an outline and a context bar: rotate (R), duplicate (Ctrl+D), delete (Del), nudge with the arrow keys (Shift for 10 cm steps). Drag the handles to resize: in the 3D view a selected piece, door or window shows its width in a blue pill and its height in a white one; drag a round width handle or the height pill (Alt for 1 mm steps, Esc cancels).
 3. **Refine.** Pick a material and click a floor, wall or piece of furniture (Paint, B), or use the inspector. Set the time of day, the sky, the lamps and the exposure. Schemes keep their own finishes and light on the same layout: switch between A and B to compare them, or start a new one from the current scheme.
 4. **Render.** Frame the shot in the 3D view (the guide shows the image edges) or pick a saved viewpoint. Choose an aspect and a quality, then Render (Ctrl+Enter). The progress bar shows the pass, elapsed time and time left over a live noisy preview. "Stop and keep passes" ends early and keeps what was traced. Results collect in a strip: compare two with a wipe, view the image before denoising, export a PNG, or remove one (with undo). Esc goes back to the camera.
 
@@ -45,7 +45,7 @@ Undo and redo (Ctrl+Z, Ctrl+Y) cover every edit. The header shows the save statu
 |---|---|
 | Plan geometry, room detection, snapping, measurements, undo, autosave | Real |
 | Render | Real: a CPU path tracer with sun, sky through the windows and lamps, soft shadows, bounce light, glossy metals and glass, then a denoiser and ACES tone mapping |
-| 3D view | A fast flat-shaded preview; the Render stage does the lighting |
+| 3D view | A fast preview. Its ambient occlusion is simulated: analytic contact shadows and wall-base shading, not traced. The Render stage does the real lighting |
 | Furniture | Simulated: parametric stand-ins built from boxes, cylinders and spheres, sized to real pieces |
 | Materials | Simulated: procedural textures (planks, tiles, weaves, marble) generated in code |
 | Sky | Simulated: an analytic sun and sky model in place of a captured HDR environment |
@@ -96,4 +96,7 @@ On a headless X server (Xvfb), the GPU backends present a frame only after input
 
 - Switching the system theme while the app runs leaves some panels on the old theme until the next launch. Light and dark both render correctly at startup.
 - One storey only: no stairs, sloped ceilings or multiple levels.
+- The blueprint view's ambient occlusion darkens wall bases and the ground under furniture only; pieces don't shade each other.
+- The 3D camera keeps its framing when the window shrinks, so the model can be cropped until you press Fit.
+- The 3D view resizes width and height only; depth and rotation are set in the plan or the inspector.
 - On Linux without a session bus (no desktop portal), Export PNG saves to `Pictures/Roomwright` instead of opening a save dialog; the toast shows the path.
