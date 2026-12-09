@@ -42,6 +42,8 @@ public sealed class ModelPainter : IDisposable
     private readonly SKPaint _dots = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, StrokeWidth = 2.2f };
     private readonly SKPath _path = new();
     private readonly List<Projected> _list = [];
+    private readonly List<Projected> _hidden = [];
+    private readonly SKPathEffect _dash = SKPathEffect.CreateDash([4, 3], 0);
     private readonly List<SKPoint> _dotPoints = [];
     private readonly SKMaskFilter _shadedBlur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 6);
     private SKMaskFilter? _tightBlur;
@@ -102,11 +104,18 @@ public sealed class ModelPainter : IDisposable
         }
 
         _list.Clear();
+        _hidden.Clear();
         foreach (var face in mesh.Faces)
         {
             var toEye = cam.Eye - face.Center;
             if (face.Role != FaceRole.Glass && Vec3.Dot(face.Normal, toEye) <= 0)
             {
+                // The far side of the selection shows through as dashed hidden lines.
+                if (blueprint && face.Entity >= 0 && (face.Entity == f.SelectedEntity || face.Entity == f.GhostEntity)
+                    && ClipAndProject(cam, face.Points, Project) is { } hidden)
+                {
+                    _hidden.Add(new Projected { Face = face, Points = hidden });
+                }
                 continue;
             }
             var pts = ClipAndProject(cam, face.Points, Project);
@@ -146,10 +155,114 @@ public sealed class ModelPainter : IDisposable
             DrawGroundContact(c, f, cam, mesh, Project, ppm, t);
         }
 
+        if (blueprint)
+        {
+            DrawBlueprintOverlay(c, f, cam, Project, t);
+        }
+
         if (f.FrameAspect is { } aspect)
         {
             DrawFrameGuides(c, width, height, aspect, t);
         }
+    }
+
+    /// <summary>
+    /// The selection drawn like a blueprint on top of the model: hidden edges dashed, front edges in
+    /// ink, a door's swing dashed on the floor. Hover gets a lighter outline; a conflicting ghost
+    /// goes red and dashed.
+    /// </summary>
+    private void DrawBlueprintOverlay(SKCanvas c, ModelFrame f, Camera cam, Func<Vec3, SKPoint> project, CanvasTheme t)
+    {
+        _edge.PathEffect = _dash;
+        _edge.StrokeWidth = 1;
+        foreach (var p in _hidden)
+        {
+            var conflict = p.Face.Entity == f.GhostEntity && f.GhostConflict;
+            _edge.Color = CanvasTheme.WithAlpha(conflict ? t.Error : t.Primary, 0.55);
+            StrokeEdges(c, p, p.Face, all: false);
+        }
+        foreach (var p in _list)
+        {
+            var e = p.Face.Entity;
+            if (e < 0)
+            {
+                continue;
+            }
+            if (e == f.SelectedEntity)
+            {
+                _edge.Color = t.Primary;
+                _edge.StrokeWidth = 1.5f;
+                _edge.PathEffect = null;
+            }
+            else if (e == f.GhostEntity)
+            {
+                _edge.Color = f.GhostConflict ? t.Error : t.Primary;
+                _edge.StrokeWidth = 1.5f;
+                _edge.PathEffect = f.GhostConflict ? _dash : null;
+            }
+            else if (e == f.HoverEntity)
+            {
+                _edge.Color = CanvasTheme.WithAlpha(t.Primary, 0.55);
+                _edge.StrokeWidth = 1.2f;
+                _edge.PathEffect = null;
+            }
+            else
+            {
+                continue;
+            }
+            StrokeEdges(c, p, p.Face, all: false);
+        }
+        _edge.PathEffect = null;
+
+        var doc = f.Scene.Project;
+        if (f.SelectedEntity >= 0 && f.SelectedEntity < f.Scene.Entities.Count
+            && f.Scene.Entities[f.SelectedEntity] is { Kind: EntityKind.Opening } en
+            && doc.FindOpening(en.Id) is { Kind: OpeningKind.Door } door
+            && doc.FindWall(door.WallId) is { } wall)
+        {
+            DrawDoorSwing(c, cam, project, wall, door, t);
+        }
+    }
+
+    /// <summary>The door's swing on the floor, as the plan draws it: the open leaf and its arc, dashed.</summary>
+    private void DrawDoorSwing(SKCanvas c, Camera cam, Func<Vec3, SKPoint> project, Wall wall, Opening o, CanvasTheme t)
+    {
+        var d = wall.Direction;
+        var n = wall.Normal;
+        var half = wall.Thickness / 2;
+        var s0 = o.Offset - o.Width / 2;
+        var s1 = o.Offset + o.Width / 2;
+        var side = o.SwingToNormalSide ? 1 : -1;
+        var leaf = s1 - s0 - 0.08;
+        var hinge = wall.A + d * (o.HingeAtEnd ? s1 - 0.04 : s0 + 0.04) + n * (side * half);
+        var closedDir = d * (o.HingeAtEnd ? -1 : 1);
+        var openDir = n * side;
+        const double y = 0.006;
+        SKPoint? P(Vec2 v) => cam.ToView(new Vec3(v.X, y, v.Y)) is { Z: > 0.05 } view ? project(view) : null;
+
+        using var path = new SKPathBuilder();
+        if (P(hinge) is not { } h || P(hinge + openDir * leaf) is not { } open)
+        {
+            return;
+        }
+        path.MoveTo(h);
+        path.LineTo(open);
+        const int steps = 24;
+        for (var i = 0; i <= steps; i++)
+        {
+            var a = Math.PI / 2 * i / steps;
+            var dir = openDir * Math.Cos(a) + closedDir * Math.Sin(a);
+            if (P(hinge + dir * leaf) is { } pt)
+            {
+                path.LineTo(pt);
+            }
+        }
+        using var swing = path.Detach();
+        _edge.Color = CanvasTheme.WithAlpha(t.Primary, 0.8);
+        _edge.StrokeWidth = 1.2f;
+        _edge.PathEffect = _dash;
+        c.DrawPath(swing, _edge);
+        _edge.PathEffect = null;
     }
 
     private void DrawFace(SKCanvas c, ModelFrame f, Projected p, Camera cam, Lighting light, CanvasTheme t)
@@ -393,15 +506,16 @@ public sealed class ModelPainter : IDisposable
         }
 
         var selected = face.Entity >= 0 && face.Entity == f.SelectedEntity;
-        var hovered = face.Entity >= 0 && face.Entity == f.HoverEntity;
         var ghost = face.Entity >= 0 && face.Entity == f.GhostEntity;
-        if (ghost)
+        if (selected || ghost)
         {
-            color = CanvasTheme.Mix(color, f.GhostConflict ? t.Error : t.Primary, 0.45);
-        }
-        else if (selected)
-        {
-            color = CanvasTheme.Mix(color, t.Primary, 0.22);
+            // Translucent ink wash, a touch deeper on the sides so the volume still reads; the overlay
+            // adds the edges.
+            var wash = ghost && f.GhostConflict ? CanvasTheme.Mix(t.Error, t.Surface, 0.72) : t.PrimaryContainer;
+            var ink = ghost && f.GhostConflict ? t.Error : t.Primary;
+            _fill.Color = CanvasTheme.WithAlpha(CanvasTheme.Mix(wash, ink, face.Normal.Y > 0.7 ? 0.04 : 0.14), 0.62);
+            c.DrawPath(_path, _fill);
+            return;
         }
 
         // Vertical faces near the floor darken toward it: the floor and the face occlude each other.
@@ -433,22 +547,12 @@ public sealed class ModelPainter : IDisposable
         occlusion?.Dispose();
 
         var upward = face.Normal.Y > 0.7;
-        if (face.Role is FaceRole.Floor or FaceRole.Rug || (face.Edges == 0 && !selected && !hovered && !ghost))
+        if (face.Role is FaceRole.Floor or FaceRole.Rug || face.Edges == 0)
         {
             return;
         }
         SKColor edgeColor;
-        if (selected || ghost)
-        {
-            edgeColor = f.GhostConflict && ghost ? t.Error : t.Primary;
-            _edge.StrokeWidth = 1.4f;
-        }
-        else if (hovered)
-        {
-            edgeColor = CanvasTheme.WithAlpha(t.Primary, 0.7);
-            _edge.StrokeWidth = 1.4f;
-        }
-        else if (upward)
+        if (upward)
         {
             edgeColor = CanvasTheme.WithAlpha(SKColors.White, t.IsDark ? 0.55 : 0.85);
             _edge.StrokeWidth = 1.1f;
@@ -459,7 +563,7 @@ public sealed class ModelPainter : IDisposable
             _edge.StrokeWidth = 0.8f;
         }
         _edge.Color = edgeColor;
-        StrokeEdges(c, p, face, selected || ghost);
+        StrokeEdges(c, p, face, all: false);
     }
 
     private void StrokeEdges(SKCanvas c, Projected p, MeshFace face, bool all)
@@ -607,6 +711,7 @@ public sealed class ModelPainter : IDisposable
         _edge.Dispose();
         _shadow.Dispose();
         _dots.Dispose();
+        _dash.Dispose();
         _path.Dispose();
         _shadedBlur.Dispose();
         _tightBlur?.Dispose();
