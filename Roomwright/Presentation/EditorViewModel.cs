@@ -1,3 +1,4 @@
+using Roomwright.Core.Analysis;
 using Roomwright.Core.Catalog;
 using Roomwright.Core.Editing;
 using Roomwright.Core.Geometry;
@@ -8,7 +9,11 @@ using Roomwright.Services;
 
 namespace Roomwright.Presentation;
 
-public enum Stage { Construct, Furnish, Refine, Render }
+public enum Stage { Construct, Study, Furnish, Refine, Render }
+
+/// <summary>The analysis drawn over the plan in Study, each toggled from the layer bar.</summary>
+[Flags]
+public enum StudyLayers { None = 0, Routes = 1, Clearances = 2, Access = 4, Areas = 8, All = Routes | Clearances | Access | Areas }
 
 public enum Tool { Select, Wall, Room, Door, Window, Passage, Place, Paint }
 
@@ -65,6 +70,16 @@ public sealed partial class EditorViewModel : ObservableObject
     [ObservableProperty] public partial string CursorText { get; set; } = "";
     [ObservableProperty] public partial Toast? Toast { get; set; }
     [ObservableProperty] public partial bool ReduceMotion { get; set; }
+    [ObservableProperty] public partial StudyLayers Layers { get; set; } = StudyLayers.All;
+
+    /// <summary>The issue last located from the checks list: the plan marks it until another is picked.</summary>
+    [ObservableProperty] public partial Issue? FocusedIssue { get; set; }
+
+    /// <summary>Raised when an issue is picked in the checks list, so the plan can move to it.</summary>
+    public event Action<Issue>? LocateRequested;
+
+    /// <summary>The checks for the committed document (a drag's preview is checked by the plan markup, not the list).</summary>
+    public IReadOnlyList<Issue> Issues => Checks.For(Committed);
 
     public bool CanUndo => _history.CanUndo;
     public bool CanRedo => _history.CanRedo;
@@ -202,6 +217,7 @@ public sealed partial class EditorViewModel : ObservableObject
     private readonly Dictionary<Stage, ViewMode> _stageViews = new()
     {
         [Stage.Construct] = ViewMode.Plan,
+        [Stage.Study] = ViewMode.Plan,
         [Stage.Furnish] = ViewMode.Model,
         [Stage.Refine] = ViewMode.Model,
         [Stage.Render] = ViewMode.Model,
@@ -213,6 +229,7 @@ public sealed partial class EditorViewModel : ObservableObject
         Tool = Tool.Select;
         PlacingCatalogId = null;
         PaintMaterialId = null;
+        FocusedIssue = null;
         var view = _stageViews[newValue];
         ViewMode = newValue == Stage.Render && view == ViewMode.Plan ? ViewMode.Model : view;
         Hint = HintFor(newValue, Tool);
@@ -264,6 +281,7 @@ public sealed partial class EditorViewModel : ObservableObject
         _ => stage switch
         {
             Stage.Construct => "Draw walls (W) or a room (R) · select a wall to set its exact length",
+            Stage.Study => "Set the brief and what each room is for · click an issue to find it · move a piece and the plan re-checks",
             Stage.Furnish => "Drag furniture from the library into the room · select a piece and drag its handles to resize",
             Stage.Refine when !Plan.Openings.Any(o => o.IsExterior && o.Opening.Kind == OpeningKind.Window) =>
                 "Add windows to let the sun in · pick a material and click a surface",
@@ -349,6 +367,38 @@ public sealed partial class EditorViewModel : ObservableObject
         EntityKind.Room => Document.FindRoom(s.Id)?.Name ?? "Room",
         _ => "",
     };
+
+    // ── Study ───────────────────────────────────────────────────────────────
+
+    public void SetBrief(Func<Brief, Brief> change, string label) =>
+        Commit(Committed with { Brief = change(Committed.Brief) }, label);
+
+    public void SetRoomUses(string roomId, RoomUses uses)
+    {
+        if (Committed.FindRoom(roomId) is { } room && room.Uses != uses)
+        {
+            Commit(Committed.ReplaceRoom(room with { Uses = uses }), $"Set {room.Name} use");
+        }
+    }
+
+    /// <summary>Selects what an issue is about and asks the plan to show it.</summary>
+    public void Locate(Issue issue)
+    {
+        FocusedIssue = issue;
+        foreach (var id in issue.Related)
+        {
+            Selection? s = Document.FindItem(id) is not null ? new Selection(EntityKind.Item, id)
+                : Document.FindOpening(id) is not null ? new Selection(EntityKind.Opening, id)
+                : Document.FindRoom(id) is not null ? new Selection(EntityKind.Room, id)
+                : null;
+            if (s is not null)
+            {
+                Selection = s;
+                break;
+            }
+        }
+        LocateRequested?.Invoke(issue);
+    }
 
     // ── Schemes ─────────────────────────────────────────────────────────────
 

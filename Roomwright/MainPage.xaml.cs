@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Roomwright.Canvas;
+using Roomwright.Core.Analysis;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
 using Roomwright.Core.Plan;
@@ -41,6 +42,18 @@ public sealed partial class MainPage : Page
         Plan.Attach(_vm);
         Model.Attach(_vm);
         Inspector.Attach(_vm);
+        BriefPanel.Source = Presentation.Inspector.ForBrief;
+        BriefPanel.Attach(_vm);
+        ChecksPanel.Attach(_vm);
+        _vm.LocateRequested += issue =>
+        {
+            if (_vm.ViewMode == ViewMode.Model)
+            {
+                _vm.ViewMode = ViewMode.Split;
+            }
+            Plan.Locate(issue);
+        };
+        ChecksStatusButton.Click += (_, _) => _vm.Stage = Stage.Study;
 
         _render = new RenderViewModel(_vm);
         RenderPanel.Attach(_render, _vm);
@@ -92,6 +105,7 @@ public sealed partial class MainPage : Page
         Library.ViewpointPicked += GoToViewpoint;
 
         BuildSnapToggles();
+        BuildLayerToggles();
         Root.AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), handledEventsToo: true);
         Root.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => DispatcherQueue.TryEnqueue(KeepKeyboardHome)), handledEventsToo: true);
 
@@ -118,6 +132,7 @@ public sealed partial class MainPage : Page
         UpdateStatus();
         UpdateEmptyState();
         UpdateRenderWorkspace();
+        UpdateStudyWorkspace();
     }
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
@@ -130,6 +145,10 @@ public sealed partial class MainPage : Page
                 UpdateEmptyState();
                 UpdateStatus();
                 UpdateRenderWorkspace();
+                UpdateStudyWorkspace();
+                break;
+            case nameof(EditorViewModel.Layers):
+                SyncLayerToggles();
                 break;
             case nameof(EditorViewModel.Tool):
                 SyncRail();
@@ -138,6 +157,7 @@ public sealed partial class MainPage : Page
             case nameof(EditorViewModel.ViewMode):
                 ApplyViewMode();
                 UpdateEmptyState();
+                UpdateStudyWorkspace();
                 break;
             case nameof(EditorViewModel.Selection):
                 if (_vm.Selection is null)
@@ -170,6 +190,7 @@ public sealed partial class MainPage : Page
         UpdateSchemeBar();
         UpdateEmptyState();
         UpdateStatus();
+        UpdateChecksStatus();
     }
 
     // ── Top bar ────────────────────────────────────────────────────────────
@@ -449,6 +470,69 @@ public sealed partial class MainPage : Page
         Model.GoTo(vp.Pose);
     }
 
+    // ── Study ──────────────────────────────────────────────────────────────
+
+    private readonly List<(ToggleButton Button, StudyLayers Layer)> _layerToggles = [];
+
+    /// <summary>Study swaps the library for the brief and the properties for the checks, and shows the layer bar over the plan.</summary>
+    private void UpdateStudyWorkspace()
+    {
+        var study = _vm.Stage == Stage.Study;
+        Library.Visibility = study ? Visibility.Collapsed : Visibility.Visible;
+        BriefPanel.Visibility = study ? Visibility.Visible : Visibility.Collapsed;
+        ChecksPanel.Visibility = study ? Visibility.Visible : Visibility.Collapsed;
+        LayerBar.Visibility = study && _vm.ViewMode != ViewMode.Model ? Visibility.Visible : Visibility.Collapsed;
+        UpdateChecksStatus();
+    }
+
+    private void BuildLayerToggles()
+    {
+        void Add(string label, StudyLayers layer, string tip)
+        {
+            var t = new ToggleButton { Style = StyleOf("SegmentToggleStyle"), Content = label, Height = 28, Padding = new Thickness(10, 0, 10, 0), FontSize = 12 };
+            AutomationProperties.SetName(t, $"Show {label.ToLowerInvariant()}");
+            ToolTipService.SetToolTip(t, tip);
+            t.Click += (_, _) => _vm.Layers = t.IsChecked == true ? _vm.Layers | layer : _vm.Layers & ~layer;
+            LayerToggles.Children.Add(t);
+            _layerToggles.Add((t, layer));
+        }
+        Add("Routes", StudyLayers.Routes, "Routes from the front door to every room, and the gaps that stop them");
+        Add("Clearances", StudyLayers.Clearances, "The floor each piece needs to be used, door swings and overlaps");
+        Add("Access", StudyLayers.Access, "Wheelchair routes (900 mm) and Ø1500 turning circles");
+        Add("Areas", StudyLayers.Areas, "Usable floor in each room, and dead space hatched");
+        SyncLayerToggles();
+    }
+
+    private void SyncLayerToggles()
+    {
+        foreach (var (button, layer) in _layerToggles)
+        {
+            button.IsChecked = _vm.Layers.HasFlag(layer);
+        }
+    }
+
+    /// <summary>Outside Study, the status bar keeps count of what fails, and opens Study on a click.</summary>
+    private void UpdateChecksStatus()
+    {
+        var issues = _vm.Issues;
+        var fix = issues.Count(i => i.Severity == Severity.Fix);
+        var review = issues.Count(i => i.Severity == Severity.Review);
+        var show = _vm.Stage != Stage.Study && fix + review > 0;
+        ChecksStatusButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show)
+        {
+            return;
+        }
+        var parts = new List<string>();
+        if (fix > 0) parts.Add($"{fix} to fix");
+        if (review > 0) parts.Add($"{review} to review");
+        ChecksStatusText.Text = string.Join(" · ", parts);
+        ChecksStatusIcon.Glyph = fix > 0 ? "\uE783" : "\uE7BA";
+        ChecksStatusIcon.Foreground = Res(fix > 0 ? "ErrorBrush" : "TertiaryBrush");
+        ChecksStatusText.Foreground = Res("OnSurfaceVariantBrush");
+        AutomationProperties.SetName(ChecksStatusButton, $"Checks: {ChecksStatusText.Text}. Open Study.");
+    }
+
     // ── Render stage ───────────────────────────────────────────────────────
 
     private void OnRenderChanged(object? sender, PropertyChangedEventArgs e)
@@ -477,15 +561,15 @@ public sealed partial class MainPage : Page
     private void UpdateRenderWorkspace()
     {
         var render = _vm.Stage == Stage.Render;
-        Inspector.Visibility = render ? Visibility.Collapsed : Visibility.Visible;
+        Inspector.Visibility = render || _vm.Stage == Stage.Study ? Visibility.Collapsed : Visibility.Visible;
         RenderPanel.Visibility = render ? Visibility.Visible : Visibility.Collapsed;
         if (render)
         {
             Model.StraightVerticals = _render.StraightVerticals;
         }
         Model.FrameAspect = render ? _render.AspectRatio : null;
-        // Furnish and Refine draw the blueprint model; Furnish as clay, so layout reads before finish.
-        Model.SetStyle(_vm.Stage is Stage.Furnish or Stage.Refine ? ModelStyle.Blueprint : ModelStyle.Shaded, clay: _vm.Stage == Stage.Furnish,
+        // Study, Furnish and Refine draw the blueprint model; Study and Furnish as clay, so layout reads before finish.
+        Model.SetStyle(_vm.Stage is Stage.Study or Stage.Furnish or Stage.Refine ? ModelStyle.Blueprint : ModelStyle.Shaded, clay: _vm.Stage is Stage.Study or Stage.Furnish,
             sunlight: _vm.Stage is Stage.Refine or Stage.Render);
 
         var showResult = render && _render.ShowingResult;
@@ -835,6 +919,10 @@ public sealed partial class MainPage : Page
                 {
                     _vm.Tool = Tool.Select;
                 }
+                else if (_vm.FocusedIssue is not null)
+                {
+                    _vm.FocusedIssue = null;
+                }
                 else
                 {
                     _vm.Selection = null;
@@ -845,9 +933,10 @@ public sealed partial class MainPage : Page
                 _vm.DeleteSelectionCommand.Execute(null);
                 break;
             case VirtualKey.Number1: _vm.Stage = Stage.Construct; break;
-            case VirtualKey.Number2: _vm.Stage = Stage.Furnish; break;
-            case VirtualKey.Number3: _vm.Stage = Stage.Refine; break;
-            case VirtualKey.Number4: _vm.Stage = Stage.Render; break;
+            case VirtualKey.Number2: _vm.Stage = Stage.Study; break;
+            case VirtualKey.Number3: _vm.Stage = Stage.Furnish; break;
+            case VirtualKey.Number4: _vm.Stage = Stage.Refine; break;
+            case VirtualKey.Number5: _vm.Stage = Stage.Render; break;
             case VirtualKey.V: _vm.Tool = Tool.Select; break;
             case VirtualKey.R when _vm.Selection is { Kind: EntityKind.Item or EntityKind.Opening }:
                 _vm.RotateSelectionCommand.Execute(null);

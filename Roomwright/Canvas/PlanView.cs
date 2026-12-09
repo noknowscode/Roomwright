@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Microsoft.UI.Input;
+using Roomwright.Core.Analysis;
 using Roomwright.Core.Catalog;
 using Roomwright.Core.Editing;
 using Roomwright.Core.Geometry;
@@ -34,6 +35,9 @@ public sealed partial class PlanView : UserControl
     private string _typed = "";
     private Vec2 _cursorWorld;
     private DispatcherTimer? _cameraAnimation;
+    private DispatcherTimer? _pulseAnimation;
+    /// <summary>The located issue's markup opacity: 1 at rest, dipping once to 0.4 after the camera arrives.</summary>
+    private double _pulse = 1;
 
     public PlanView()
     {
@@ -56,7 +60,14 @@ public sealed partial class PlanView : UserControl
         SizeChanged += (_, e) =>
         {
             _camera = _camera with { Width = e.NewSize.Width, Height = e.NewSize.Height };
-            if (e.NewSize.Width > 10 && _fitPending is { } animate)
+            if (e.NewSize.Width > 10 && _pendingLocate is { } issue)
+            {
+                // The plan just appeared to show an issue: go to it, not to the whole drawing.
+                _fitPending = null;
+                _pendingLocate = null;
+                Locate(issue);
+            }
+            else if (e.NewSize.Width > 10 && _fitPending is { } animate)
             {
                 _fitPending = null;
                 FrameAll(animate);
@@ -97,7 +108,8 @@ public sealed partial class PlanView : UserControl
                 _overlay = PlanOverlay.Empty;
                 UpdateCursor();
             }
-            if (e.PropertyName is nameof(EditorViewModel.Selection) or nameof(EditorViewModel.Stage) or nameof(EditorViewModel.Tool))
+            if (e.PropertyName is nameof(EditorViewModel.Selection) or nameof(EditorViewModel.Stage) or nameof(EditorViewModel.Tool)
+                or nameof(EditorViewModel.Layers) or nameof(EditorViewModel.FocusedIssue))
             {
                 Redraw();
             }
@@ -128,13 +140,14 @@ public sealed partial class PlanView : UserControl
         AnimateCamera(target, animate);
     }
 
-    private void AnimateCamera(PlanCamera target, bool animate)
+    private void AnimateCamera(PlanCamera target, bool animate, Action? done = null)
     {
         _cameraAnimation?.Stop();
         if (!animate || Vm.ReduceMotion)
         {
             _camera = target;
             Redraw();
+            done?.Invoke();
             return;
         }
         var from = _camera;
@@ -145,6 +158,37 @@ public sealed partial class PlanView : UserControl
                 Center = Vec2.Lerp(from.Center, target.Center, t),
                 Scale = from.Scale * Math.Pow(target.Scale / from.Scale, t),
             };
+            Redraw();
+        }, done);
+    }
+
+    private Issue? _pendingLocate;
+
+    /// <summary>Brings an issue to the middle of the plan, closing in if the drawing is too small to read it, then pulses its markup once.</summary>
+    public void Locate(Issue issue)
+    {
+        if (_camera.Width < 10 || _fitPending is not null)
+        {
+            // The plan is still opening: locate once it has its size.
+            _pendingLocate = issue;
+            return;
+        }
+        _followLayout = false;
+        _pulseAnimation?.Stop();
+        _pulse = 1;
+        var target = _camera with { Center = issue.At, Scale = Math.Max(_camera.Scale, 70) };
+        AnimateCamera(target, animate: true, done: Pulse);
+    }
+
+    private void Pulse()
+    {
+        if (Vm.ReduceMotion)
+        {
+            return;
+        }
+        _pulseAnimation = Motion.Animate(600, t => t, t =>
+        {
+            _pulse = 1 - 0.6 * Math.Sin(Math.PI * t);
             Redraw();
         });
     }
@@ -168,7 +212,11 @@ public sealed partial class PlanView : UserControl
         {
             return;
         }
-        var frame = new PlanFrame(Vm.Document, Vm.Plan, Vm.Stage, Vm.Tool, Vm.Selection, _hover, _camera, _overlay, CanvasTheme.Current(ActualTheme == ElementTheme.Dark));
+        // Study draws its analysis of the document on screen, so a drag re-checks as it moves.
+        var study = Vm.Stage == Stage.Study
+            ? new StudyMarkup(Study.For(Vm.Document), Checks.For(Vm.Document), Vm.Layers, Vm.FocusedIssue, _pulse)
+            : null;
+        var frame = new PlanFrame(Vm.Document, Vm.Plan, Vm.Stage, Vm.Tool, Vm.Selection, _hover, _camera, _overlay, CanvasTheme.Current(ActualTheme == ElementTheme.Dark), study);
         _surface.Show(frame);
         SelectionBoundsChanged?.Invoke(SelectionBounds());
     }

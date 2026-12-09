@@ -13,7 +13,7 @@ namespace Roomwright.Canvas;
 /// Draws the plan like a sheet from a drawing set: poché walls, door swings, furniture symbols taken
 /// from the same parts the 3D views use, and dimension strings for every measurement.
 /// </summary>
-public sealed class PlanPainter : IDisposable
+public sealed partial class PlanPainter : IDisposable
 {
     private readonly SKPaint _fill = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
     private readonly SKPaint _stroke = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1 };
@@ -32,7 +32,8 @@ public sealed class PlanPainter : IDisposable
 
         using var ui = new SKFont(CanvasTheme.UiMedium, 12);
         using var mono = new SKFont(CanvasTheme.Mono, 10.5f);
-        var showFinishes = f.Stage != Stage.Construct;
+        // Construct and Study draw on paper; finishes arrive with the clay and light of the later stages.
+        var showFinishes = f.Stage is not (Stage.Construct or Stage.Study);
         var scheme = f.Document.ActiveScheme;
 
         // Floors.
@@ -49,6 +50,7 @@ public sealed class PlanPainter : IDisposable
                 Fill(c, Scratch(room.Polygon, cam), CanvasTheme.WithAlpha(t.Primary, 0.14));
             }
         }
+        DrawDeadSpace(c, f, cam, t);
 
         // Furniture: rugs and floor items first, ceiling fixtures last (dashed, above the cut plane).
         var items = f.Document.Items
@@ -64,9 +66,11 @@ public sealed class PlanPainter : IDisposable
                 : Mark.None;
             DrawItem(c, cam, t, item, def!, showFinishes ? scheme : null, state, ghost: false, conflict: false);
         }
+        DrawClearances(c, f, cam, t, mono);
 
         // Walls (poché) and openings.
         DrawWalls(c, f, cam, t);
+        DrawCirculation(c, f, cam, t, mono);
 
         // Room labels.
         foreach (var room in f.Plan.Rooms)
@@ -81,7 +85,7 @@ public sealed class PlanPainter : IDisposable
             Text(c, room.Info.Name, p.X, p.Y - 2, ui, t.OnSurface, SKTextAlign.Center, paper);
             var detail = f.Stage == Stage.Construct
                 ? $"{Units.Area(room.FloorArea)} · h {Units.Dimension(room.Info.CeilingHeight)}"
-                : Units.Area(room.FloorArea);
+                : AreaDetail(f, cam, room) ?? Units.Area(room.FloorArea);
             Text(c, detail, p.X, p.Y + 13, mono, t.OnSurfaceVariant, SKTextAlign.Center, paper);
         }
 
@@ -103,6 +107,7 @@ public sealed class PlanPainter : IDisposable
             DrawDim(c, cam, t, new Dim(sel.A, sel.B, offset, Units.Dimension(sel.Length), DimStyle.Selected), mono);
         }
 
+        DrawFocus(c, f, cam, t);
         DrawOverlay(c, f, cam, t, mono);
         DrawSelectionHandles(c, f, cam, t);
         DrawScaleBar(c, cam, t, mono);
@@ -487,6 +492,7 @@ public sealed class PlanPainter : IDisposable
         {
             DimStyle.Quiet => CanvasTheme.WithAlpha(t.OnSurfaceVariant, 0.9),
             DimStyle.Conflict => t.Error,
+            DimStyle.Warning => t.Tertiary,
             _ => t.Primary,
         };
         var a = d.A + n * d.Offset;
@@ -532,7 +538,7 @@ public sealed class PlanPainter : IDisposable
         c.Save();
         c.Translate(mid.X, mid.Y);
         c.RotateDegrees(angle);
-        if (d.Style is DimStyle.Live or DimStyle.Clearance or DimStyle.Conflict or DimStyle.Selected)
+        if (d.Style is DimStyle.Live or DimStyle.Clearance or DimStyle.Conflict or DimStyle.Warning or DimStyle.Selected)
         {
             _fill.Color = t.Background;
             c.DrawRoundRect(new SKRect(-width / 2 - 4, -15, width / 2 + 4, -2), 2, 2, _fill);
@@ -675,7 +681,7 @@ public sealed class PlanPainter : IDisposable
         c.DrawLine(a, b, _stroke);
     }
 
-    private static SKColor FloorTone(PlanFrame f, RoomShape room, CanvasTheme t) => f.Stage != Stage.Construct
+    private static SKColor FloorTone(PlanFrame f, RoomShape room, CanvasTheme t) => f.Stage is not (Stage.Construct or Stage.Study)
         ? CanvasTheme.Mix(t.Surface, CanvasTheme.MaterialColor(Edits.FinishOf(f.Document, Scheme.RoomFloorKey(room.Info.Id), Materials.DefaultFloor)), t.IsDark ? 0.35 : 0.42)
         : t.Surface;
 
@@ -716,6 +722,8 @@ public sealed class PlanPainter : IDisposable
         _halo.Dispose();
         _dash.Dispose();
         _dot.Dispose();
+        _routeDash.Dispose();
+        _circleDash.Dispose();
         _scratch.Dispose();
     }
 }

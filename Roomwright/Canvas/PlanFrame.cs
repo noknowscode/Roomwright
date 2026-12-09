@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Roomwright.Core.Analysis;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
 using Roomwright.Core.Plan;
@@ -33,7 +34,7 @@ public readonly record struct PlanCamera(Vec2 Center, double Scale, double Width
     }
 }
 
-public enum DimStyle { Quiet, Live, Selected, Clearance, Conflict }
+public enum DimStyle { Quiet, Live, Selected, Clearance, Conflict, Warning }
 
 /// <summary>A dimension string from A to B, drawn <see cref="Offset"/> metres to the left of A→B.</summary>
 public sealed record Dim(Vec2 A, Vec2 B, double Offset, string Text, DimStyle Style);
@@ -60,6 +61,12 @@ public sealed record PlanOverlay
     public string? HoverWallFace { get; init; }
 }
 
+/// <summary>
+/// Study's analysis as drawn on the plan: the study of the document on screen (a drag's preview
+/// included), the layers shown, and the issue being located with its pulse (1 at rest).
+/// </summary>
+public sealed record StudyMarkup(Study Analysis, IReadOnlyList<Issue> Issues, StudyLayers Layers, Issue? Focus, double Pulse);
+
 /// <summary>Everything one plan frame draws, captured on the UI thread so drawing never reads live state.</summary>
 public sealed record PlanFrame(
     Project Document,
@@ -70,4 +77,5 @@ public sealed record PlanFrame(
     Selection? Hover,
     PlanCamera Camera,
     PlanOverlay Overlay,
-    CanvasTheme Theme);
+    CanvasTheme Theme,
+    StudyMarkup? Study = null);

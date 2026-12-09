@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Documents;
 using Roomwright.Canvas;
 using Roomwright.Core.Catalog;
 using Roomwright.Core.Editing;
+using Roomwright.Core.Model;
 using Roomwright.Presentation;
 using Windows.System;
 
@@ -19,6 +20,9 @@ public sealed partial class InspectorView : UserControl
     private EditorViewModel? _vm;
     private string? _key;
     private bool _refreshing;
+
+    /// <summary>What the panel shows: the selection's properties by default, or another source (Study's brief).</summary>
+    public Func<EditorViewModel, InspectorContent> Source { get; set; } = Inspector.Build;
 
     public InspectorView()
     {
@@ -49,7 +53,7 @@ public sealed partial class InspectorView : UserControl
         {
             return;
         }
-        var content = Inspector.Build(_vm);
+        var content = Source(_vm);
         if (content.Key != _key)
         {
             _key = content.Key;
@@ -144,6 +148,7 @@ public sealed partial class InspectorView : UserControl
         SampleBoardField f => BuildSampleBoard(f),
         NoteField f => new TextBlock { Text = f.Text, Style = StyleOf("CaptionTextStyle"), FontSize = 12, LineHeight = 17 },
         ActionsField f => BuildActions(f),
+        UsesField f => BuildUses(f),
         _ => new TextBlock(),
     };
 
@@ -265,6 +270,80 @@ public sealed partial class InspectorView : UserControl
         };
         _refreshers.Add(() => combo.SelectedIndex = f.Get());
         return Row(f.Label, combo);
+    }
+
+    private UIElement BuildUses(UsesField f)
+    {
+        var panel = new StackPanel { Spacing = 6 };
+        TextBlock? hint = null;
+        if (!string.IsNullOrEmpty(f.Label))
+        {
+            var head = new Grid { ColumnSpacing = 8 };
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var name = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            name.Children.Add(new TextBlock { Text = f.Label, Style = StyleOf("BodyTextStyle"), FontWeight = Microsoft.UI.Text.FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center });
+            // A room with no use can't be checked: say so beside its name, in words.
+            hint = new TextBlock { Text = "Set a use", Style = StyleOf("CaptionTextStyle"), FontSize = 12, Foreground = Res("TertiaryBrush"), VerticalAlignment = VerticalAlignment.Center };
+            name.Children.Add(hint);
+            head.Children.Add(name);
+            var detail = new TextBlock { Text = f.Detail(), Style = StyleOf("MonoTextStyle"), FontSize = 11, Foreground = Res("OnSurfaceVariantBrush"), VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(detail, 1);
+            head.Children.Add(detail);
+            _refreshers.Add(() => detail.Text = f.Detail());
+            panel.Children.Add(head);
+        }
+
+        // Eight chips in two rows of four: the panel is too narrow for a wrapping row to read as a set.
+        var chips = new Grid { ColumnSpacing = 4, RowSpacing = 4 };
+        for (var c = 0; c < 4; c++) chips.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        chips.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        chips.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var toggles = new List<(ToggleButton Button, RoomUses Use)>();
+        for (var i = 0; i < RoomUse.All.Length; i++)
+        {
+            var use = RoomUse.All[i];
+            var t = new ToggleButton
+            {
+                Style = StyleOf("SegmentToggleStyle"),
+                Content = new TextBlock { Text = RoomUse.Label(use), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis },
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                Padding = new Thickness(2, 0, 2, 0),
+                Height = 26,
+                BorderThickness = new Thickness(1),
+                BorderBrush = Res("OutlineVariantBrush"),
+            };
+            AutomationProperties.SetName(t, string.IsNullOrEmpty(f.Label) ? RoomUse.Label(use) : $"{f.Label}: {RoomUse.Label(use)}");
+            t.Click += (_, _) =>
+            {
+                var next = t.IsChecked == true ? f.Get() | use : f.Get() & ~use;
+                if (next != f.Get())
+                {
+                    f.Set(next);
+                }
+            };
+            Grid.SetColumn(t, i % 4);
+            Grid.SetRow(t, i / 4);
+            chips.Children.Add(t);
+            toggles.Add((t, use));
+        }
+        void Update()
+        {
+            var uses = f.Get();
+            foreach (var (button, use) in toggles)
+            {
+                button.IsChecked = uses.HasFlag(use);
+            }
+            if (hint is not null)
+            {
+                hint.Visibility = uses == RoomUses.None ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+        Update();
+        _refreshers.Add(Update);
+        panel.Children.Add(chips);
+        return panel;
     }
 
     private UIElement BuildToggle(ToggleField f)

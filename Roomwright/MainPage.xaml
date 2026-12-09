@@ -82,6 +82,8 @@
       </Grid>
 
       <views:LibraryView x:Name="Library" Grid.Column="1" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,0,1,0" />
+      <!-- Study: the brief takes the library's place -->
+      <views:InspectorView x:Name="BriefPanel" Grid.Column="1" Visibility="Collapsed" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,0,1,0" />
 
       <!-- Workspace -->
       <Grid x:Name="Workspace" Grid.Column="2">
@@ -138,6 +140,17 @@
           </StackPanel>
         </Border>
 
+        <!-- Study layers: which analysis the plan draws -->
+        <Border x:Name="LayerBar" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" CornerRadius="10" Padding="4"
+                Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <TextBlock x:Name="LayerBarLabel" Text="SHOW" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center" Margin="8,0,4,0" />
+            <Border CornerRadius="7" Padding="2" Background="{ThemeResource SurfaceVariantBrush}">
+              <StackPanel x:Name="LayerToggles" Orientation="Horizontal" Spacing="2" />
+            </Border>
+          </StackPanel>
+        </Border>
+
         <!-- Empty state -->
         <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Visibility="Collapsed" MaxWidth="380">
           <TextBlock Text="An empty site." FontFamily="{StaticResource DisplayFontFamily}" FontSize="40" HorizontalAlignment="Center" />
@@ -173,6 +186,7 @@
       <Grid x:Name="PropertiesHost" Grid.Column="3" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1,0,0,0">
         <views:InspectorView x:Name="Inspector" />
         <views:RenderPanel x:Name="RenderPanel" Visibility="Collapsed" />
+        <views:ChecksView x:Name="ChecksPanel" Visibility="Collapsed" />
       </Grid>
     </Grid>
 
@@ -183,6 +197,7 @@
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
       <TextBlock x:Name="CursorText" Style="{StaticResource MonoTextStyle}" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -192,7 +207,15 @@
         </Border>
       </StackPanel>
       <TextBlock x:Name="HintText" Grid.Column="2" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-      <TextBlock x:Name="TitleBlock" Grid.Column="3" Style="{StaticResource MonoTextStyle}" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+      <!-- Outside Study: how many checks fail, a way back to them -->
+      <Button x:Name="ChecksStatusButton" Grid.Column="3" Visibility="Collapsed" Style="{StaticResource PlainButtonStyle}" VerticalAlignment="Center"
+              ToolTipService.ToolTip="Open the checks in Study (2)">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <FontIcon x:Name="ChecksStatusIcon" FontSize="12" Glyph="&#xE783;" />
+          <TextBlock x:Name="ChecksStatusText" Style="{StaticResource MonoTextStyle}" FontSize="11" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+      <TextBlock x:Name="TitleBlock" Grid.Column="4" Style="{StaticResource MonoTextStyle}" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
     </Grid>
   </Grid>
 </Page>

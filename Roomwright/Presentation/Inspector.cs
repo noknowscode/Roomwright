@@ -34,6 +34,9 @@ public sealed record SampleBoardField(Func<IReadOnlyList<Sample>> Get) : Field("
 
 public sealed record ActionsField(IReadOnlyList<InspectorAction> Actions) : Field("");
 
+/// <summary>What a room is for, as a set of chips; <see cref="Detail"/> is a short figure beside the name.</summary>
+public sealed record UsesField(string Label, Func<string> Detail, Func<RoomUses> Get, Action<RoomUses> Set) : Field(Label);
+
 public sealed record InspectorAction(string Label, string Glyph, Action Run, bool Destructive = false);
 
 public sealed record InspectorSection(string Title, IReadOnlyList<Field> Fields);
@@ -63,6 +66,42 @@ public static class Inspector
     }
 
     private static Project Doc(EditorViewModel vm) => vm.Committed;
+
+    /// <summary>
+    /// Study's left pane: the numbers that say what the home must do, then what each room is for.
+    /// Every change commits, and the checks follow.
+    /// </summary>
+    public static InspectorContent ForBrief(EditorViewModel vm)
+    {
+        Brief B() => Doc(vm).Brief;
+        void Set(Func<Brief, Brief> change, string label) => vm.SetBrief(change, label);
+        var household = new List<Field>
+        {
+            new NumberField("People", () => B().Occupants, v => Set(b => b with { Occupants = (int)Math.Round(v) }, "Set occupants"), "", "0", 1, 12),
+            new NumberField("Bedrooms", () => B().Bedrooms, v => Set(b => b with { Bedrooms = (int)Math.Round(v) }, "Set bedrooms"), "", "0", 0, 8),
+            new NumberField("Dining seats", () => B().DiningSeats, v => Set(b => b with { DiningSeats = (int)Math.Round(v) }, "Set dining seats"), "", "0", 0, 16),
+            new NumberField("Desks", () => B().Desks, v => Set(b => b with { Desks = (int)Math.Round(v) }, "Set desks"), "", "0", 0, 6),
+            new LengthField("Storage run", () => B().Storage, v => Set(b => b with { Storage = Math.Clamp(v, 0, 30) }, "Set storage"), 0, 30),
+            new NoteField("Wardrobes, shelving and sideboards, measured along their fronts."),
+            new ToggleField("Step-free throughout", () => B().StepFree, v => Set(b => b with { StepFree = v }, v ? "Require step-free access" : "Drop step-free access")),
+            new NoteField("On: missing wheelchair routes and turning circles become things to fix."),
+        };
+        var plan = PlanModel.For(Doc(vm));
+        var rooms = plan.Rooms
+            .Select(r => (Field)new UsesField(
+                r.Info.Name,
+                () => PlanModel.For(Doc(vm)).FindRoom(r.Info.Id) is { } shape ? Units.Area(shape.FloorArea) : "",
+                () => Doc(vm).FindRoom(r.Info.Id)?.Uses ?? RoomUses.None,
+                v => vm.SetRoomUses(r.Info.Id, v)))
+            .ToList();
+        if (rooms.Count == 0)
+        {
+            rooms.Add(new NoteField("Draw a room in Construct to study it."));
+        }
+        var key = "brief:" + string.Join(",", plan.Rooms.Select(r => r.Info.Id + "=" + r.Info.Name));
+        return new InspectorContent(key, "The brief", "What the home has to do. The checks follow every change.",
+            [new InspectorSection("Household", household), new InspectorSection("Rooms", rooms)]);
+    }
 
     private static InspectorContent ForProject(EditorViewModel vm)
     {
@@ -160,6 +199,10 @@ public static class Inspector
             new ReadoutField("Perimeter", () => Shape() is { } s ? $"{Units.Dimension(Polygon.Perimeter(s.Polygon))} m" : "—"),
         };
         var sections = new List<InspectorSection> { new("Room", fields) };
+        if (vm.Stage is Stage.Construct or Stage.Study)
+        {
+            sections.Add(new("Used for", [new UsesField("", () => "", () => R().Uses, v => vm.SetRoomUses(id, v))]));
+        }
         if (vm.Stage is Stage.Refine or Stage.Furnish)
         {
             sections.Add(new("Finishes",

@@ -73,6 +73,9 @@ public sealed class Study
     public IReadOnlyList<(Obstacle A, Obstacle B)> Overlaps { get; } = [];
     public DoorStudy? Entry { get; }
 
+    /// <summary>Per grid cell: floor someone can reach and stand on. Free cells outside it are dead space. Empty with no entrance.</summary>
+    public bool[] UsableCells { get; private set; } = [];
+
     private readonly short[] _doorZone = [];
 
     /// <summary>How far either side of a door its own width governs, in metres.</summary>
@@ -432,6 +435,7 @@ public sealed class Study
         var (walk, walkFrom) = Widest(grid, starts, walkCapacity);
         var (access, accessFrom) = Widest(grid, starts, accessCapacity);
         var usable = Usable(grid, starts);
+        UsableCells = usable;
         var routeFrom = Cheapest(grid, starts, walk);
 
         var result = new List<RoomStudy>();

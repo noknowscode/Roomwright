@@ -13,6 +13,7 @@ public sealed partial class StageStepper : UserControl
     private static readonly (Stage Stage, string Name)[] Stages =
     [
         (Stage.Construct, "Construct"),
+        (Stage.Study, "Study"),
         (Stage.Furnish, "Furnish"),
         (Stage.Refine, "Refine"),
         (Stage.Render, "Render"),
@@ -37,8 +38,9 @@ public sealed partial class StageStepper : UserControl
 
         for (var i = 0; i < Stages.Length; i++)
         {
-            _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var (stage, name) = Stages[i];
+            // Segments share the width by label length, so "Construct" keeps room in a narrow window.
+            _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Weight(name), GridUnitType.Star) });
             var number = new TextBlock
             {
                 Text = (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -92,6 +94,10 @@ public sealed partial class StageStepper : UserControl
 
     private static Brush Brush(string key) => (Brush)Application.Current.Resources[key];
 
+    private static double Weight(string name) => name.Length + 4;
+
+    private static double TotalWeight => Stages.Sum(s => Weight(s.Name));
+
     private static Rectangle Tick(HorizontalAlignment side) => new()
     {
         Width = 1.5,
@@ -124,8 +130,8 @@ public sealed partial class StageStepper : UserControl
         }
         var active = (int)_vm.Stage;
         // In a narrow window the stage numbers give way so every name still reads in full; the
-        // keyboard shortcuts (1–4) stay in each tooltip.
-        var compact = _grid.ActualWidth / _segments.Count < 104;
+        // keyboard shortcuts (1–5) stay in each tooltip.
+        var compact = _grid.ActualWidth * Weight(Stages[0].Name) / TotalWeight < 112;
         for (var i = 0; i < _segments.Count; i++)
         {
             var (_, number, label) = _segments[i];
@@ -139,9 +145,8 @@ public sealed partial class StageStepper : UserControl
         _inkLayer.Width = _grid.ActualWidth;
 
         // The ink runs from the start of the string to the end of the active stage: progress, measured.
-        var segment = _grid.ActualWidth / _segments.Count;
         var targetLeft = 0.0;
-        var targetWidth = segment * (active + 1);
+        var targetWidth = _grid.ActualWidth * Stages.Take(active + 1).Sum(s => Weight(s.Name)) / TotalWeight;
         _slide?.Stop();
         if (!animate || _vm.ReduceMotion)
         {
