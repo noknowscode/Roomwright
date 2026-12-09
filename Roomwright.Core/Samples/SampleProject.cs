@@ -45,30 +45,31 @@ public static class SampleProject
             new(id, catalog, new Vec2(x, y), rot, w, d, ht, elev, Fixed: plumbed.Contains(catalog));
 
         var items = ImmutableArray.Create(
-            // Living
-            I("i-console", "tv-console", 0.285, 2.2, 270, 1.8, 0.42, 0.5),
-            I("i-tv", "tv", 0.1, 2.2, 270, 1.4, 0.05, 0.82, 0.95),
-            I("i-rug", "rug", 1.55, 2.2, 90, 2.4, 1.7, 0.012),
-            I("i-sofa", "sofa", 2.65, 2.2, 90, 2.2, 0.92, 0.82),
-            I("i-coffee", "coffee-table", 1.45, 2.2, 90, 1.2, 0.62, 0.4),
-            I("i-armchair", "armchair", 1.3, 3.95, 200, 0.86, 0.86, 0.78),
-            I("i-lamp", "floor-lamp", 0.45, 3.7, 0, 0.42, 0.42, 1.62),
-            I("i-side", "side-table", 2.65, 3.62, 0, 0.46, 0.46, 0.55),
-            I("i-vase", "vase", 2.65, 3.62, 0, 0.2, 0.2, 0.36, 0.55),
+            // Living: the sofa faces the media wall, with the walkway from the front door along the windows.
+            // The lounge chair sits in the front door's swing, one of the things Study is there to catch.
+            I("i-console", "tv-console", 0.285, 2.6, 270, 1.8, 0.42, 0.5),
+            I("i-tv", "tv", 0.1, 2.6, 270, 1.4, 0.05, 0.82, 0.95),
+            I("i-rug", "rug", 1.55, 2.7, 90, 2.4, 1.7, 0.012),
+            I("i-sofa", "sofa", 2.6, 2.8, 90, 2.2, 0.92, 0.82),
+            I("i-coffee", "coffee-table", 1.5, 2.6, 90, 1.1, 0.55, 0.4),
+            I("i-armchair", "armchair", 1.25, 3.95, 180, 0.86, 0.86, 0.78),
+            I("i-lamp", "floor-lamp", 0.45, 1.25, 0, 0.42, 0.42, 1.62),
+            I("i-side", "side-table", 2.6, 4.16, 0, 0.46, 0.46, 0.55),
+            I("i-vase", "vase", 2.6, 4.16, 0, 0.2, 0.2, 0.36, 0.55),
             I("i-plant", "plant", 0.5, 0.55, 0, 0.55, 0.55, 1.45),
             I("i-books", "bookcase", 1.6, 0.25, 0, 1.0, 0.35, 2.0),
             I("i-art", "wall-art", 2.9, 5.105, 180, 0.9, 0.04, 0.66, 1.3),
-            // Kitchen & dining
+            // Kitchen & dining: the island's aisle is tight (68 cm against the 1 m a cook needs).
             I("i-kitchen", "kitchen-run", 4.75, 0.385, 0, 2.4, 0.62, 0.92),
             I("i-uppers", "wall-cabinets", 4.75, 0.25, 0, 2.4, 0.35, 0.72, 1.5),
             I("i-fridge", "fridge", 3.1, 0.425, 0, 0.75, 0.7, 1.85),
-            I("i-island", "island", 4.75, 1.85, 0, 1.8, 0.95, 0.92),
-            I("i-table", "dining-table", 4.5, 3.9, 0, 1.8, 0.9, 0.75),
-            I("i-chair-1", "dining-chair", 4.05, 3.25, 0, 0.46, 0.52, 0.82),
-            I("i-chair-2", "dining-chair", 4.95, 3.25, 0, 0.46, 0.52, 0.82),
-            I("i-chair-3", "dining-chair", 4.05, 4.55, 180, 0.46, 0.52, 0.82),
-            I("i-chair-4", "dining-chair", 4.95, 4.55, 180, 0.46, 0.52, 0.82),
-            I("i-pendant", "pendant", 4.5, 3.9, 0, 0.36, 0.36, 0.55),
+            I("i-island", "island", 4.5, 1.85, 0, 1.5, 0.95, 0.92),
+            I("i-table", "dining-table", 4.4, 3.55, 0, 1.4, 0.85, 0.75),
+            I("i-chair-1", "dining-chair", 4.05, 2.93, 0, 0.46, 0.52, 0.82),
+            I("i-chair-2", "dining-chair", 4.75, 2.93, 0, 0.46, 0.52, 0.82),
+            I("i-chair-3", "dining-chair", 4.05, 4.17, 180, 0.46, 0.52, 0.82),
+            I("i-chair-4", "dining-chair", 4.75, 4.17, 180, 0.46, 0.52, 0.82),
+            I("i-pendant", "pendant", 4.4, 3.55, 0, 0.36, 0.36, 0.55),
             // Bedroom
             I("i-bed", "bed", 8.2, 1.125, 0, 1.6, 2.1, 1.05),
             I("i-night-1", "nightstand", 7.12, 0.275, 0, 0.5, 0.4, 0.55),

@@ -17,7 +17,8 @@ public sealed record Clearance(
 }
 
 /// <summary>
-/// Planning clearances per catalogue piece. Values follow common planning practice, NKBA kitchen and bath
+/// Planning clearances per catalogue piece: the floor each needs to be used. Passing by is a separate
+/// question, answered by the circulation routes. Values follow common planning practice, NKBA kitchen and bath
 /// guidelines and ADA reach ranges, rounded; see the spec's Standards table. Pieces with no entry need none.
 /// </summary>
 public static class Clearances
@@ -26,7 +27,8 @@ public static class Clearances
     {
         ["sofa"] = new(0.35, "knee room"),
         ["armchair"] = new(0.35, "knee room"),
-        ["dining-table"] = new(0.9, "chair pull-out", Sides: 0.9, Back: 0.9, Companions: ["dining-chair", "office-chair"]),
+        // Chairs pull out from the long sides; the ends are judged as circulation, like every walkway.
+        ["dining-table"] = new(0.9, "chair pull-out", Back: 0.9, Companions: ["dining-chair", "office-chair"]),
         ["desk"] = new(0.9, "chair", Companions: ["office-chair", "dining-chair"]),
         ["tv-console"] = new(0.6, "access"),
         ["sideboard"] = new(0.7, "doors and drawers"),
@@ -34,7 +36,8 @@ public static class Clearances
         ["wardrobe"] = new(0.9, "doors and dressing"),
         ["bed"] = new(0.6, "getting in", Sides: 0.6, SideStart: 0.45, Companions: ["nightstand"]),
         ["kitchen-run"] = new(1.0, "work aisle"),
-        ["island"] = new(1.0, "work aisle", Sides: 0.9, Back: 0.9, Companions: ["dining-chair"]),
+        // The working side faces the counter run (the island's back); its other sides are walkways.
+        ["island"] = new(0, "work aisle", Back: 1.0),
         ["fridge"] = new(0.9, "door swing"),
         ["bathtub"] = new(0.6, "getting in"),
         ["vanity"] = new(0.7, "standing at the basin"),

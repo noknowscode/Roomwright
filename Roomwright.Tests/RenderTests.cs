@@ -10,7 +10,7 @@ namespace Roomwright.Tests;
 
 public class RenderTests
 {
-    private static readonly CameraPose SofaShot = CameraPose.FromEyeTarget(new Vec3(4.2, 1.4, 2.2), new Vec3(2.65, 0.45, 2.2), 30);
+    private static readonly CameraPose SofaShot = CameraPose.FromEyeTarget(new Vec3(4.2, 1.4, 2.8), new Vec3(2.6, 0.45, 2.8), 30);
 
     private static RenderBuffer Trace(Project p, CameraPose pose, int w, int h, int passes, int bounces = 3)
     {
@@ -97,7 +97,7 @@ public class RenderTests
     [Test]
     public void Denoising_keeps_the_overall_brightness()
     {
-        var buffer = Trace(SampleProject.Create(), SofaShot, 48, 32, 4);
+        var buffer = Trace(SampleProject.Create(), SofaShot, 48, 32, 8);
         var noisy = MeanLuminance(Denoiser.Mean(buffer));
         var clean = MeanLuminance(Denoiser.Run(buffer));
         Assert.That(clean, Is.EqualTo(noisy).Within(15).Percent);
