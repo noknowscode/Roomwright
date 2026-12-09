@@ -219,7 +219,7 @@ public sealed partial class InspectorView : UserControl
                     Content = new TextBlock { Text = f.Options[i], TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center },
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Center,
-                    Padding = new Thickness(6, 0, 6, 0),
+                    Padding = new Thickness(2, 0, 2, 0),
                 };
                 AutomationProperties.SetName(t, $"{f.Label}: {f.Options[i]}");
                 t.Click += (_, _) =>

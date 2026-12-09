@@ -93,6 +93,7 @@ public sealed partial class MainPage : Page
 
         BuildSnapToggles();
         Root.AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), handledEventsToo: true);
+        Root.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => DispatcherQueue.TryEnqueue(KeepKeyboardHome)), handledEventsToo: true);
 
         Loaded += async (_, _) =>
         {
@@ -198,9 +199,14 @@ public sealed partial class MainPage : Page
     {
         var panel = new StackPanel { Spacing = 14, Width = 340, Padding = new Thickness(4) };
         panel.Children.Add(new TextBlock { Text = "Settings", Style = StyleOf("PanelTitleStyle") });
-        var motion = new ToggleSwitch { Header = "Reduce motion", IsOn = _vm.ReduceMotion, OnContent = "Camera moves and panels cut instead of gliding", OffContent = "Smooth camera moves and panel entrances" };
+        var motion = new ToggleSwitch { IsOn = _vm.ReduceMotion, OnContent = null, OffContent = null, MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Right };
+        AutomationProperties.SetName(motion, "Reduce motion");
         motion.Toggled += (_, _) => _vm.ReduceMotion = motion.IsOn;
-        panel.Children.Add(motion);
+        var motionRow = new Grid();
+        motionRow.Children.Add(new TextBlock { Text = "Reduce motion", VerticalAlignment = VerticalAlignment.Center });
+        motionRow.Children.Add(motion);
+        panel.Children.Add(motionRow);
+        panel.Children.Add(new TextBlock { Text = "Camera moves and panel entrances cut instead of gliding.", Style = StyleOf("CaptionTextStyle"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -8, 0, 0) });
 
         panel.Children.Add(new TextBlock { Text = "ABOUT THIS PROTOTYPE", Style = StyleOf("SectionHeaderStyle"), Margin = new Thickness(0, 6, 0, 0) });
         string[] notes =
@@ -366,11 +372,21 @@ public sealed partial class MainPage : Page
 
         var showPlan = mode != ViewMode.Model;
         var showModel = mode != ViewMode.Plan;
+        var focused = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
         PlanColumn.Width = showPlan ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         ModelColumn.Width = showModel ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         PlanHost.Visibility = showPlan ? Visibility.Visible : Visibility.Collapsed;
         ModelHost.Visibility = showModel ? Visibility.Visible : Visibility.Collapsed;
         ModelHost.BorderThickness = new Thickness(mode == ViewMode.Split ? 1 : 0, 0, 0, 0);
+        // A view that collapses takes the keyboard focus with it; hand it to the view that stays.
+        if (!showPlan && ReferenceEquals(focused, Plan))
+        {
+            Model.Focus(FocusState.Programmatic);
+        }
+        else if (!showModel && ReferenceEquals(focused, Model))
+        {
+            Plan.Focus(FocusState.Programmatic);
+        }
 
         if (previous is null)
         {
@@ -725,6 +741,20 @@ public sealed partial class MainPage : Page
     }
 
     // ── Keyboard ───────────────────────────────────────────────────────────
+
+    // Shortcuts need a focused element: key events go nowhere once a click on a non-interactive area
+    // (the status bar, a panel's background) has cleared the focus. Give it back to the canvas in use.
+    private void KeepKeyboardHome()
+    {
+        if (XamlRoot is not { } root || FocusManager.GetFocusedElement(root) is not null)
+        {
+            return;
+        }
+        UIElement canvas = _vm.Stage == Stage.Render && _render.ShowingResult ? RenderResult
+            : _vm.ViewMode == ViewMode.Model ? Model
+            : Plan;
+        canvas.Focus(FocusState.Programmatic);
+    }
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {

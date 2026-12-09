@@ -59,7 +59,7 @@ public sealed partial class StageStepper : UserControl
                 line.Children.Add(Tick(HorizontalAlignment.Right));
             }
 
-            var content = new Grid { RowSpacing = 4, MinWidth = 104 };
+            var content = new Grid { RowSpacing = 4 };
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(12) });
             content.Children.Add(text);
@@ -123,9 +123,13 @@ public sealed partial class StageStepper : UserControl
             return;
         }
         var active = (int)_vm.Stage;
+        // In a narrow window the stage numbers give way so every name still reads in full; the
+        // keyboard shortcuts (1–4) stay in each tooltip.
+        var compact = _grid.ActualWidth / _segments.Count < 104;
         for (var i = 0; i < _segments.Count; i++)
         {
             var (_, number, label) = _segments[i];
+            number.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             var brush = i == active ? Brush("PrimaryBrush") : i < active ? Brush("OnSurfaceBrush") : Brush("OnSurfaceVariantBrush");
             label.Foreground = brush;
             number.Foreground = brush;
