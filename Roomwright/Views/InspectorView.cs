@@ -518,13 +518,14 @@ public sealed partial class InspectorView : UserControl
                 }
                 row++;
             }
-            // Then the other floors and walls, three to a row.
+            // Then the other floors and walls, three to a row. They keep one size, so a short last row
+            // stays left-aligned: on a board, a bigger sample would read as a more important finish.
             var rest = large.Where(s => s != floor && s != wall).ToList();
+            const int span = Columns / 3;
             for (var i = 0; i < rest.Count; i += 3)
             {
                 AddRow(58);
                 var chunk = rest.Skip(i).Take(3).ToList();
-                var span = Columns / chunk.Count;
                 for (var j = 0; j < chunk.Count; j++)
                 {
                     Place(Tile(chunk[j], true, 128), row, j * span, span);

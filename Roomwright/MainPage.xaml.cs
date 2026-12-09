@@ -215,6 +215,7 @@ public sealed partial class MainPage : Page
             "Simulated: materials are procedural textures (planks, tiles, weaves, marble) generated in code. There are no photographed textures.",
             "Simulated: daylight comes from an analytic sun and sky model in place of a captured HDR environment.",
             "Simulated: the 3D view's ambient occlusion is drawn from analytic contact shadows and wall-base shading. Nothing in it is traced.",
+            "Simulated: the sunlight on Refine's floors projects each window along the true sun direction. Furniture doesn't block it; the Render stage traces the real light.",
             "Real: the Render stage runs a CPU path tracer. Soft shadows, reflections, bounce light and glass come from light transport, followed by a denoiser and tone mapping.",
             "Your project saves automatically to this device only.",
         ];

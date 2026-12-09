@@ -469,7 +469,7 @@ Test against the brief: intrinsic (it's the product's own data: your windows, yo
 - **Sun-path diagram:** ground ring at 1.12 × the plan's half-diagonal (it clears the corners), dashed `Outline` at 1 px, with tick marks at N, E, S and W and an "N" in mono 10. Day arc in `Tertiary` at 1.2 px, alpha 0.85, over a 4 px paper halo (alpha 0.6) so it reads where it crosses the model; the hour of twilight either side is dashed. Hour ticks 4 px, labels at 6, 9, 12, 15, 18 in mono 10 with a 3 px paper halo; a label the time pill would cover is left out (the pill is the more exact reading). Sun: a 7 px brass disc with a 1.5 px `Surface` ring, hollow when below the horizon; hover and drag grow it to 8.5 px and drop a dashed plumb line to its bearing on the ground. Time pill: the gizmo's pill (20 px, mono 11), paper with a brass outline at rest, filled brass while dragging.
 - **The dome is drawn 1.4 × tall.** Decision: exaggerate altitude. Reason: from the blueprint's isometric angle, a true hemisphere's day arc is seen nearly edge-on when the camera faces north (its plane tilts 32° from vertical, the camera looks down 35°), and it collapses into a line across the model; at 1.4 it reads as an arch. Tradeoff: bearings are true, altitudes are not; the light itself uses the true sun.
 - **Framing:** while the camera follows the layout, the Refine overview takes in the ring and the whole arc, so entering Refine pulls the camera back (about 18% on the sample) and leaving it moves in again.
-- **Sample board:** a finish schedule, the way a drawing set keys finishes to the plan. Each finish gets a code by family (FL floors, WL walls, FB fabrics, WD woods, ST stone, MT metals, CR ceramics), numbered by area. The largest floor and wall sit first as large samples (92 px, 4 + 2 of 6 columns), the other floors and walls three to a row (58 px), then everything else as 40 px chips with the code under them in mono. Large samples carry the code as a paper tag. One line under the board says what the hovered sample is and where it is used ("FL-01 Natural oak — Floors · Living & kitchen, Bedroom"), in mono code, then name, then place.
+- **Sample board:** a finish schedule, the way a drawing set keys finishes to the plan. Each finish gets a code by family (FL floors, WL walls, FB fabrics, WD woods, ST stone, MT metals, CR ceramics), numbered by area. The largest floor and wall sit first as large samples (92 px, 4 + 2 of 6 columns), the other floors and walls three to a row (58 px), then everything else as 40 px chips with the code under them in mono. Secondary samples keep one size and a short last row stays left-aligned: on a board, a bigger sample reads as a more important finish. Large samples carry the code as a paper tag. One line under the board says what the hovered sample is and where it is used ("FL-01 Natural oak — Floors · Living & kitchen, Bedroom"), in mono code, then name, then place.
 - **Typography:** unchanged ramp. Times and hours are mono, like every number.
 
 ## Interaction Brief
@@ -507,7 +507,7 @@ Test against the brief: intrinsic (it's the product's own data: your windows, yo
 3. Sun-path diagram and the sun gesture. Commit. *(Done.)*
 4. The clay ↔ light sweep. Commit. *(Done.)*
 5. The sample board. Commit. *(Done.)*
-6. Verify, update the README and this addendum, push.
+6. Verify, update the README and this addendum, push. *(Done.)*
 
 ## Unresolved Questions
 
