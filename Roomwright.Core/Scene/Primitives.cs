@@ -41,6 +41,8 @@ public enum EntityKind
     Wall,
     Opening,
     Item,
+    Column,
+    Stair,
 }
 
 public readonly record struct Entity(EntityKind Kind, string Id);

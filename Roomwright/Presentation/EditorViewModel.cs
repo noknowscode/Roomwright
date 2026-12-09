@@ -15,7 +15,7 @@ public enum Stage { Construct, Study, Furnish, Refine, Render }
 [Flags]
 public enum StudyLayers { None = 0, Routes = 1, Clearances = 2, Access = 4, Areas = 8, All = Routes | Clearances | Access | Areas }
 
-public enum Tool { Select, Wall, Room, Door, Window, Passage, Place, Paint }
+public enum Tool { Select, Wall, Room, Door, Window, Passage, Column, Stair, Place, Paint }
 
 public enum ViewMode { Plan, Split, Model }
 
@@ -183,6 +183,8 @@ public sealed partial class EditorViewModel : ObservableObject
         EntityKind.Wall => p.FindWall(s.Id) is not null,
         EntityKind.Opening => p.FindOpening(s.Id) is not null,
         EntityKind.Room => p.FindRoom(s.Id) is not null,
+        EntityKind.Column => p.FindColumn(s.Id) is not null,
+        EntityKind.Stair => p.FindStair(s.Id) is not null,
         _ => false,
     };
 
@@ -277,10 +279,12 @@ public sealed partial class EditorViewModel : ObservableObject
         Tool.Wall => "Click to start a wall, click again for each corner · type a length + Enter · click the start to close · Esc ends",
         Tool.Room => "Drag to draw a rectangular room",
         Tool.Door or Tool.Window or Tool.Passage => $"Hover a wall and click to add a {tool.ToString().ToLowerInvariant()}",
+        Tool.Column => "Click to place a column · Shift keeps placing · Alt places off the grid",
+        Tool.Stair => "Click to place the foot of a stair · R turns it · drag its top handle to set the length",
         Tool.Paint => "Pick a material in the library, then click a surface",
         _ => stage switch
         {
-            Stage.Construct => "Draw walls (W) or a room (R) · select a wall to set its exact length",
+            Stage.Construct => "Draw walls (W) or a room (R), then columns (K) and stairs (T) · select a wall to set its exact length",
             Stage.Study => "Set the brief and what each room is for · click an issue to find it · move a piece and the plan re-checks",
             Stage.Furnish => "Drag furniture from the library into the room · select a piece and drag its handles to resize",
             Stage.Refine when !Plan.Openings.Any(o => o.IsExterior && o.Opening.Kind == OpeningKind.Window) =>
@@ -308,11 +312,13 @@ public sealed partial class EditorViewModel : ObservableObject
             EntityKind.Wall => (Edits.DeleteWall(Committed, s.Id), "Delete wall"),
             EntityKind.Opening => (Edits.DeleteOpening(Committed, s.Id), $"Delete {NameOf(s).ToLowerInvariant()}"),
             EntityKind.Room => (Edits.DeleteRoom(Committed, s.Id), $"Delete {NameOf(s)}"),
+            EntityKind.Column => (Edits.DeleteColumn(Committed, s.Id), "Delete column"),
+            EntityKind.Stair => (Edits.DeleteStair(Committed, s.Id), "Delete stair"),
             _ => (Committed, ""),
         };
         Selection = null;
         Commit(doc, label);
-        ShowToast($"Deleted {(s.Kind == EntityKind.Wall ? "wall" : name)}", "Undo", () => Undo());
+        ShowToast($"Deleted {(s.Kind is EntityKind.Wall or EntityKind.Column or EntityKind.Stair ? name.ToLowerInvariant() : name)}", "Undo", () => Undo());
     }
 
     [RelayCommand]
@@ -345,6 +351,16 @@ public sealed partial class EditorViewModel : ObservableObject
             };
             Commit(Committed.ReplaceOpening(next), "Flip door swing");
         }
+        else if (Selection is { Kind: EntityKind.Column } c && Committed.FindColumn(c.Id) is { } column)
+        {
+            Commit(Committed.ReplaceColumn(column with { Rotation = Snapper.NormalizeDegrees(column.Rotation + 90) }), "Rotate column");
+        }
+        else if (Selection is { Kind: EntityKind.Stair } st && Committed.FindStair(st.Id) is { } stair)
+        {
+            // A stair turns about its foot, so the first step stays where it was placed.
+            var turned = stair with { Rotation = Snapper.NormalizeDegrees(stair.Rotation + 90) };
+            Commit(Committed.ReplaceStair(turned with { Position = stair.Bottom + turned.Up * (stair.Length / 2) }), "Rotate stair");
+        }
     }
 
     public void Nudge(Vec2 delta)
@@ -357,6 +373,14 @@ public sealed partial class EditorViewModel : ObservableObject
         {
             Commit(Edits.MoveWall(Committed, w.Id, delta), "Nudge wall");
         }
+        else if (Selection is { Kind: EntityKind.Column } c && Committed.FindColumn(c.Id) is { } column)
+        {
+            Commit(Committed.ReplaceColumn(column with { Position = column.Position + delta }), "Nudge column");
+        }
+        else if (Selection is { Kind: EntityKind.Stair } st && Committed.FindStair(st.Id) is { } stair)
+        {
+            Commit(Committed.ReplaceStair(stair with { Position = stair.Position + delta }), "Nudge stair");
+        }
     }
 
     public string NameOf(Selection s) => s.Kind switch
@@ -365,6 +389,8 @@ public sealed partial class EditorViewModel : ObservableObject
         EntityKind.Wall => "Wall",
         EntityKind.Opening => Document.FindOpening(s.Id)?.DisplayName ?? "Opening",
         EntityKind.Room => Document.FindRoom(s.Id)?.Name ?? "Room",
+        EntityKind.Column => Document.FindColumn(s.Id) is { Round: true } ? "Round column" : "Column",
+        EntityKind.Stair => "Stair",
         _ => "",
     };
 
@@ -389,6 +415,8 @@ public sealed partial class EditorViewModel : ObservableObject
         {
             Selection? s = Document.FindItem(id) is not null ? new Selection(EntityKind.Item, id)
                 : Document.FindOpening(id) is not null ? new Selection(EntityKind.Opening, id)
+                : Document.FindStair(id) is not null ? new Selection(EntityKind.Stair, id)
+                : Document.FindColumn(id) is not null ? new Selection(EntityKind.Column, id)
                 : Document.FindRoom(id) is not null ? new Selection(EntityKind.Room, id)
                 : null;
             if (s is not null)

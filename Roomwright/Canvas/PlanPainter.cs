@@ -51,6 +51,7 @@ public sealed partial class PlanPainter : IDisposable
             }
         }
         DrawDeadSpace(c, f, cam, t);
+        DrawStairs(c, f, cam, t, mono);
 
         // Furniture: rugs and floor items first, ceiling fixtures last (dashed, above the cut plane).
         var items = f.Document.Items
@@ -68,8 +69,9 @@ public sealed partial class PlanPainter : IDisposable
         }
         DrawClearances(c, f, cam, t, mono);
 
-        // Walls (poché) and openings.
+        // Walls (poché), openings and columns.
         DrawWalls(c, f, cam, t);
+        DrawColumns(c, f, cam, t);
         DrawCirculation(c, f, cam, t, mono);
 
         // Room labels.
@@ -151,12 +153,26 @@ public sealed partial class PlanPainter : IDisposable
 
     private void DrawWalls(SKCanvas c, PlanFrame f, PlanCamera cam, CanvasTheme t)
     {
-        var poche = t.IsDark ? CanvasTheme.Mix(t.OnSurface, t.Background, 0.18) : t.OnSurface;
+        var poche = Poche(t);
+        // While the shell is the subject, load-bearing walls keep the solid poché and partitions read
+        // lighter, outlined: the drawing-set convention that tells you which walls can move.
+        var shell = f.Stage is Stage.Construct or Stage.Study;
+        var partition = CanvasTheme.Mix(t.Surface, poche, t.IsDark ? 0.4 : 0.34);
         foreach (var w in f.Document.Walls)
         {
             if (!f.Plan.Footprints.TryGetValue(w.Id, out var quad))
             {
                 continue;
+            }
+            var light = shell && !w.Structural;
+            void Solid(Vec2[] slice)
+            {
+                var path = Scratch(slice, cam);
+                Fill(c, path, light ? partition : poche);
+                if (light)
+                {
+                    Stroke(c, path, poche, 1);
+                }
             }
             var openings = f.Plan.Openings.Where(o => o.Wall.Id == w.Id).OrderBy(o => o.Opening.Offset).ToList();
             var cursor = 0.0;
@@ -166,14 +182,14 @@ public sealed partial class PlanPainter : IDisposable
                 var s1 = Math.Min(w.Length, os.Opening.Offset + os.Opening.Width / 2);
                 if (s0 > cursor + 1e-4)
                 {
-                    Fill(c, Scratch(WallFootprints.Slice(w, quad, cursor, s0), cam), poche);
+                    Solid(WallFootprints.Slice(w, quad, cursor, s0));
                 }
                 DrawOpening(c, cam, t, os, quad, s0, s1, f);
                 cursor = Math.Max(cursor, s1);
             }
             if (cursor < w.Length - 1e-4)
             {
-                Fill(c, Scratch(WallFootprints.Slice(w, quad, cursor, w.Length), cam), poche);
+                Solid(WallFootprints.Slice(w, quad, cursor, w.Length));
             }
 
             var selected = f.Selection is { Kind: EntityKind.Wall } s && s.Id == w.Id;
@@ -409,6 +425,15 @@ public sealed partial class PlanPainter : IDisposable
             Stroke(c, Scratch(WallFootprints.Slice(go.Wall, gq, s0, s1), cam), t.Primary, 2);
         }
 
+        if (o.GhostColumn is { } gc)
+        {
+            DrawColumn(c, cam, t, gc, Mark.None, ghost: true);
+        }
+        if (o.GhostStair is { } gs)
+        {
+            DrawStair(c, cam, t, gs, Mark.None, ghost: true, mono);
+        }
+
         if (o.GhostItem is { } gi && Furniture.Find(gi.CatalogId) is { } gdef)
         {
             DrawItem(c, cam, t, gi, gdef, null, Mark.None, ghost: true, conflict: o.GhostConflict);
@@ -569,6 +594,11 @@ public sealed partial class PlanPainter : IDisposable
         {
             Handle(c, cam.ToScreen(wall.A), t, square: false);
             Handle(c, cam.ToScreen(wall.B), t, square: false);
+        }
+        else if (f.Selection is { Kind: EntityKind.Stair } ss && f.Document.FindStair(ss.Id) is { } stair)
+        {
+            // The top of the flight drags to set its length; the foot stays put.
+            Handle(c, cam.ToScreen(stair.Top), t, square: false);
         }
     }
 

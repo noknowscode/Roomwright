@@ -296,6 +296,36 @@ public static class SceneBuilder
             }
         }
 
+        // Structure: columns rise to the ceiling in the room's wall finish; a stair is a solid stepped
+        // flight in the room's floor finish, stopping at the ceiling (the floor above isn't modelled).
+        double CeilingAt(Vec2 p) => plan.RoomAt(p)?.Info.CeilingHeight ?? project.DefaultWallHeight;
+        foreach (var col in project.Columns)
+        {
+            var room = plan.RoomAt(col.Position);
+            var mat = Materials.IndexOf(room is null ? Materials.DefaultWalls : Finish(Scheme.RoomWallsKey(room.Info.Id), Materials.DefaultWalls));
+            AddPrism(prims, col.Footprint(), 0, CeilingAt(col.Position),
+                new Surface { Material = mat, Kind = SurfaceKind.Solid, Uv = UvMode.Box, Entity = EntityOf(EntityKind.Column, col.Id) });
+        }
+        foreach (var st in project.Stairs)
+        {
+            var room = plan.RoomAt(st.Position);
+            var mat = Materials.IndexOf(room is null ? Materials.DefaultFloor : Finish(Scheme.RoomFloorKey(room.Info.Id), Materials.DefaultFloor));
+            var e = EntityOf(EntityKind.Stair, st.Id);
+            var ceiling = CeilingAt(st.Position);
+            var hw = st.Width / 2;
+            for (var k = 0; k < st.Treads; k++)
+            {
+                var y0 = -st.Length / 2 + k * st.Going;
+                Vec2[] tread =
+                [
+                    st.LocalToPlan(new Vec2(-hw, y0)), st.LocalToPlan(new Vec2(hw, y0)),
+                    st.LocalToPlan(new Vec2(hw, y0 + st.Going)), st.LocalToPlan(new Vec2(-hw, y0 + st.Going)),
+                ];
+                AddPrism(prims, tread, 0, Math.Min((k + 1) * st.RiserHeight, ceiling - 0.002),
+                    new Surface { Material = mat, Kind = SurfaceKind.Solid, Uv = UvMode.Box, Entity = e });
+            }
+        }
+
         // Furniture.
         var lampColor = Vec3.Lerp(new Vec3(1.0, 0.95, 0.88), new Vec3(1.0, 0.78, 0.55), atmosphere.LampWarmth);
         foreach (var item in project.Items)

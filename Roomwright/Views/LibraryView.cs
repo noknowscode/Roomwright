@@ -126,7 +126,7 @@ public sealed partial class LibraryView : UserControl
     private void BuildConstruct()
     {
         _title.Text = "Build";
-        _subtitle.Text = "Draw the shell first: walls, rooms and openings.";
+        _subtitle.Text = "Draw the shell first: walls, rooms, openings and structure.";
 
         var draw = new StackPanel { Spacing = 8 };
         draw.Children.Add(Section("Draw"));
@@ -140,6 +140,12 @@ public sealed partial class LibraryView : UserControl
         openings.Children.Add(ToolTile("", "Window", "Sill and head height in properties", "N", Tool.Window));
         openings.Children.Add(ToolTile("", "Passage", "An open cased opening", "P", Tool.Passage));
         _body.Children.Add(openings);
+
+        var structure = new StackPanel { Spacing = 8 };
+        structure.Children.Add(Section("Structure"));
+        structure.Children.Add(ToolTile("\uE73B", "Column", "Click to place · fixed, full height", "K", Tool.Column));
+        structure.Children.Add(ToolTile("\uE7DE", "Stair", "Click the foot · R turns it", "T", Tool.Stair));
+        _body.Children.Add(structure);
 
         var tips = new StackPanel { Spacing = 8 };
         tips.Children.Add(Section("Precision"));

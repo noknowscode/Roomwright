@@ -338,9 +338,10 @@ public sealed partial class PlanPainter
         var ink = CanvasTheme.WithAlpha(Ink(t, issue.Severity), s.Pulse);
         foreach (var id in issue.Related)
         {
-            if (f.Document.FindItem(id) is { } item)
+            var footprint = f.Document.FindItem(id)?.Footprint() ?? f.Document.FindStair(id)?.Footprint() ?? f.Document.FindColumn(id)?.Footprint();
+            if (footprint is not null)
             {
-                Stroke(c, Scratch(item.Footprint(), cam), ink, 2);
+                Stroke(c, Scratch(footprint, cam), ink, 2);
             }
         }
         var at = cam.ToScreen(issue.At);

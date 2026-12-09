@@ -56,6 +56,8 @@ public static class Inspector
             { Kind: EntityKind.Wall } s when doc.FindWall(s.Id) is { } wall => ForWall(vm, wall),
             { Kind: EntityKind.Opening } s when doc.FindOpening(s.Id) is { } o => ForOpening(vm, o),
             { Kind: EntityKind.Room } s when doc.FindRoom(s.Id) is { } room => ForRoom(vm, room),
+            { Kind: EntityKind.Column } s when doc.FindColumn(s.Id) is { } column => ForColumn(vm, column),
+            { Kind: EntityKind.Stair } s when doc.FindStair(s.Id) is { } stair => ForStair(vm, stair),
             _ => vm.Stage switch
             {
                 Stage.Refine => ForScheme(vm),
@@ -143,10 +145,58 @@ public static class Inspector
             new LengthField("Thickness", () => W().Thickness, v => vm.Commit(Edits.SetWall(Doc(vm), id, thickness: v), "Set wall thickness"), 0.05, 0.6),
             new LengthField("Height", () => W().Height, v => vm.Commit(Edits.SetWall(Doc(vm), id, height: v), "Set wall height"), 1.8, 6),
             new ReadoutField("Angle", () => Units.Angle(Math.Round(Snapper.NormalizeDegrees(Math.Atan2(-(W().B.Y - W().A.Y), W().B.X - W().A.X) * 180 / Math.PI), 1))),
+            new ToggleField("Load-bearing", () => W().Structural, v => vm.Commit(Doc(vm).ReplaceWall(W() with { Structural = v }), v ? "Mark wall load-bearing" : "Mark wall as a partition")),
+            new NoteField("Load-bearing walls are drawn solid and stay put when a room is resized."),
             new ActionsField([new InspectorAction("Delete wall", "", () => vm.DeleteSelectionCommand.Execute(null), true)]),
         };
         var subtitle = rooms.Count == 0 ? "Free-standing" : rooms.Count == 1 && faces.Any(f => f.RoomId is null) ? $"Exterior · {rooms[0]}" : string.Join(" · ", rooms);
         return new InspectorContent("wall:" + id, "Wall", subtitle, [new("Dimensions", fields)]);
+    }
+
+    private static InspectorContent ForColumn(EditorViewModel vm, Column column)
+    {
+        var id = column.Id;
+        Column C() => Doc(vm).FindColumn(id) ?? column;
+        void Set(Func<Column, Column> change, string label) => vm.Commit(Doc(vm).ReplaceColumn(change(C())), label);
+        var fields = new List<Field>
+        {
+            new ToggleField("Round", () => C().Round, v => Set(c => c with { Round = v, Depth = v ? c.Width : c.Depth }, v ? "Make column round" : "Make column square")),
+            new LengthField(column.Round ? "Diameter" : "Width", () => C().Width, v => Set(c => c with { Width = Math.Clamp(v, 0.1, 2), Depth = c.Round ? Math.Clamp(v, 0.1, 2) : c.Depth }, "Resize column"), 0.1, 2),
+        };
+        if (!column.Round)
+        {
+            fields.Add(new LengthField("Depth", () => C().Depth, v => Set(c => c with { Depth = Math.Clamp(v, 0.1, 2) }, "Resize column"), 0.1, 2));
+            fields.Add(new NumberField("Rotation", () => C().Rotation, v => Set(c => c with { Rotation = Snapper.NormalizeDegrees(v) }, "Rotate column"), "°", "0.#", -360, 360));
+        }
+        fields.Add(new NoteField("Full height and fixed: routes go around it and test fits leave it where it is."));
+        fields.Add(new ActionsField([new InspectorAction("Delete column", "\uE74D", () => vm.DeleteSelectionCommand.Execute(null), true)]));
+        // The key carries the shape, so switching round and square rebuilds the fields.
+        return new InspectorContent($"column:{id}:{column.Round}", column.Round ? "Round column" : "Column", "Structure", [new("Size", fields)]);
+    }
+
+    private static InspectorContent ForStair(EditorViewModel vm, Stair stair)
+    {
+        var id = stair.Id;
+        Stair S() => Doc(vm).FindStair(id) ?? stair;
+        void Set(Func<Stair, Stair> change, string label) => vm.Commit(Doc(vm).ReplaceStair(change(S())), label);
+        static string Mm(double metres) => $"{Math.Round(metres * 1000):0} mm";
+        var flight = new List<Field>
+        {
+            new LengthField("Width", () => S().Width, v => Set(s => s with { Width = Math.Clamp(v, 0.6, 2.4) }, "Set stair width"), 0.6, 2.4),
+            new LengthField("Length", () => S().Length, v => Set(s => Edits.StretchStair(s, v), "Set stair length"), 0.5, 12),
+            new LengthField("Floor to floor", () => S().Rise, v => Set(s => s with { Rise = Math.Clamp(v, 0.5, 6) }, "Set stair rise"), 0.5, 6),
+            new NumberField("Risers", () => S().Risers, v => Set(s => s with { Risers = (int)Math.Round(Math.Clamp(v, 3, 24)) }, "Set stair risers"), "", "0", 3, 24),
+            new NumberField("Rotation", () => S().Rotation, v => Set(s => s with { Rotation = Snapper.NormalizeDegrees(v) }, "Rotate stair"), "°", "0.#", -360, 360),
+        };
+        var steps = new List<Field>
+        {
+            new ReadoutField("Riser", () => Mm(S().RiserHeight)),
+            new ReadoutField("Going", () => Mm(S().Going)),
+            new ReadoutField("2R + G", () => Mm(2 * S().RiserHeight + S().Going)),
+            new NoteField("Comfortable: risers 150–190 mm, goings 250–300 mm, and 2R + G between 600 and 650 mm. Study flags a flight outside them."),
+            new ActionsField([new InspectorAction("Delete stair", "\uE74D", () => vm.DeleteSelectionCommand.Execute(null), true)]),
+        };
+        return new InspectorContent("stair:" + id, "Stair", $"Straight flight · {stair.Treads} treads", [new("Flight", flight), new("Steps", steps)]);
     }
 
     private static InspectorContent ForOpening(EditorViewModel vm, Opening opening)

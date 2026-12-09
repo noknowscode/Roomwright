@@ -49,6 +49,8 @@ public sealed record PlanOverlay
     public ImmutableArray<Wall> GhostWalls { get; init; } = [];
     public (Vec2 A, Vec2 B)? GhostRect { get; init; }
     public Item? GhostItem { get; init; }
+    public Column? GhostColumn { get; init; }
+    public Stair? GhostStair { get; init; }
     public bool GhostConflict { get; init; }
     public string? GhostLabel { get; init; }
     public OpeningShape? GhostOpening { get; init; }

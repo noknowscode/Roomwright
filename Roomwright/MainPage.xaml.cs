@@ -312,6 +312,9 @@ public sealed partial class MainPage : Page
                 AddRailTool("", "Door", "D", Tool.Door);
                 AddRailTool("", "Window", "N", Tool.Window);
                 AddRailTool("", "Passage", "P", Tool.Passage);
+                AddRailDivider();
+                AddRailTool("\uE73B", "Column", "K", Tool.Column);
+                AddRailTool("\uE7DE", "Stair", "T", Tool.Stair);
                 break;
             case Stage.Furnish:
                 AddRailTool("", "Place", "", Tool.Place, enabled: false);
@@ -762,6 +765,10 @@ public sealed partial class MainPage : Page
                 }
                 Add("", "Delete (Del)", () => _vm.DeleteSelectionCommand.Execute(null), destructive: true);
                 break;
+            case EntityKind.Column or EntityKind.Stair:
+                Add("\uE7AD", "Rotate 90° (R)", () => _vm.RotateSelectionCommand.Execute(null));
+                Add("\uE74D", "Delete (Del)", () => _vm.DeleteSelectionCommand.Execute(null), destructive: true);
+                break;
             default:
                 Add("", "Delete (Del)", () => _vm.DeleteSelectionCommand.Execute(null), destructive: true);
                 break;
@@ -938,7 +945,7 @@ public sealed partial class MainPage : Page
             case VirtualKey.Number4: _vm.Stage = Stage.Refine; break;
             case VirtualKey.Number5: _vm.Stage = Stage.Render; break;
             case VirtualKey.V: _vm.Tool = Tool.Select; break;
-            case VirtualKey.R when _vm.Selection is { Kind: EntityKind.Item or EntityKind.Opening }:
+            case VirtualKey.R when _vm.Selection is { Kind: EntityKind.Item or EntityKind.Opening or EntityKind.Column or EntityKind.Stair }:
                 _vm.RotateSelectionCommand.Execute(null);
                 break;
             case VirtualKey.W when construct: _vm.Tool = Tool.Wall; break;
@@ -946,6 +953,8 @@ public sealed partial class MainPage : Page
             case VirtualKey.D when construct: _vm.Tool = Tool.Door; break;
             case VirtualKey.N when construct: _vm.Tool = Tool.Window; break;
             case VirtualKey.P when construct: _vm.Tool = Tool.Passage; break;
+            case VirtualKey.K when construct: _vm.Tool = Tool.Column; break;
+            case VirtualKey.T when construct: _vm.Tool = Tool.Stair; break;
             case VirtualKey.B when _vm.Stage == Stage.Refine: _vm.Tool = Tool.Paint; break;
             case VirtualKey.F: FrameAll(); break;
             case VirtualKey.Left: _vm.Nudge(new Vec2(-step, 0)); break;

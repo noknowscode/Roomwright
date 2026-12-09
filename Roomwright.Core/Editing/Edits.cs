@@ -213,6 +213,39 @@ public static class Edits
         return (p with { Items = p.Items.Add(copy), Schemes = schemes }, copy);
     }
 
+    // ── Structure ───────────────────────────────────────────────────────────
+
+    public static Project AddColumn(Project p, Column column) => p with { Columns = p.Columns.Add(column) };
+
+    public static Project DeleteColumn(Project p, string columnId) => p with { Columns = p.Columns.RemoveAll(c => c.Id == columnId) };
+
+    public static Project AddStair(Project p, Stair stair) => p with { Stairs = p.Stairs.Add(stair) };
+
+    public static Project DeleteStair(Project p, string stairId) => p with { Stairs = p.Stairs.RemoveAll(s => s.Id == stairId) };
+
+    /// <summary>Floor-to-floor height under a point: the room's ceiling plus a 250 mm floor build-up above it.</summary>
+    public static double FloorToFloor(Project p, Vec2 at) =>
+        (PlanModel.For(p).RoomAt(at)?.Info.CeilingHeight ?? p.DefaultWallHeight) + 0.25;
+
+    /// <summary>
+    /// A straight flight sized to sit inside the comfortable band: risers no taller than 185 mm and a
+    /// 260 mm going, which gives 2R+G inside 600–650 mm for any floor-to-floor height from 2.4 m to 4 m.
+    /// </summary>
+    public static Stair CreateStair(Project p, Vec2 position, double rotation)
+    {
+        var rise = FloorToFloor(p, position);
+        var risers = Math.Clamp((int)Math.Ceiling(rise / 0.185 - 1e-9), 3, 24);
+        return new Stair(Ids.New("s"), position, rotation, 0.9, (risers - 1) * 0.26, risers, Math.Round(rise, 3));
+    }
+
+    /// <summary>Sets a stair's length with its foot held in place, so dragging the top end grows the flight upward.</summary>
+    public static Stair StretchStair(Stair stair, double length)
+    {
+        length = Math.Clamp(length, 0.5, 12);
+        var bottom = stair.Bottom;
+        return stair with { Length = length, Position = bottom + stair.Up * (length / 2) };
+    }
+
     public static Project RotateItem(Project p, string itemId, double degrees)
     {
         var item = p.FindItem(itemId);

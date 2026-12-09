@@ -233,6 +233,8 @@ public sealed partial class PlanView : UserControl
             EntityKind.Wall => Vm.Plan.Footprints.TryGetValue(s.Id, out var q) ? q : null,
             EntityKind.Opening => Vm.Plan.Openings.FirstOrDefault(o => o.Opening.Id == s.Id) is { } os ? [os.Start, os.End] : null,
             EntityKind.Room => Vm.Plan.FindRoom(s.Id)?.Polygon,
+            EntityKind.Column => Vm.Document.FindColumn(s.Id)?.Footprint(),
+            EntityKind.Stair => Vm.Document.FindStair(s.Id)?.Footprint(),
             _ => null,
         };
         if (pts is null || pts.Length == 0)
@@ -249,7 +251,7 @@ public sealed partial class PlanView : UserControl
     {
         var shape = Vm.Tool switch
         {
-            Tool.Wall or Tool.Room or Tool.Door or Tool.Window or Tool.Passage => InputSystemCursorShape.Cross,
+            Tool.Wall or Tool.Room or Tool.Door or Tool.Window or Tool.Passage or Tool.Column or Tool.Stair => InputSystemCursorShape.Cross,
             Tool.Paint or Tool.Place => InputSystemCursorShape.Hand,
             _ => InputSystemCursorShape.Arrow,
         };
@@ -258,7 +260,7 @@ public sealed partial class PlanView : UserControl
 
     // ── Hit testing ────────────────────────────────────────────────────────
 
-    private enum HandleKind { None, Corner, Rotate, WallEnd }
+    private enum HandleKind { None, Corner, Rotate, WallEnd, StairEnd }
 
     private (HandleKind Kind, int Index) HitHandle(Point screen)
     {
@@ -277,6 +279,10 @@ public sealed partial class PlanView : UserControl
                     return (HandleKind.Corner, i);
                 }
             }
+        }
+        if (Vm.Selection is { Kind: EntityKind.Stair } ss && Vm.Document.FindStair(ss.Id) is { } stair && Near(screen, _camera.ToScreen(stair.Top)))
+        {
+            return (HandleKind.StairEnd, 0);
         }
         if (Vm.Selection is { Kind: EntityKind.Wall } s && Vm.Document.FindWall(s.Id) is { } w)
         {
@@ -305,6 +311,20 @@ public sealed partial class PlanView : UserControl
                 {
                     return new Selection(EntityKind.Item, item.Id);
                 }
+            }
+        }
+        foreach (var col in doc.Columns)
+        {
+            if (Polygon.Contains(col.Footprint(), p))
+            {
+                return new Selection(EntityKind.Column, col.Id);
+            }
+        }
+        foreach (var st in doc.Stairs)
+        {
+            if (Polygon.Contains(st.Footprint(), p))
+            {
+                return new Selection(EntityKind.Stair, st.Id);
             }
         }
         foreach (var os in plan.Openings)
@@ -401,6 +421,12 @@ public sealed partial class PlanView : UserControl
             case Tool.Place when Vm.PlacingCatalogId is { } catalogId:
                 PlaceItem(catalogId, world, keepPlacing: shift);
                 return;
+            case Tool.Column:
+                PlaceColumn(world, Has(e, VirtualKeyModifiers.Menu), keepPlacing: shift);
+                return;
+            case Tool.Stair:
+                PlaceStair(world, Has(e, VirtualKeyModifiers.Menu), keepPlacing: shift);
+                return;
             case Tool.Paint:
                 ApplyPaint(world);
                 return;
@@ -418,6 +444,11 @@ public sealed partial class PlanView : UserControl
             _gesture = new ResizeGesture(this, ci, index);
             return;
         }
+        if (handle == HandleKind.StairEnd && Vm.Selection is { Kind: EntityKind.Stair } ses && Vm.Document.FindStair(ses.Id) is { } se)
+        {
+            _gesture = new StairLengthGesture(this, se);
+            return;
+        }
         if (handle == HandleKind.WallEnd && Vm.Selection is { Kind: EntityKind.Wall } ws && Vm.Document.FindWall(ws.Id) is { } wall)
         {
             _gesture = new VertexGesture(this, index == 0 ? wall.A : wall.B);
@@ -431,6 +462,8 @@ public sealed partial class PlanView : UserControl
             { Kind: EntityKind.Item } h when Vm.Document.FindItem(h.Id) is { } item => new MoveItemGesture(this, item, world),
             { Kind: EntityKind.Wall } h when Vm.Document.FindWall(h.Id) is { } w => new MoveWallGesture(this, w, world),
             { Kind: EntityKind.Opening } h when Vm.Document.FindOpening(h.Id) is { } o => new MoveOpeningGesture(this, o),
+            { Kind: EntityKind.Column } h when Vm.Document.FindColumn(h.Id) is { } col => new MoveStructureGesture(this, h, col.Position, world),
+            { Kind: EntityKind.Stair } h when Vm.Document.FindStair(h.Id) is { } st => new MoveStructureGesture(this, h, st.Position, world),
             _ => new PanGesture(this),
         };
     }
@@ -479,6 +512,12 @@ public sealed partial class PlanView : UserControl
                 break;
             case Tool.Place when Vm.PlacingCatalogId is { } id:
                 _overlay = ItemPreview(id, world, alt);
+                break;
+            case Tool.Column:
+                _overlay = new PlanOverlay { GhostColumn = GhostColumn(world, alt) };
+                break;
+            case Tool.Stair:
+                _overlay = StairPreview(world, alt);
                 break;
             case Tool.Paint:
             {
@@ -590,6 +629,13 @@ public sealed partial class PlanView : UserControl
                 EndChain();
                 return true;
             }
+        }
+        if (key == VirtualKey.R && Vm.Tool == Tool.Stair)
+        {
+            _ghostStairRotation = Snapper.NormalizeDegrees(_ghostStairRotation + 90);
+            _overlay = StairPreview(_cursorWorld, false);
+            Redraw();
+            return true;
         }
         if (key == VirtualKey.Escape && Vm.Tool != Tool.Select)
         {
@@ -816,6 +862,62 @@ public sealed partial class PlanView : UserControl
         Redraw();
     }
 
+    // ── Structure ──────────────────────────────────────────────────────────
+
+    private double _ghostStairRotation;
+
+    /// <summary>Columns and stair feet land on the grid unless Alt is held or grid snapping is off.</summary>
+    private Vec2 SnapToGrid(Vec2 world, bool alt) =>
+        alt || !Vm.Snap.Grid ? world : new Vec2(Snapper.RoundTo(world.X, GridStep), Snapper.RoundTo(world.Y, GridStep));
+
+    private Column GhostColumn(Vec2 world, bool alt) => Column.CreateDefault(SnapToGrid(world, alt)) with { Id = "ghost" };
+
+    /// <summary>The click sets the foot of the flight; it climbs away from it along the current rotation.</summary>
+    private Stair GhostStair(Vec2 world, bool alt)
+    {
+        var foot = SnapToGrid(world, alt);
+        var stair = Edits.CreateStair(Vm.Committed, foot, _ghostStairRotation) with { Id = "ghost" };
+        return stair with { Position = foot + stair.Up * (stair.Length / 2) };
+    }
+
+    private PlanOverlay StairPreview(Vec2 world, bool alt)
+    {
+        var stair = GhostStair(world, alt);
+        var fp = stair.Footprint();
+        return new PlanOverlay
+        {
+            GhostStair = stair,
+            Dims = [new Dim(fp[0], fp[3], 0.3, Units.Dimension(stair.Length), DimStyle.Live)],
+        };
+    }
+
+    private void PlaceColumn(Vec2 world, bool alt, bool keepPlacing)
+    {
+        var column = Column.CreateDefault(SnapToGrid(world, alt));
+        Vm.Commit(Edits.AddColumn(Vm.Committed, column), "Place column");
+        AfterPlacing(new Selection(EntityKind.Column, column.Id), keepPlacing);
+        _overlay = keepPlacing ? new PlanOverlay { GhostColumn = GhostColumn(world, alt) } : PlanOverlay.Empty;
+        Redraw();
+    }
+
+    private void PlaceStair(Vec2 world, bool alt, bool keepPlacing)
+    {
+        var stair = GhostStair(world, alt) with { Id = Ids.New("s") };
+        Vm.Commit(Edits.AddStair(Vm.Committed, stair), "Place stair");
+        AfterPlacing(new Selection(EntityKind.Stair, stair.Id), keepPlacing);
+        _overlay = keepPlacing ? StairPreview(world, alt) : PlanOverlay.Empty;
+        Redraw();
+    }
+
+    private void AfterPlacing(Selection placed, bool keepPlacing)
+    {
+        if (!keepPlacing)
+        {
+            Vm.Tool = Tool.Select;
+        }
+        Vm.Selection = placed;
+    }
+
     private void ApplyPaint(Vec2 world)
     {
         if (Vm.PaintMaterialId is not { } materialId)
@@ -990,6 +1092,75 @@ public sealed partial class PlanView : UserControl
             if (_current is { } item && item != original)
             {
                 Vm.Commit(Vm.Committed.ReplaceItem(item), $"Resize {Furniture.Get(item.CatalogId).Name}");
+            }
+        }
+    }
+
+    /// <summary>Moves a column or a stair; its centre lands on the grid unless Alt is held.</summary>
+    private sealed class MoveStructureGesture(PlanView view, Selection target, Vec2 origin, Vec2 press) : Gesture(view)
+    {
+        private readonly Vec2 _grab = origin - press;
+        private Vec2? _to;
+
+        public override void Move(Point screen, Vec2 world, bool alt, bool shift)
+        {
+            var to = View.SnapToGrid(world + _grab, alt);
+            if (_to is null && to.DistanceTo(origin) < 2 / View._camera.Scale)
+            {
+                return;
+            }
+            _to = to;
+            Vm.Preview(Apply(Vm.Committed, to));
+            View._overlay = new PlanOverlay { Snap = new SnapMarker(to, SnapKind.Grid, null) };
+        }
+
+        private Project Apply(Project p, Vec2 to) => target.Kind == EntityKind.Column
+            ? p.FindColumn(target.Id) is { } c ? p.ReplaceColumn(c with { Position = to }) : p
+            : p.FindStair(target.Id) is { } s ? p.ReplaceStair(s with { Position = to }) : p;
+
+        public override void Complete()
+        {
+            if (_to is { } to && to != origin)
+            {
+                Vm.Commit(Apply(Vm.Committed, to), target.Kind == EntityKind.Column ? "Move column" : "Move stair");
+            }
+            else
+            {
+                Vm.CancelPreview();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Drags the top of a stair: the foot stays, the riser count stays, and the length snaps so the
+    /// going is a whole 5 mm (Alt: 1 mm). The live dimension gives the length and the going it makes.
+    /// </summary>
+    private sealed class StairLengthGesture(PlanView view, Stair original) : Gesture(view)
+    {
+        private Stair? _current;
+
+        public override void Move(Point screen, Vec2 world, bool alt, bool shift)
+        {
+            var along = Vec2.Dot(world - original.Bottom, original.Up);
+            var going = Snapper.RoundTo(Math.Max(0.12, along / original.Treads), alt ? 0.001 : 0.005);
+            _current = Edits.StretchStair(original, going * original.Treads);
+            Vm.Preview(Vm.Committed.ReplaceStair(_current));
+            var fp = _current.Footprint();
+            View._overlay = new PlanOverlay
+            {
+                Dims = [new Dim(fp[0], fp[3], 0.3, $"{Units.Dimension(_current.Length)} · going {Math.Round(_current.Going * 1000):0}", DimStyle.Live)],
+            };
+        }
+
+        public override void Complete()
+        {
+            if (_current is { } stair && stair != original)
+            {
+                Vm.Commit(Vm.Committed.ReplaceStair(stair), "Set stair length");
+            }
+            else
+            {
+                Vm.CancelPreview();
             }
         }
     }
