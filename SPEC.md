@@ -308,3 +308,103 @@ App.xaml @App
 - WASM rendering is single-threaded and interpreted (Draft about 10 min, scene preparation about 40 s); WASM threading or AOT would speed it up but changes the build.
 - Live theme switching: panels built in code resolve their brushes once, so a system theme change while the app runs leaves them on the old theme until relaunch. Both themes are correct at startup.
 - Headless verification: under Xvfb the GPU backends present frames only after input; runs use `ROOMWRIGHT_X11_BACKEND=Software`. Live render progress has not been watched on a Windows desktop yet.
+
+---
+
+# Addendum: the blueprint model view (Furnish, Refine)
+
+Request: make the building stages read as "ambient occlusion meets CAD blueprint". The reference shows these elements:
+
+- A parallel-projected model on a dot-grid ground.
+- Matte walls with soft contact darkening, light top faces and white edge highlights, and no dark outlines.
+- The selected object as translucent blue with crisp front edges, dashed hidden edges and dashed door swings.
+- A blue width dimension with a filled pill and a grey height dimension with a white pill.
+- White circular handles, filled blue while active.
+
+## Architecture Brief
+
+- **Scope**: the 3D view (`ModelView` + `ModelPainter`) only. Core, the plan canvas and the Render stage keep their behaviour. Construct keeps the current shaded look.
+- **Style switch**: `ModelFrame.Style` (`Shaded` | `Blueprint`), set by the page from the stage. The painter branches per face: there is one painter and one mesh.
+- **Lens**:
+  - Blueprint stages use a long lens (2° vertical field) far from the target. That is an isometric-looking parallel projection, made with the existing pinhole `Camera`.
+  - Decision: long lens instead of an orthographic camera mode.
+  - Reason: picking rays, cutaway, painter's sort and the render camera keep working unchanged, and the switch to Render becomes a dolly zoom.
+  - Tradeoff: about 3% foreshortening across a 10 m model, so lines are nearly parallel, not exactly.
+- **Lens-aware camera maths** live in `ModelView`:
+  - Zoom, pan and fit work on the framing height (`2·d·tan(fov/2)`), so they behave the same at 2° and 45°.
+  - `AnimateTo` interpolates the framing height and the field of view, and derives the distance.
+- **Ambient occlusion**:
+  - Decision: analytic contact AO drawn per frame. It has three parts: floor bands along wall bases, a height falloff on vertical faces near the floor, and a two-layer blurred footprint under furniture.
+  - Reason: every drag and preview builds a new scene and the browser has one thread. A ray-cast bake would need per-face caching to stay interactive.
+  - Tradeoff: there is no occlusion from arbitrary geometry (inside shelves, under overhangs) beyond the footprint shadow.
+- **Gizmo**:
+  - `ModelGizmo` computes world-space dimension lines and handles for the selected item or opening from the current (preview) document and camera eye. The painter projects and draws them; the view projects the same points to hit-test handles.
+  - Gestures are width (items and openings) and height (items and openings). They use `Preview` while dragging, then a single `Commit` with an undo label, and Esc cancels.
+- **Default view per stage**: `EditorViewModel` remembers the view mode per stage. The defaults are Construct → Plan, Furnish/Refine/Render → 3D. This is view state only, not saved.
+- **Validation**:
+  - Unit tests are unchanged (Core untouched).
+  - Xvfb screenshots cover Furnish and Refine in light and dark, a selected item and door, a handle drag with undo, the Esc cancel, the Render dolly zoom and 1024 × 768.
+  - A WASM smoke run checks the browser.
+
+## Design Brief
+
+- **Ground**: the theme `Background`, with a dot lattice on the ground plane. The pitch is chosen from 0.25, 0.5, 1 and 2 m so dots sit at least 14 px apart. Dots fade out radially from the model. They are coloured `Outline` (light) or `OutlineVariant` (dark).
+- **Massing**:
+  - Furnish draws a clay model: albedo is 80% of a neutral clay toward the material, so layout reads before finish.
+  - Refine shows full materials: colour arrives where finishes are chosen.
+  - Both use soft light: Furnish has a camera-relative studio key at the upper left; Refine keeps the scheme's sun and lamps with a lifted ambient.
+- **Edges**:
+  - No dark outlines.
+  - Upward faces get a white highlight on their real edges (1.1 px, 85%).
+  - Vertical faces get a faint same-hue edge (14%) so furniture parts still separate.
+  - Wall tops are a near-white `Surface` tone.
+- **AO**: black at 0–20% alpha with an exponential-ish falloff. Wall-base bands are 0.35 m; the vertical-face falloff is 0.6 m; the footprint is tight (blur 3) plus wide (blur 14). Dark theme raises the alphas.
+- **Selection** (blueprint):
+  - Faces are drawn in `PrimaryContainer` at 62% alpha.
+  - Front edges are solid `Primary` (1.5 px). Hidden edges are dashed `Primary` at 55% (4 on, 3 off).
+  - Doors also get a dashed swing arc and leaf on the floor.
+  - Hover: front edges in `Primary` at 55%.
+  - Ghost: `PrimaryContainer` fill with `Primary` edges. A conflict uses `Error` with dashed edges.
+- **Dimensions**:
+  - Width: a `Primary` line with 45° ticks (the app's dimension-string signature) and extension lines at 40%. The pill is filled `Primary` with an `OnPrimary` mono label ("1.35 m").
+  - Height: a vertical line in `OnSurfaceVariant` with ticks. The pill is `Surface` with an `Outline` stroke and a ⬍ grip, labelled in `OnSurface`.
+  - Pills are 20 px tall, fully rounded, with mono 11 px type.
+- **Handles**: 6 px radius white circles with a 1.5 px `Primary` stroke. Hovered or active handles are filled `Primary`. The hit target is 12 px.
+
+## Interaction Brief
+
+- **Flows**:
+  - Entering Furnish or Refine shows 3D (unless the user chose otherwise for that stage) and animates to the long lens.
+  - Entering Render animates back to a 45° lens with the same framing.
+  - Overview frames everything with the stage's lens. Eye level is always perspective.
+- **Input**:
+  - Dragging a width handle resizes along the item's width, or the opening's along the wall. The opposite side stays put, steps are 1 cm (Alt: 1 mm), and a live dimension is shown.
+  - Dragging the height pill vertically changes height.
+  - A click on a handle never starts an orbit.
+  - Esc during a gesture restores the original.
+  - Undo labels are "Resize …", "Set opening width" and "Set opening height".
+- **Cursors**: the hand over the selection, size cursors over handles, otherwise the arrow.
+- **States**:
+  - No selection: no gizmo.
+  - A wall or room selected: edges highlighted, no handles.
+  - Item while moving: dimensions follow.
+  - A wall-mounted item uses the same gizmo at its elevation.
+- **Motion**: the lens change takes the camera duration (520 ms EaseInOut). Reduced motion jumps.
+- **Accessibility**:
+  - Every gizmo value is also an inspector field, so keyboard and screen-reader users keep the same control.
+  - Selection is carried by fill, edge weight and handles, never by colour alone.
+- **Runtime verification**: see Validation above.
+
+## Implementation Plan
+
+1. Lens and stage view defaults, a dot-grid ground, the clay/studio massing, contact AO and the edge treatment. Commit.
+2. Blueprint selection, hover and ghost, with door swings. Commit.
+3. `ModelGizmo` dimensions, pills, handles and gestures, plus cursors. Commit.
+4. Verify (Xvfb, WASM), then update the README and this spec. Commit and push.
+
+## Unresolved Questions
+
+- Should Construct's 3D view use the blueprint look too? It is left shaded because the request named Furnish and Refine.
+- Should the clay massing in Furnish be optional (a toggle), or should materials show in Furnish as well?
+- Should the 2D plan adopt the dot-grid ground?
+- Ray-cast AO (inside shelves, under overhangs) is a possible later step if the analytic AO reads too simple.
