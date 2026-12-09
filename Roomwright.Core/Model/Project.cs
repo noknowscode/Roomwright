@@ -9,7 +9,10 @@ namespace Roomwright.Core.Model;
 /// </summary>
 public sealed record Project
 {
-    public int FormatVersion { get; init; } = 1;
+    /// <summary>File format. Version 2 added columns, stairs, structural walls, room uses, the brief and the section line.</summary>
+    public int FormatVersion { get; init; } = CurrentFormat;
+
+    public const int CurrentFormat = 2;
     public string Name { get; init; } = "Untitled";
     public ImmutableArray<Wall> Walls { get; init; } = [];
     public ImmutableArray<Opening> Openings { get; init; } = [];
@@ -17,6 +20,18 @@ public sealed record Project
 
     /// <summary>Persistent room identity (name, ceiling). Room polygons are detected from the walls.</summary>
     public ImmutableArray<RoomInfo> Rooms { get; init; } = [];
+
+    /// <summary>Free-standing structure: columns and piers. Always fixed.</summary>
+    public ImmutableArray<Column> Columns { get; init; } = [];
+
+    /// <summary>Straight flights to the floor above. Always fixed.</summary>
+    public ImmutableArray<Stair> Stairs { get; init; } = [];
+
+    /// <summary>What the home has to do: the numbers the checks and test fits work to.</summary>
+    public Brief Brief { get; init; } = new();
+
+    /// <summary>The cut line for the section view, or none.</summary>
+    public SectionLine? Section { get; init; }
 
     public ImmutableArray<Scheme> Schemes { get; init; } = [Scheme.CreateDefault("scheme-a", "Scheme A")];
     public string ActiveSchemeId { get; init; } = "scheme-a";
@@ -31,6 +46,8 @@ public sealed record Project
     public Opening? FindOpening(string id) => Openings.FirstOrDefault(o => o.Id == id);
     public Item? FindItem(string id) => Items.FirstOrDefault(i => i.Id == id);
     public RoomInfo? FindRoom(string id) => Rooms.FirstOrDefault(r => r.Id == id);
+    public Column? FindColumn(string id) => Columns.FirstOrDefault(c => c.Id == id);
+    public Stair? FindStair(string id) => Stairs.FirstOrDefault(s => s.Id == id);
 
     public Project WithScheme(Scheme scheme) =>
         this with { Schemes = Schemes.Select(s => s.Id == scheme.Id ? scheme : s).ToImmutableArray() };
@@ -46,10 +63,19 @@ public sealed record Project
 
     public Project ReplaceRoom(RoomInfo room) =>
         this with { Rooms = Rooms.Select(r => r.Id == room.Id ? room : r).ToImmutableArray() };
+
+    public Project ReplaceColumn(Column column) =>
+        this with { Columns = Columns.Select(c => c.Id == column.Id ? column : c).ToImmutableArray() };
+
+    public Project ReplaceStair(Stair stair) =>
+        this with { Stairs = Stairs.Select(s => s.Id == stair.Id ? stair : s).ToImmutableArray() };
 }
 
-/// <summary>A straight wall between two plan points (its centreline), with thickness and height in metres.</summary>
-public sealed record Wall(string Id, Vec2 A, Vec2 B, double Thickness, double Height)
+/// <summary>
+/// A straight wall between two plan points (its centreline), with thickness and height in metres.
+/// A <see cref="Structural"/> wall carries load: it is drawn in poché and room dimension edits leave it in place.
+/// </summary>
+public sealed record Wall(string Id, Vec2 A, Vec2 B, double Thickness, double Height, bool Structural = false)
 {
     public double Length => A.DistanceTo(B);
     public Vec2 Direction => (B - A).Normalized();
@@ -100,6 +126,7 @@ public sealed record Opening(
 /// <summary>
 /// A placed catalogue item. Position is the footprint centre on the plan; rotation is in degrees;
 /// size is width (local X) × depth (local Y on the plan) × height. The item's front faces local +Y.
+/// A <see cref="Fixed"/> item is built in (plumbing, a fitted kitchen): test fits leave it where it is.
 /// </summary>
 public sealed record Item(
     string Id,
@@ -109,7 +136,8 @@ public sealed record Item(
     double Width,
     double Depth,
     double Height,
-    double Elevation = 0)
+    double Elevation = 0,
+    bool Fixed = false)
 {
     public double RotationRadians => Rotation * Math.PI / 180;
 
@@ -134,8 +162,142 @@ public sealed record Item(
     }
 }
 
-/// <summary>Persistent identity for a detected room. <see cref="Anchor"/> is a point inside it, used to match the room after edits.</summary>
-public sealed record RoomInfo(string Id, string Name, Vec2 Anchor, double CeilingHeight);
+/// <summary>
+/// Persistent identity for a detected room. <see cref="Anchor"/> is a point inside it, used to match the room after edits.
+/// <see cref="Uses"/> says what the room is for; an open-plan room has several.
+/// </summary>
+public sealed record RoomInfo(string Id, string Name, Vec2 Anchor, double CeilingHeight, RoomUses Uses = RoomUses.None);
+
+/// <summary>What a room is for. Checks and test fits work from these, never from the room's name.</summary>
+[Flags]
+public enum RoomUses
+{
+    None = 0,
+    Living = 1,
+    Kitchen = 2,
+    Dining = 4,
+    Sleeping = 8,
+    Bathing = 16,
+    Work = 32,
+    Storage = 64,
+    Hall = 128,
+}
+
+public static class RoomUse
+{
+    /// <summary>The uses in the order the brief lists them.</summary>
+    public static readonly RoomUses[] All =
+        [RoomUses.Living, RoomUses.Kitchen, RoomUses.Dining, RoomUses.Sleeping, RoomUses.Bathing, RoomUses.Work, RoomUses.Storage, RoomUses.Hall];
+
+    public static string Label(RoomUses use) => use switch
+    {
+        RoomUses.Living => "Living",
+        RoomUses.Kitchen => "Kitchen",
+        RoomUses.Dining => "Dining",
+        RoomUses.Sleeping => "Sleeping",
+        RoomUses.Bathing => "Bathing",
+        RoomUses.Work => "Work",
+        RoomUses.Storage => "Storage",
+        RoomUses.Hall => "Hall",
+        _ => "Unassigned",
+    };
+
+    /// <summary>A best guess from a room's name, for files saved before rooms had uses.</summary>
+    public static RoomUses Infer(string name)
+    {
+        var n = name.ToLowerInvariant();
+        var uses = RoomUses.None;
+        if (n.Contains("living") || n.Contains("lounge") || n.Contains("salon")) uses |= RoomUses.Living;
+        if (n.Contains("kitchen") || n.Contains("cuisine")) uses |= RoomUses.Kitchen;
+        if (n.Contains("dining")) uses |= RoomUses.Dining;
+        if (n.Contains("bed") || n.Contains("chambre")) uses |= RoomUses.Sleeping;
+        if (n.Contains("bath") || n.Contains("wc") || n.Contains("toilet") || n.Contains("shower") || n.Contains("salle de bain")) uses |= RoomUses.Bathing;
+        if (n.Contains("office") || n.Contains("study") || n.Contains("work") || n.Contains("bureau")) uses |= RoomUses.Work;
+        if (n.Contains("storage") || n.Contains("closet") || n.Contains("pantry")) uses |= RoomUses.Storage;
+        if (n.Contains("hall") || n.Contains("entry") || n.Contains("corridor")) uses |= RoomUses.Hall;
+        // An open-plan living room with a kitchen almost always eats in it.
+        if (uses.HasFlag(RoomUses.Living) && uses.HasFlag(RoomUses.Kitchen)) uses |= RoomUses.Dining;
+        return uses;
+    }
+}
+
+/// <summary>
+/// A column or pier, full height. Position is the centre; width and depth are along the rotated local axes.
+/// </summary>
+public sealed record Column(string Id, Vec2 Position, double Width, double Depth, double Rotation = 0, bool Round = false)
+{
+    public static Column CreateDefault(Vec2 position) => new(Ids.New("c"), position, 0.3, 0.3);
+
+    public double RotationRadians => Rotation * Math.PI / 180;
+
+    public Vec2[] Footprint()
+    {
+        if (Round)
+        {
+            return Polygon.Circle(Position, Width / 2, 20);
+        }
+        var r = RotationRadians;
+        var hw = Width / 2;
+        var hd = Depth / 2;
+        return [Position + new Vec2(-hw, -hd).Rotate(r), Position + new Vec2(hw, -hd).Rotate(r), Position + new Vec2(hw, hd).Rotate(r), Position + new Vec2(-hw, hd).Rotate(r)];
+    }
+}
+
+/// <summary>
+/// A straight flight. Position is the centre of its footprint; it climbs along local +Y (rotated by
+/// <see cref="Rotation"/> degrees) from the bottom step at −Length/2. <see cref="Rise"/> is floor to floor.
+/// </summary>
+public sealed record Stair(string Id, Vec2 Position, double Rotation, double Width, double Length, int Risers, double Rise)
+{
+    public static Stair CreateDefault(Vec2 position, double rise) =>
+        new(Ids.New("s"), position, 0, 0.9, 3.75, 16, Math.Round(rise, 3));
+
+    public double RotationRadians => Rotation * Math.PI / 180;
+
+    /// <summary>The plan direction of travel going up.</summary>
+    public Vec2 Up => new Vec2(0, 1).Rotate(RotationRadians);
+
+    /// <summary>Treads between the floors: one fewer than the risers, the last riser landing on the floor above.</summary>
+    public int Treads => Math.Max(1, Risers - 1);
+
+    public double RiserHeight => Rise / Math.Max(1, Risers);
+
+    public double Going => Length / Treads;
+
+    public Vec2 Bottom => Position - Up * (Length / 2);
+
+    public Vec2 Top => Position + Up * (Length / 2);
+
+    public Vec2 LocalToPlan(Vec2 local) => Position + local.Rotate(RotationRadians);
+
+    public Vec2[] Footprint()
+    {
+        var hw = Width / 2;
+        var hl = Length / 2;
+        return [LocalToPlan(new Vec2(-hw, -hl)), LocalToPlan(new Vec2(hw, -hl)), LocalToPlan(new Vec2(hw, hl)), LocalToPlan(new Vec2(-hw, hl))];
+    }
+}
+
+/// <summary>
+/// What the home has to do. <see cref="Storage"/> is metres of wardrobe, shelving and sideboard;
+/// <see cref="StepFree"/> asks for an accessible home, which turns access warnings into failures.
+/// </summary>
+public sealed record Brief(
+    int Occupants = 2,
+    int Bedrooms = 1,
+    int DiningSeats = 4,
+    int Desks = 0,
+    double Storage = 2.4,
+    bool StepFree = false);
+
+/// <summary>A vertical section cut along A→B, looking to the cut's left (its +Normal side) unless <see cref="Flip"/>.</summary>
+public sealed record SectionLine(Vec2 A, Vec2 B, bool Flip = false)
+{
+    public Vec2 Direction => (B - A).Normalized();
+
+    /// <summary>The direction the section looks in, on the plan.</summary>
+    public Vec2 Looking => Flip ? -Direction.Perp() : Direction.Perp();
+}
 
 public enum SkyKind
 {

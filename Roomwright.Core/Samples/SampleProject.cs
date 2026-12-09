@@ -14,7 +14,8 @@ public static class SampleProject
     public static Project Create()
     {
         const double ext = 0.15, inner = 0.10, h = 2.8;
-        Wall W(string id, double ax, double ay, double bx, double by, double t) => new(id, new Vec2(ax, ay), new Vec2(bx, by), t, h);
+        // The outside walls carry the building; the partitions don't.
+        Wall W(string id, double ax, double ay, double bx, double by, double t) => new(id, new Vec2(ax, ay), new Vec2(bx, by), t, h, Structural: t >= ext);
 
         var walls = ImmutableArray.Create(
             W("w-n1", 0, 0, 6, 0, ext),
@@ -38,8 +39,10 @@ public static class SampleProject
             new Opening("d-bed", "w-i1", OpeningKind.Door, 2.6, 0.85, 2.05, 0),
             new Opening("d-bath", "w-i2", OpeningKind.Door, 0.8, 0.8, 2.05, 0));
 
+        // Plumbed fittings stay where they are when you try other layouts.
+        string[] plumbed = ["kitchen-run", "wall-cabinets", "bathtub", "vanity", "mirror"];
         Item I(string id, string catalog, double x, double y, double rot, double w, double d, double ht, double elev = 0) =>
-            new(id, catalog, new Vec2(x, y), rot, w, d, ht, elev);
+            new(id, catalog, new Vec2(x, y), rot, w, d, ht, elev, Fixed: plumbed.Contains(catalog));
 
         var items = ImmutableArray.Create(
             // Living
@@ -82,9 +85,9 @@ public static class SampleProject
             I("i-bathlight", "ceiling-light", 7.3, 4.2, 0, 0.4, 0.4, 0.1));
 
         var rooms = ImmutableArray.Create(
-            new RoomInfo("r-living", "Living & kitchen", new Vec2(3, 2.6), h),
-            new RoomInfo("r-bed", "Bedroom", new Vec2(7.8, 1.6), h),
-            new RoomInfo("r-bath", "Bath", new Vec2(7.8, 4.2), h));
+            new RoomInfo("r-living", "Living & kitchen", new Vec2(3, 2.6), h, RoomUses.Living | RoomUses.Kitchen | RoomUses.Dining),
+            new RoomInfo("r-bed", "Bedroom", new Vec2(7.8, 1.6), h, RoomUses.Sleeping),
+            new RoomInfo("r-bath", "Bath", new Vec2(7.8, 4.2), h, RoomUses.Bathing));
 
         var schemeA = new Scheme("scheme-a", "Warm oak", ImmutableDictionary<string, string>.Empty
             .Add(Scheme.RoomFloorKey("r-living"), "oak-planks")
@@ -137,6 +140,8 @@ public static class SampleProject
             Schemes = [schemeA, schemeB],
             ActiveSchemeId = "scheme-a",
             Viewpoints = viewpoints,
+            // A couple who both work from home some days.
+            Brief = new Brief(Occupants: 2, Bedrooms: 1, DiningSeats: 4, Desks: 1, Storage: 2.4),
             DefaultWallHeight = h,
             DefaultWallThickness = inner,
         };

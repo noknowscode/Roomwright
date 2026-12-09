@@ -562,6 +562,7 @@ It reuses the system's typographic signature (the dimension string) for the anal
   - `Project.Brief`: occupants, bedrooms, dining seats, desks, storage and a step-free target.
   - `Project.Section`: the section line, or none.
   - `Wall.Structural`: a load-bearing wall. It is drawn in poché, and room dimension edits move the other side.
+  - `Item.Fixed`: a built-in piece (plumbed fittings, a fitted kitchen). Test fits leave it in place.
   - `RoomInfo.Uses`: flags for living, kitchen, dining, sleeping, bathing, work, storage and hall. Old files infer them from the room name.
   - Catalog entries gain a `Clearance(Front, Sides, Back)` and a list of companions allowed inside it (chairs at a table, nightstands beside a bed). The catalog gains a WC and a shower.
   - Decision: columns, stairs and the brief are first-class records. Reason: analysis, drawing and the renderer all need them, and the existing immutable snapshot model takes new arrays for free (undo, autosave, preview). Tradeoff: the file format moves to version 2, so an older build refuses a newer file rather than dropping its columns silently.

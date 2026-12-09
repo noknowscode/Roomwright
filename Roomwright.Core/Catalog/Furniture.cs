@@ -388,6 +388,29 @@ public static class Furniture
                 Cyl(0, -d / 2 + 0.06, 0.014, h, h + 0.26, "metal", 8),
                 Box(-0.012, 0.012, h + 0.23, h + 0.26, -d / 2 + 0.06, -d / 2 + 0.2, "metal"),
             ]),
+        new("wc", "WC", "Kitchen & bath", 0.38, 0.7, 0.8, true, Placement.Floor, 0, false, 0,
+            [new("body", "Ceramic", "ceramic-white"), new("metal", "Flush plate", "chrome")],
+            (w, d, h) =>
+            [
+                Box(-w / 2, w / 2, 0.36, h, -d / 2, -d / 2 + 0.17, "body"),
+                Box(-0.12, 0.12, 0, 0.32, -d / 2 + 0.17, d / 2 - 0.2, "body"),
+                Cyl(0, d / 2 - 0.2, Math.Min(w / 2, 0.19), 0.28, 0.4, "body", 20),
+                Box(-0.13, 0.13, 0.28, 0.4, -d / 2 + 0.17, d / 2 - 0.2, "body"),
+                Box(-0.07, 0.07, h - 0.12, h - 0.02, -d / 2 + 0.17, -d / 2 + 0.18, "metal"),
+            ]),
+        new("shower", "Shower", "Kitchen & bath", 0.9, 0.9, 2.05, true, Placement.Floor, 0, false, 0,
+            [new("tray", "Tray", "ceramic-white"), new("metal", "Frame & head", "chrome")],
+            (w, d, h) =>
+            [
+                Box(-w / 2, w / 2, 0, 0.05, -d / 2, d / 2, "tray"),
+                // A fixed screen: a slim frame along the open side and a post at its end.
+                Box(-w / 2, w * 0.1, h - 0.03, h, d / 2 - 0.02, d / 2, "metal"),
+                Box(w * 0.1 - 0.02, w * 0.1, 0.05, h, d / 2 - 0.02, d / 2, "metal"),
+                Box(-w / 2, -w / 2 + 0.02, 0.05, h, d / 2 - 0.02, d / 2, "metal"),
+                Cyl(0, -d / 2 + 0.05, 0.012, 0.9, h - 0.05, "metal", 8),
+                Cyl(0, -d / 2 + 0.2, 0.1, h - 0.1, h - 0.08, "metal", 16),
+                Box(-0.01, 0.01, h - 0.08, h - 0.05, -d / 2 + 0.03, -d / 2 + 0.2, "metal"),
+            ]),
 
         new("rug", "Rug", "Décor", 2.4, 1.7, 0.012, false, Placement.Floor, 0, false, 0,
             [new("fabric", "Weave", "rug-ivory")],
