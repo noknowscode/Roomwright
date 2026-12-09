@@ -482,6 +482,8 @@ public sealed partial class MainPage : Page
             Model.StraightVerticals = _render.StraightVerticals;
         }
         Model.FrameAspect = render ? _render.AspectRatio : null;
+        // Furnish and Refine draw the blueprint model; Furnish as clay, so layout reads before finish.
+        Model.SetStyle(_vm.Stage is Stage.Furnish or Stage.Refine ? ModelStyle.Blueprint : ModelStyle.Shaded, clay: _vm.Stage == Stage.Furnish);
 
         var showResult = render && _render.ShowingResult;
         var wasShown = RenderResult.Visibility == Visibility.Visible;

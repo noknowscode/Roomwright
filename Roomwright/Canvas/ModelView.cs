@@ -45,6 +45,9 @@ public sealed partial class ModelView : UserControl
     private EditorViewModel? _vm;
     private CameraPose _pose = new(new Vec3(4.8, 0.6, 2.6), 13, 0.75, 0.62, 50);
     private DispatcherTimer? _animation;
+    private CameraPose? _animationTarget;
+    private ModelStyle _style;
+    private bool _clay;
     private Point _last;
     private Point _pressPoint;
     private Mode _mode;
@@ -101,6 +104,74 @@ public sealed partial class ModelView : UserControl
     public CameraPose Pose => _pose;
 
     public bool StraightVerticals { get; set; }
+
+    /// <summary>Vertical field of view of the blueprint lens: far enough away to read as isometric.</summary>
+    public const double BlueprintFov = 2;
+
+    /// <summary>Vertical field of view of the shaded view's overview.</summary>
+    public const double PerspectiveFov = 45;
+
+    private double LensFov => _style == ModelStyle.Blueprint ? BlueprintFov : PerspectiveFov;
+
+    /// <summary>The shift lens applies to the shaded (render) look; the blueprint lens keeps verticals parallel already.</summary>
+    private bool Straight => StraightVerticals && _style == ModelStyle.Shaded;
+
+    /// <summary>
+    /// Sets the look for the stage. Changing between shaded and blueprint also changes the lens with a
+    /// dolly zoom: same target and framing, the field of view narrowing to near-parallel or widening back.
+    /// </summary>
+    public void SetStyle(ModelStyle style, bool clay)
+    {
+        var lensChanges = style != _style;
+        _style = style;
+        _clay = clay;
+        if (lensChanges && _framed && _vm is not null)
+        {
+            var from = _animationTarget ?? _pose;
+            AnimateTo(WithLens(from, LensFov));
+        }
+        else
+        {
+            Redraw();
+        }
+    }
+
+    /// <summary>Height of the view at the camera target, in metres.</summary>
+    private static double Framing(CameraPose p) => 2 * p.Distance * Math.Tan(p.FovDegrees * Math.PI / 360);
+
+    private static CameraPose WithDistanceFor(CameraPose p, double framing) =>
+        p with { Distance = framing / (2 * Math.Tan(p.FovDegrees * Math.PI / 360)) };
+
+    /// <summary>
+    /// The same view through another lens. At equal framing a wide lens crops the near half of the
+    /// model, so widening frames a little more (and narrowing a little less); a round trip returns the
+    /// same framing. A long lens looks down a little more so floors read.
+    /// </summary>
+    private static CameraPose WithLens(CameraPose p, double fov)
+    {
+        if (Math.Abs(p.FovDegrees - fov) < 0.01)
+        {
+            return p;
+        }
+        const double wideningMargin = 1.25;
+        var framing = Framing(p) * (fov > p.FovDegrees ? wideningMargin : 1 / wideningMargin);
+        var lens = WithDistanceFor(p with { FovDegrees = fov }, framing);
+        return fov <= BlueprintFov ? lens with { Pitch = Math.Max(lens.Pitch, 0.5) } : lens;
+    }
+
+    /// <summary>
+    /// Interpolates poses with lens changes in mind: framing and the half-angle tangent move
+    /// geometrically and the distance follows, so a lens change is a steady dolly zoom.
+    /// </summary>
+    private static CameraPose LensLerp(CameraPose a, CameraPose b, double t)
+    {
+        var p = CameraPose.Lerp(a, b, t);
+        var ta = Math.Tan(a.FovDegrees * Math.PI / 360);
+        var tb = Math.Tan(b.FovDegrees * Math.PI / 360);
+        var tan = ta * Math.Pow(tb / ta, t);
+        var framing = Framing(a) * Math.Pow(Framing(b) / Framing(a), t);
+        return p with { FovDegrees = Math.Atan(tan) * 360 / Math.PI, Distance = framing / (2 * tan) };
+    }
 
     /// <summary>Aspect of the render frame to show as composition guides (Render stage), or null.</summary>
     public double? FrameAspect { get; set; }
@@ -165,8 +236,8 @@ public sealed partial class ModelView : UserControl
         var selected = Vm.Selection is { } s ? Index(new Entity(s.Kind, s.Id)) : -1;
         var ghost = IndexOf(scene, new Entity(EntityKind.Item, "ghost"));
         var conflict = ghost >= 0 && Vm.Document.FindItem("ghost") is { } g && Furniture.Find(g.CatalogId) is { Placement: Placement.Floor } && Snapper.OverlapsWalls(g, PlanModel.For(Vm.Committed));
-        _surface.Show(new ModelFrame(scene, _pose, StraightVerticals, CanvasTheme.Current(ActualTheme == ElementTheme.Dark),
-            selected, Index(_hover), ghost, conflict, FrameAspect));
+        _surface.Show(new ModelFrame(scene, _pose, Straight, CanvasTheme.Current(ActualTheme == ElementTheme.Dark),
+            selected, Index(_hover), ghost, conflict, FrameAspect, Style: _style, Clay: _clay));
     }
 
     private static int IndexOf(RenderScene scene, Entity e)
@@ -192,14 +263,21 @@ public sealed partial class ModelView : UserControl
 
     public void AnimateTo(CameraPose target)
     {
-        _animation?.Stop();
-        if (_vm is null || Vm.ReduceMotion)
+        StopAnimation();
+        if (_vm is null || Vm.ReduceMotion || ActualWidth < 10)
         {
             SetPose(target);
             return;
         }
         var from = _pose;
-        _animation = Motion.Animate(Motion.CameraMs, Motion.EaseInOut, t => SetPose(CameraPose.Lerp(from, target, t)));
+        _animationTarget = target;
+        _animation = Motion.Animate(Motion.CameraMs, Motion.EaseInOut, t => SetPose(LensLerp(from, target, t)), () => _animationTarget = null);
+    }
+
+    private void StopAnimation()
+    {
+        _animation?.Stop();
+        _animationTarget = null;
     }
 
     public CameraPose OverviewPose()
@@ -210,11 +288,12 @@ public sealed partial class ModelView : UserControl
         var center = new Vec3((b.Item1 + b.Item3) / 2, 0.4, (b.Item2 + b.Item4) / 2);
         var radius = Math.Max(2, new Vec2(b.Item3 - b.Item1, b.Item4 - b.Item2).Length / 2 + 0.6);
         var aspect = Math.Max(0.5, ActualWidth / Math.Max(1, ActualHeight));
-        var fov = 45.0;
+        var fov = LensFov;
         var halfV = fov * Math.PI / 360;
         var halfH = Math.Atan(Math.Tan(halfV) * aspect);
         var distance = radius / Math.Sin(Math.Min(halfV, halfH)) * 0.92;
-        return new CameraPose(center, distance, 0.62, 0.68, fov);
+        // The blueprint lens looks down at close to the isometric angle (35°).
+        return new CameraPose(center, distance, 0.62, _style == ModelStyle.Blueprint ? 0.62 : 0.68, fov);
     }
 
     /// <summary>
@@ -227,14 +306,30 @@ public sealed partial class ModelView : UserControl
         {
             return;
         }
-        var target = _framed ? _pose : OverviewPose();
+        var target = _framed ? WithLens(_animationTarget ?? _pose, LensFov) : OverviewPose();
         _framed = true;
         SetPose(target with { Yaw = 0, Pitch = 1.45, Distance = target.Distance * 1.1 });
         AnimateTo(target);
     }
 
     /// <summary>Refits once the view has its new size: a fly-in from the plan, or a smooth reframe.</summary>
-    public void RequestFit(bool flyIn) => _pendingFit = flyIn ? FlyIn : () => FrameAll(animate: _framed);
+    public void RequestFit(bool flyIn)
+    {
+        _pendingFit = flyIn ? FlyIn : () => FrameAll(animate: _framed);
+        // When the view comes back at the size it had, no SizeChanged arrives: fit after the next layout.
+        LayoutUpdated -= FitAfterLayout;
+        LayoutUpdated += FitAfterLayout;
+    }
+
+    private void FitAfterLayout(object? sender, object e)
+    {
+        LayoutUpdated -= FitAfterLayout;
+        if (_pendingFit is { } fit && ActualWidth > 10 && _vm is not null)
+        {
+            _pendingFit = null;
+            fit();
+        }
+    }
 
     public void FrameAll(bool animate)
     {
@@ -259,7 +354,7 @@ public sealed partial class ModelView : UserControl
         if (!eyeLevel)
         {
             var r = Math.Max(1.5, new Vec2(maxX - minX, maxY - minY).Length / 2);
-            AnimateTo(new CameraPose(new Vec3(c.X, 0.5, c.Y), r * 2.1, _pose.Yaw, 0.85, 45));
+            AnimateTo(WithLens(new CameraPose(new Vec3(c.X, 0.5, c.Y), r * 2.1, _pose.Yaw, 0.85, PerspectiveFov), LensFov));
             return;
         }
         // Stand near the corner farthest from the room's main window wall, looking across the room.
@@ -272,8 +367,9 @@ public sealed partial class ModelView : UserControl
     private void OnWheel(object sender, PointerRoutedEventArgs e)
     {
         var delta = e.GetCurrentPoint(this).Properties.MouseWheelDelta;
-        _animation?.Stop();
-        SetPose(_pose with { Distance = Math.Clamp(_pose.Distance * Math.Pow(1.0015, -delta), 0.6, 120) });
+        StopAnimation();
+        // Zoom by framing height, so a wheel notch feels the same through the long lens and the wide one.
+        SetPose(WithDistanceFor(_pose, Math.Clamp(Framing(_pose) * Math.Pow(1.0015, -delta), 0.5, 100)));
         e.Handled = true;
     }
 
@@ -281,7 +377,7 @@ public sealed partial class ModelView : UserControl
 
     private Ray RayAt(Point p)
     {
-        var cam = new Camera(_pose, ActualWidth / Math.Max(1, ActualHeight), StraightVerticals);
+        var cam = new Camera(_pose, ActualWidth / Math.Max(1, ActualHeight), Straight);
         return cam.RayAt(p.X / ActualWidth * 2 - 1, 1 - p.Y / ActualHeight * 2);
     }
 
@@ -340,7 +436,7 @@ public sealed partial class ModelView : UserControl
             return;
         }
         Focus(FocusState.Pointer);
-        _animation?.Stop();
+        StopAnimation();
         var pt = e.GetCurrentPoint(this);
         _last = _pressPoint = pt.Position;
         CapturePointer(e.Pointer);
@@ -398,7 +494,7 @@ public sealed partial class ModelView : UserControl
             {
                 var right = new Vec3(Math.Cos(_pose.Yaw), 0, -Math.Sin(_pose.Yaw));
                 var forward = new Vec3(-Math.Sin(_pose.Yaw), 0, -Math.Cos(_pose.Yaw));
-                var k = _pose.Distance * 0.0016;
+                var k = Framing(_pose) / Math.Max(1, ActualHeight);
                 SetPose(_pose with { Target = _pose.Target - right * (dx * k) + forward * (dy * k) });
                 return;
             }

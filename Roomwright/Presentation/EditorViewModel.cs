@@ -185,16 +185,27 @@ public sealed partial class EditorViewModel : ObservableObject
 
     // ── Stage, tool, view ───────────────────────────────────────────────────
 
-    partial void OnStageChanged(Stage value)
+    /// <summary>
+    /// The view each stage shows, remembered per stage while the app runs: the plan to construct, the
+    /// 3D model to furnish, refine and render.
+    /// </summary>
+    private readonly Dictionary<Stage, ViewMode> _stageViews = new()
     {
+        [Stage.Construct] = ViewMode.Plan,
+        [Stage.Furnish] = ViewMode.Model,
+        [Stage.Refine] = ViewMode.Model,
+        [Stage.Render] = ViewMode.Model,
+    };
+
+    partial void OnStageChanged(Stage oldValue, Stage newValue)
+    {
+        _stageViews[oldValue] = ViewMode;
         Tool = Tool.Select;
         PlacingCatalogId = null;
         PaintMaterialId = null;
-        if (value == Stage.Render && ViewMode == ViewMode.Plan)
-        {
-            ViewMode = ViewMode.Model;
-        }
-        Hint = HintFor(value, Tool);
+        var view = _stageViews[newValue];
+        ViewMode = newValue == Stage.Render && view == ViewMode.Plan ? ViewMode.Model : view;
+        Hint = HintFor(newValue, Tool);
     }
 
     partial void OnToolChanged(Tool value)

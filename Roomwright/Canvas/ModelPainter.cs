@@ -6,6 +6,13 @@ using SkiaSharp;
 
 namespace Roomwright.Canvas;
 
+/// <summary>
+/// How the 3D preview draws. <see cref="Shaded"/> is the lit architectural model (Construct, Render);
+/// <see cref="Blueprint"/> is the building stages' look: contact shadows, light tops with white
+/// edges, no dark outlines, a dot-grid ground and blueprint-blue selection.
+/// </summary>
+public enum ModelStyle { Shaded, Blueprint }
+
 /// <summary>Everything one 3D preview frame draws. Immutable, so drawing on the render thread is safe.</summary>
 public sealed record ModelFrame(
     RenderScene Scene,
@@ -17,7 +24,9 @@ public sealed record ModelFrame(
     int GhostEntity = -1,
     bool GhostConflict = false,
     double? FrameAspect = null,
-    bool Transparent = false);
+    bool Transparent = false,
+    ModelStyle Style = ModelStyle.Shaded,
+    bool Clay = false);
 
 /// <summary>
 /// The 3D preview: a painter's-algorithm renderer over the scene the path tracer uses. Flat shading
@@ -30,8 +39,14 @@ public sealed class ModelPainter : IDisposable
     private readonly SKPaint _seam = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.7f };
     private readonly SKPaint _edge = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.8f };
     private readonly SKPaint _shadow = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
+    private readonly SKPaint _dots = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, StrokeWidth = 2.2f };
     private readonly SKPath _path = new();
     private readonly List<Projected> _list = [];
+    private readonly List<SKPoint> _dotPoints = [];
+    private readonly SKMaskFilter _shadedBlur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 6);
+    private SKMaskFilter? _tightBlur;
+    private SKMaskFilter? _wideBlur;
+    private (float Tight, float Wide) _blurSigma;
 
     private struct Projected
     {
@@ -58,13 +73,20 @@ public sealed class ModelPainter : IDisposable
         }
         var cam = new Camera(f.Pose, width / height, f.StraightVerticals);
         var mesh = ModelMesh.For(f.Scene);
-        var light = Lighting.From(f.Scene);
+        var blueprint = f.Style == ModelStyle.Blueprint;
+        var light = blueprint && f.Clay ? Lighting.Studio(cam) : Lighting.From(f.Scene, lifted: blueprint);
+        // Pixels per metre at the camera target: sets dot pitch and blur sizes so they scale with zoom.
+        var ppm = height / (2 * f.Pose.Distance * cam.TanHalf);
 
         SKPoint Project(Vec3 view) =>
             cam.ViewToNdc(view) is var (x, y) ? new SKPoint((float)((x + 1) * 0.5 * width), (float)((1 - y) * 0.5 * height)) : default;
 
         // Ground plane.
-        if (!f.Transparent)
+        if (!f.Transparent && blueprint)
+        {
+            DrawDotGrid(c, cam, mesh, Project, ppm, width, height, t);
+        }
+        else if (!f.Transparent)
         {
             var (bmin, bmax) = mesh.Bounds;
             var cx = (bmin.X + bmax.X) / 2;
@@ -107,14 +129,21 @@ public sealed class ModelPainter : IDisposable
         {
             if (p.Layer == 2 && !shadowsDrawn)
             {
-                DrawContactShadows(c, cam, mesh, Project, t);
+                DrawGroundContact(c, f, cam, mesh, Project, ppm, t);
                 shadowsDrawn = true;
             }
-            DrawFace(c, f, p, cam, light, t);
+            if (blueprint)
+            {
+                DrawBlueprintFace(c, f, p, cam, light, Project, t);
+            }
+            else
+            {
+                DrawFace(c, f, p, cam, light, t);
+            }
         }
         if (!shadowsDrawn)
         {
-            DrawContactShadows(c, cam, mesh, Project, t);
+            DrawGroundContact(c, f, cam, mesh, Project, ppm, t);
         }
 
         if (f.FrameAspect is { } aspect)
@@ -174,23 +203,37 @@ public sealed class ModelPainter : IDisposable
             : CanvasTheme.WithAlpha(CanvasTheme.Mix(color, SKColors.Black, t.IsDark ? 0.45 : 0.32), 0.75);
         _edge.Color = edgeColor;
         _edge.StrokeWidth = selected || hovered || ghost ? 1.4f : 0.8f;
-        var n = p.Points.Length;
-        // Clipping can change the vertex count; then outline everything.
-        var edges = n == face.Points.Length ? face.Edges : (byte)0xFF;
-        for (var i = 0; i < n; i++)
-        {
-            if ((edges & (1 << i)) != 0 || ((selected || ghost) && face.Edges != 0))
-            {
-                c.DrawLine(p.Points[i], p.Points[(i + 1) % n], _edge);
-            }
-        }
+        StrokeEdges(c, p, face, selected || ghost);
     }
 
-    private void DrawContactShadows(SKCanvas c, Camera cam, ModelMesh mesh, Func<Vec3, SKPoint> project, CanvasTheme t)
+    private void DrawGroundContact(SKCanvas c, ModelFrame f, Camera cam, ModelMesh mesh, Func<Vec3, SKPoint> project, double ppm, CanvasTheme t)
     {
-        using var blur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 6);
+        if (f.Style != ModelStyle.Blueprint)
+        {
+            DrawContactShadows(c, cam, mesh, project, _shadedBlur, t.IsDark ? 0.35 : 0.16);
+            return;
+        }
+        DrawWallBaseOcclusion(c, cam, f.Scene, project, t);
+        // Two layers read as ambient occlusion: a wide soft spread and a tight dark core.
+        var tight = (float)Math.Clamp(0.035 * ppm, 1, 6);
+        var wide = (float)Math.Clamp(0.14 * ppm, 2, 26);
+        if (_tightBlur is null || Math.Abs(_blurSigma.Tight - tight) > 0.25f || Math.Abs(_blurSigma.Wide - wide) > 0.5f)
+        {
+            _tightBlur?.Dispose();
+            _wideBlur?.Dispose();
+            _tightBlur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, tight);
+            _wideBlur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, wide);
+            _blurSigma = (tight, wide);
+        }
+        DrawContactShadows(c, cam, mesh, project, _wideBlur!, t.IsDark ? 0.24 : 0.10);
+        DrawContactShadows(c, cam, mesh, project, _tightBlur, t.IsDark ? 0.30 : 0.15);
+    }
+
+    private void DrawContactShadows(SKCanvas c, Camera cam, ModelMesh mesh, Func<Vec3, SKPoint> project, SKMaskFilter blur, double alpha)
+    {
         _shadow.MaskFilter = blur;
-        _shadow.Color = CanvasTheme.WithAlpha(SKColors.Black, t.IsDark ? 0.35 : 0.16);
+        _shadow.Shader = null;
+        _shadow.Color = CanvasTheme.WithAlpha(SKColors.Black, alpha);
         foreach (var (fp, _) in mesh.Shadows)
         {
             var pts = fp.Select(v => new Vec3(v.X, 0.003, v.Y)).ToArray();
@@ -202,6 +245,270 @@ public sealed class ModelPainter : IDisposable
         }
         _shadow.MaskFilter = null;
     }
+
+    /// <summary>
+    /// Soft darkening on the floor along every wall base. Bands overlap in corners, so inside corners
+    /// come out darker, as real ambient occlusion does. Cut-down walls cast a weaker, narrower band.
+    /// </summary>
+    private void DrawWallBaseOcclusion(SKCanvas c, Camera cam, RenderScene scene, Func<Vec3, SKPoint> project, CanvasTheme t)
+    {
+        var k = t.IsDark ? 0.36 : 0.24;
+        foreach (var prim in scene.Prims)
+        {
+            if (prim is not PrismPrim { Surface.Kind: SurfaceKind.Wall } p || p.Y0 > 0.05)
+            {
+                continue;
+            }
+            var strength = Math.Clamp((p.Y1 - p.Y0) / 1.2, 0.35, 1);
+            var reach = WallBaseReach * (0.5 + 0.5 * strength);
+            var poly = p.Polygon;
+            for (var i = 0; i < poly.Length; i++)
+            {
+                var a = poly[i];
+                var b = poly[(i + 1) % poly.Length];
+                var e = b - a;
+                var len = e.Length;
+                if (len < 0.02)
+                {
+                    continue;
+                }
+                var n = new Vec2(e.Y, -e.X) / len;
+                const double y = 0.004;
+                Vec3[] band = [new(a.X, y, a.Y), new(b.X, y, b.Y), new(b.X + n.X * reach, y, b.Y + n.Y * reach), new(a.X + n.X * reach, y, a.Y + n.Y * reach)];
+                var va = cam.ToView(band[0]);
+                var vb = cam.ToView(band[1]);
+                var vr = cam.ToView(band[3]);
+                if (va.Z < 0.05 || vb.Z < 0.05 || vr.Z < 0.05 || ClipAndProject(cam, band, project) is not { } pts)
+                {
+                    continue;
+                }
+                Polygon(pts);
+                var alpha = k * strength;
+                using var shader = AlignedGradient(project(va), project(vb), project(vr),
+                    [CanvasTheme.WithAlpha(SKColors.Black, alpha), CanvasTheme.WithAlpha(SKColors.Black, alpha * 0.38), SKColors.Transparent],
+                    [0, 0.3f, 1]);
+                _shadow.Shader = shader;
+                c.DrawPath(_path, _shadow);
+            }
+        }
+        _shadow.Shader = null;
+    }
+
+    /// <summary>How far the floor darkening reaches out from a full-height wall, in metres.</summary>
+    private const double WallBaseReach = 0.38;
+
+    /// <summary>Height over which vertical faces darken toward the floor, in metres.</summary>
+    private const double FaceOcclusionReach = 0.6;
+
+    /// <summary>
+    /// The ground as a dot lattice: a pitch from 0.25 to 4 m that keeps dots at least 16 px apart,
+    /// fading out away from the model.
+    /// </summary>
+    private void DrawDotGrid(SKCanvas c, Camera cam, ModelMesh mesh, Func<Vec3, SKPoint> project, double ppm, float width, float height, CanvasTheme t)
+    {
+        double[] steps = [0.25, 0.5, 1, 2, 4];
+        var step = steps.FirstOrDefault(s => s * ppm >= 16, 4);
+        var (bmin, bmax) = mesh.Bounds;
+        const double margin = 7;
+        var x0 = Math.Floor((bmin.X - margin) / step) * step;
+        var z0 = Math.Floor((bmin.Z - margin) / step) * step;
+        var nx = (int)Math.Ceiling((bmax.X - bmin.X + 2 * margin) / step);
+        var nz = (int)Math.Ceiling((bmax.Z - bmin.Z + 2 * margin) / step);
+        if (nx * nz > 40000)
+        {
+            return;
+        }
+        _dotPoints.Clear();
+        for (var ix = 0; ix <= nx; ix++)
+        {
+            for (var iz = 0; iz <= nz; iz++)
+            {
+                var v = cam.ToView(new Vec3(x0 + ix * step, 0, z0 + iz * step));
+                if (v.Z < 0.2)
+                {
+                    continue;
+                }
+                var pt = project(v);
+                if (pt.X > -4 && pt.Y > -4 && pt.X < width + 4 && pt.Y < height + 4)
+                {
+                    _dotPoints.Add(pt);
+                }
+            }
+        }
+        var centre = (bmin + bmax) / 2;
+        var cv = cam.ToView(new Vec3(centre.X, 0, centre.Z));
+        if (cv.Z < 0.2 || _dotPoints.Count == 0)
+        {
+            return;
+        }
+        var radius = (float)Math.Max(80, (new Vec2(bmax.X - bmin.X, bmax.Z - bmin.Z).Length / 2 + 4.5) * ppm);
+        var dot = t.Outline;
+        using var fade = SKShader.CreateRadialGradient(project(cv), radius,
+            [CanvasTheme.WithAlpha(dot, t.IsDark ? 0.75 : 0.85), CanvasTheme.WithAlpha(dot, t.IsDark ? 0.5 : 0.6), CanvasTheme.WithAlpha(dot, 0)],
+            [0, 0.6f, 1], SKShaderTileMode.Clamp);
+        _dots.Shader = fade;
+        _dots.StrokeWidth = (float)Math.Clamp(step * ppm * 0.07, 1.6, 2.6);
+        c.DrawPoints(SKPointMode.Points, [.. _dotPoints], _dots);
+        _dots.Shader = null;
+    }
+
+    /// <summary>
+    /// A face in the blueprint look: soft matte shading, darkening toward the floor on vertical faces,
+    /// white highlights on the edges of upward faces and only a faint same-hue line elsewhere.
+    /// </summary>
+    private void DrawBlueprintFace(SKCanvas c, ModelFrame f, Projected p, Camera cam, Lighting light, Func<Vec3, SKPoint> project, CanvasTheme t)
+    {
+        var face = p.Face;
+        Polygon(p.Points);
+        if (face.Role == FaceRole.Glass)
+        {
+            _fill.Color = CanvasTheme.WithAlpha(CanvasTheme.Mix(t.Primary, t.Surface, 0.8), 0.2);
+            c.DrawPath(_path, _fill);
+            return;
+        }
+
+        SKColor color;
+        if (face.Role == FaceRole.WallTop)
+        {
+            color = t.IsDark ? CanvasTheme.Mix(t.OnSurface, t.Background, 0.2) : CanvasTheme.Mix(t.Surface, SKColors.White, 0.5);
+        }
+        else
+        {
+            var albedo = f.Clay ? Vec3.Lerp(ClayAlbedo, face.Albedo, ClayTint) : face.Albedo;
+            if (f.Clay && face.Role == FaceRole.Floor)
+            {
+                // A shade below the paper, so rooms read against the ground.
+                albedo *= ClayFloor;
+            }
+            var lin = light.Shade(albedo, face.Normal, face.Center, cam.Eye);
+            if (!f.Clay)
+            {
+                lin += face.Emission * 0.06;
+                if (face.Role == FaceRole.Glow && face.Emission.MaxComponent > 0)
+                {
+                    lin = Vec3.Lerp(lin, new Vec3(1, 0.92, 0.78), 0.65);
+                }
+            }
+            color = ToColor(lin);
+        }
+
+        var selected = face.Entity >= 0 && face.Entity == f.SelectedEntity;
+        var hovered = face.Entity >= 0 && face.Entity == f.HoverEntity;
+        var ghost = face.Entity >= 0 && face.Entity == f.GhostEntity;
+        if (ghost)
+        {
+            color = CanvasTheme.Mix(color, f.GhostConflict ? t.Error : t.Primary, 0.45);
+        }
+        else if (selected)
+        {
+            color = CanvasTheme.Mix(color, t.Primary, 0.22);
+        }
+
+        // Vertical faces near the floor darken toward it: the floor and the face occlude each other.
+        var vertical = Math.Abs(face.Normal.Y) < 0.2 && face.Role is FaceRole.WallSide or FaceRole.Solid;
+        SKShader? occlusion = null;
+        if (vertical && MinY(face.Points) < FaceOcclusionReach)
+        {
+            // Isolines of height run along the face, so the gradient lines up across neighbouring cells.
+            var along = new Vec3(face.Normal.Z, 0, -face.Normal.X) * 0.5;
+            var v0 = cam.ToView(new Vec3(face.Center.X, 0, face.Center.Z));
+            var v1 = cam.ToView(new Vec3(face.Center.X, 0, face.Center.Z) + along);
+            var v2 = cam.ToView(new Vec3(face.Center.X, FaceOcclusionReach, face.Center.Z));
+            if (v0.Z > 0.05 && v1.Z > 0.05 && v2.Z > 0.05)
+            {
+                var k = t.IsDark ? 0.34 : 0.26;
+                occlusion = AlignedGradient(project(v0), project(v1), project(v2),
+                    [CanvasTheme.Mix(color, SKColors.Black, k), CanvasTheme.Mix(color, SKColors.Black, k * 0.42), CanvasTheme.Mix(color, SKColors.Black, k * 0.12), color],
+                    [0, 0.22f, 0.55f, 1]);
+            }
+        }
+        _fill.Color = color;
+        _fill.Shader = occlusion;
+        _seam.Color = color;
+        _seam.Shader = occlusion;
+        c.DrawPath(_path, _fill);
+        c.DrawPath(_path, _seam);
+        _fill.Shader = null;
+        _seam.Shader = null;
+        occlusion?.Dispose();
+
+        var upward = face.Normal.Y > 0.7;
+        if (face.Role is FaceRole.Floor or FaceRole.Rug || (face.Edges == 0 && !selected && !hovered && !ghost))
+        {
+            return;
+        }
+        SKColor edgeColor;
+        if (selected || ghost)
+        {
+            edgeColor = f.GhostConflict && ghost ? t.Error : t.Primary;
+            _edge.StrokeWidth = 1.4f;
+        }
+        else if (hovered)
+        {
+            edgeColor = CanvasTheme.WithAlpha(t.Primary, 0.7);
+            _edge.StrokeWidth = 1.4f;
+        }
+        else if (upward)
+        {
+            edgeColor = CanvasTheme.WithAlpha(SKColors.White, t.IsDark ? 0.55 : 0.85);
+            _edge.StrokeWidth = 1.1f;
+        }
+        else
+        {
+            edgeColor = CanvasTheme.WithAlpha(CanvasTheme.Mix(color, SKColors.Black, 0.3), 0.14);
+            _edge.StrokeWidth = 0.8f;
+        }
+        _edge.Color = edgeColor;
+        StrokeEdges(c, p, face, selected || ghost);
+    }
+
+    private void StrokeEdges(SKCanvas c, Projected p, MeshFace face, bool all)
+    {
+        var n = p.Points.Length;
+        // Clipping can change the vertex count; then outline everything.
+        var edges = n == face.Points.Length ? face.Edges : (byte)0xFF;
+        for (var i = 0; i < n; i++)
+        {
+            if ((edges & (1 << i)) != 0 || (all && face.Edges != 0))
+            {
+                c.DrawLine(p.Points[i], p.Points[(i + 1) % n], _edge);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A linear gradient whose isolines run from <paramref name="origin"/> toward <paramref name="along"/>,
+    /// reaching its last colour on the parallel line through <paramref name="toward"/>. In a (near)
+    /// parallel projection that matches a gradient across a face in world space.
+    /// </summary>
+    private static SKShader AlignedGradient(SKPoint origin, SKPoint along, SKPoint toward, SKColor[] colors, float[] positions)
+    {
+        var d = along - origin;
+        var len = MathF.Sqrt(d.X * d.X + d.Y * d.Y);
+        if (len < 1e-3f)
+        {
+            return SKShader.CreateLinearGradient(origin, toward, colors, positions, SKShaderTileMode.Clamp);
+        }
+        var g = new SKPoint(-d.Y / len, d.X / len);
+        var reach = (toward.X - origin.X) * g.X + (toward.Y - origin.Y) * g.Y;
+        var end = new SKPoint(origin.X + g.X * reach, origin.Y + g.Y * reach);
+        return SKShader.CreateLinearGradient(origin, end, colors, positions, SKShaderTileMode.Clamp);
+    }
+
+    private static double MinY(Vec3[] points)
+    {
+        var min = double.MaxValue;
+        foreach (var v in points)
+        {
+            min = Math.Min(min, v.Y);
+        }
+        return min;
+    }
+
+    /// <summary>The neutral of the Furnish clay model (linear), and how much of each material's colour stays.</summary>
+    private static readonly Vec3 ClayAlbedo = new(0.7, 0.7, 0.68);
+    private const double ClayTint = 0.2;
+    private const double ClayFloor = 0.82;
 
     /// <summary>The render frame guide's size relative to the largest rectangle of its aspect that fits.</summary>
     public const double FrameGuideScale = 0.92;
@@ -299,7 +606,11 @@ public sealed class ModelPainter : IDisposable
         _seam.Dispose();
         _edge.Dispose();
         _shadow.Dispose();
+        _dots.Dispose();
         _path.Dispose();
+        _shadedBlur.Dispose();
+        _tightBlur?.Dispose();
+        _wideBlur?.Dispose();
     }
 
     /// <summary>Preview lighting: hemisphere ambient, the scheme's sun as a key light, and lamps as soft point lights.</summary>
@@ -312,7 +623,21 @@ public sealed class ModelPainter : IDisposable
         private double _exposure;
         private (Vec3 Pos, Vec3 Color)[] _lamps = [];
 
-        public static Lighting From(RenderScene scene)
+        /// <summary>
+        /// A neutral studio light for the clay model: soft sky, and a key from the viewer's upper left so
+        /// faces read the same way whichever way the camera turns, day or night.
+        /// </summary>
+        public static Lighting Studio(Camera cam) => new()
+        {
+            _keyDir = (cam.Right * -0.55 + Vec3.UnitY * 0.9 - cam.Forward * 0.25).Normalized(),
+            _keyColor = Vec3.One * 0.42,
+            _skyColor = new Vec3(1, 1, 1.02) * 0.62,
+            _groundColor = Vec3.One * 0.36,
+            _exposure = 1.3,
+        };
+
+        /// <summary>The scheme's light. Lifted keeps the sun and lamps but raises the ambient floor, for the blueprint look.</summary>
+        public static Lighting From(RenderScene scene, bool lifted = false)
         {
             var a = scene.Project.ActiveScheme.Atmosphere;
             var sky = scene.Sky;
@@ -329,7 +654,11 @@ public sealed class ModelPainter : IDisposable
                 l._keyDir = new Vec3(-0.4, 0.8, 0.45).Normalized();
                 l._keyColor = new Vec3(0.12, 0.13, 0.17);
             }
-            var ambient = 0.22 + 0.36 * daylight;
+            var ambient = lifted ? 0.42 + 0.3 * daylight : 0.22 + 0.36 * daylight;
+            if (lifted)
+            {
+                l._keyColor *= 0.8;
+            }
             l._skyColor = new Vec3(0.95, 0.98, 1.05) * ambient;
             l._groundColor = new Vec3(1.0, 0.97, 0.92) * (ambient * 0.62);
             l._lamps = scene.Lights.Select(x => (x.Center, x.Radiance * (x.Radius * x.Radius) * 2.4)).ToArray();
