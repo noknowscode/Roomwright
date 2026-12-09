@@ -375,7 +375,8 @@ Request: make the building stages read as "ambient occlusion meets CAD blueprint
 
 - **Flows**:
   - Entering Furnish or Refine shows 3D (unless the user chose otherwise for that stage) and animates to the long lens.
-  - Entering Render animates back to a 45° lens with the same framing.
+  - Entering Render animates back to a 45° lens.
+  - On a lens change, a camera that follows the layout lands on the new lens's overview; a view the user moved keeps its framing.
   - Overview frames everything with the stage's lens. Eye level is always perspective.
 - **Input**:
   - Dragging a width handle resizes along the item's width, or the opening's along the wall. The opposite side stays put, steps are 1 cm (Alt: 1 mm), and a live dimension is shown.

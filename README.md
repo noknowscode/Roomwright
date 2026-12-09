@@ -42,7 +42,7 @@ The 3D view's camera bar has four ways to look:
 
 - **Overview** and **Eye level** frame the model or stand in a room.
 - **Walk** (G) puts you in the plan at 1.6 m. W A S D or the arrow keys move and turn at walking pace, a drag looks around, the wheel steps, and a double-click walks the route there. Walls and furniture stop you; doorways let you through. G or Esc stops.
-- **Section** shows the section line's cut square-on: cut walls and the slab in solid black, everything beyond in the blueprint shading, and level marks for the floor, sills, heads and ceiling. Orbit it for a cut-away view; **Whole model** goes back. From the plan, View section opens a split view.
+- **Section** shows the section line's cut square-on: cut walls and the slab in solid black, everything beyond in the blueprint shading, and level marks for the floor, sills, heads and ceiling. Orbit it for a cut-away view; **Whole model** goes back to the view you had before, as does removing or undoing the line. From the plan, View section opens a split view.
 
 Undo and redo (Ctrl+Z, Ctrl+Y) cover every edit. The header shows the save status.
 
