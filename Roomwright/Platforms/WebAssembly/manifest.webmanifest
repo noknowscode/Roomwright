@@ -1,0 +1,10 @@
+{
+  "background_color": "#ffffff",
+  "description": "Roomwright",
+  "display": "standalone",
+  "name": "Roomwright",
+  "short_name": "Roomwright",
+  "start_url": "/index.html",
+  "theme_color": "#ffffff",
+  "scope": "/"
+}

@@ -1,0 +1,11 @@
+<Project ToolsVersion="15.0">
+  <!--
+    To update the version of Uno, update the Uno.Sdk version in global.json instead.
+    See https://aka.platform.uno/using-uno-sdk#implicit-packages for the implicit packages.
+  -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageVersion Include="NUnit" Version="4.1.0" />
+    <PackageVersion Include="NUnit3TestAdapter" Version="6.3.1" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,34 @@
+<Project Sdk="Uno.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-desktop;net10.0-browserwasm</TargetFrameworks>
+
+    <OutputType>Exe</OutputType>
+    <UnoSingleProject>true</UnoSingleProject>
+
+    <ApplicationTitle>Roomwright</ApplicationTitle>
+    <ApplicationId>com.unoplatform.roomwright</ApplicationId>
+    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationPublisher>O=Uno Platform</ApplicationPublisher>
+    <Description>Interior design workbench: construct, furnish, refine and render rooms.</Description>
+
+    <!--
+      Material + Toolkit for the shell, Mvvm for the editor view models,
+      Skia/SkiaRenderer for the SKCanvasElement plan, 3D preview and render views.
+    -->
+    <UnoFeatures>
+      Material;
+      Toolkit;
+      Mvvm;
+      Skia;
+      SkiaRenderer;
+    </UnoFeatures>
+
+    <!-- Treat "not implemented in Uno Platform" as an error (scaffolding rule). -->
+    <WarningsAsErrors>$(WarningsAsErrors);Uno0001</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Roomwright.Tests" />
+  </ItemGroup>
+</Project>
