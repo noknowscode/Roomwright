@@ -159,7 +159,8 @@ public sealed partial class ModelView : UserControl
 
     /// <summary>
     /// Sets the look for the stage. Changing between shaded and blueprint also changes the lens with a
-    /// dolly zoom: same target and framing, the field of view narrowing to near-parallel or widening back.
+    /// dolly zoom, the field of view narrowing to near-parallel or widening back. A camera that follows
+    /// the layout ends on the new lens's overview; a view the user chose keeps its target and framing.
     /// </summary>
     public void SetStyle(ModelStyle style, bool clay, bool sunlight)
     {
@@ -183,8 +184,9 @@ public sealed partial class ModelView : UserControl
         }
         if (lensChanges && _framed && _vm is not null)
         {
+            // A camera that follows the layout lands on the new lens's overview; a view the user chose keeps its framing.
             var from = _animationTarget ?? _pose;
-            AnimateTo(WithLens(from, LensFov));
+            AnimateTo(_followLayout ? OverviewPose(from.Yaw) : WithLens(from, LensFov));
         }
         else if (hadSunPath != ShowsSunPath && _framed && _followLayout && _vm is not null)
         {
