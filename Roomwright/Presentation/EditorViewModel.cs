@@ -15,7 +15,7 @@ public enum Stage { Construct, Study, Furnish, Refine, Render }
 [Flags]
 public enum StudyLayers { None = 0, Routes = 1, Clearances = 2, Access = 4, Areas = 8, All = Routes | Clearances | Access | Areas }
 
-public enum Tool { Select, Wall, Room, Door, Window, Passage, Column, Stair, Place, Paint }
+public enum Tool { Select, Wall, Room, Door, Window, Passage, Column, Stair, Section, Place, Paint }
 
 public enum ViewMode { Plan, Split, Model }
 
@@ -268,6 +268,17 @@ public sealed partial class EditorViewModel : ObservableObject
         Hint = $"Click to place the {Furniture.Get(catalogId).Name.ToLowerInvariant()} · Shift keeps placing · Esc stops";
     }
 
+    /// <summary>Raised to show the project's section in the 3D view; the page owns the views.</summary>
+    public event Action? SectionRequested;
+
+    public void RequestSection()
+    {
+        if (Committed.Section is not null)
+        {
+            SectionRequested?.Invoke();
+        }
+    }
+
     public void StartPainting(string materialId)
     {
         Tool = Tool.Paint;
@@ -282,10 +293,11 @@ public sealed partial class EditorViewModel : ObservableObject
         Tool.Door or Tool.Window or Tool.Passage => $"Hover a wall and click to add a {tool.ToString().ToLowerInvariant()}",
         Tool.Column => "Click to place a column · Shift keeps placing · Alt places off the grid",
         Tool.Stair => "Click to place the foot of a stair · R turns it · drag its top handle to set the length",
+        Tool.Section => "Drag across the plan to cut a section · it looks to the right of the way you drag · Esc ends",
         Tool.Paint => "Pick a material in the library, then click a surface",
         _ => stage switch
         {
-            Stage.Construct => "Draw walls (W) or a room (R), then columns (K) and stairs (T) · select a wall to set its exact length",
+            Stage.Construct => "Draw walls (W) or a room (R), then columns (K), stairs (T) and a section (X) · select a wall to set its exact length",
             Stage.Study => "Set the brief and what each room is for · click an issue to find it · move a piece and the plan re-checks",
             Stage.Furnish => "Drag furniture from the library into the room · select a piece and drag its handles to resize",
             Stage.Refine when !Plan.Openings.Any(o => o.IsExterior && o.Opening.Kind == OpeningKind.Window) =>

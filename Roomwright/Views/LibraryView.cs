@@ -147,6 +147,11 @@ public sealed partial class LibraryView : UserControl
         structure.Children.Add(ToolTile("\uE7DE", "Stair", "Click the foot · R turns it", "T", Tool.Stair));
         _body.Children.Add(structure);
 
+        var study = new StackPanel { Spacing = 8 };
+        study.Children.Add(Section("Section"));
+        study.Children.Add(ToolTile("\uE8C6", "Section line", "Drag across the plan, then view it in 3D", "X", Tool.Section));
+        _body.Children.Add(study);
+
         var tips = new StackPanel { Spacing = 8 };
         tips.Children.Add(Section("Precision"));
         tips.Children.Add(Note("While drawing a wall, type a length and press Enter: 3.4, 340cm or 11'6\". Hold Alt to turn snapping off for a moment."));

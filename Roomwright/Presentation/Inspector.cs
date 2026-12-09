@@ -120,7 +120,28 @@ public static class Inspector
             new ReadoutField("Walls", () => Doc(vm).Walls.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             new NoteField("Select a wall to type its exact length. Lengths accept m, cm, mm, ft and in."),
         };
-        return new InspectorContent("project", "Project", "Construct", [new("Project", fields), new("Summary", summary)]);
+        var sections = new List<InspectorSection> { new("Project", fields), new("Summary", summary) };
+        if (Doc(vm).Section is { } line)
+        {
+            sections.Add(new("Section A–A",
+            [
+                new ReadoutField("Cut length", () => Doc(vm).Section is { } s ? Units.Dimension(s.A.DistanceTo(s.B)) : "—"),
+                new NoteField("The section looks to the right of the way it was drawn. Flip turns it round; X draws a new one."),
+                new ActionsField(
+                [
+                    new InspectorAction("View section", "\uE8C6", vm.RequestSection),
+                    new InspectorAction("Flip", "\uE8AB", () =>
+                    {
+                        if (Doc(vm).Section is { } s)
+                        {
+                            vm.Commit(Doc(vm) with { Section = s with { Flip = !s.Flip } }, "Flip section");
+                        }
+                    }),
+                    new InspectorAction("Remove", "\uE74D", () => vm.Commit(Doc(vm) with { Section = null }, "Remove section"), true),
+                ]),
+            ]));
+        }
+        return new InspectorContent($"project:{Doc(vm).Section is not null}", "Project", "Construct", sections);
     }
 
     private static InspectorContent ForFurnish(EditorViewModel vm) =>

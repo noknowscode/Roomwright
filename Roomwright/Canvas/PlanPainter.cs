@@ -109,6 +109,7 @@ public sealed partial class PlanPainter : IDisposable
             DrawDim(c, cam, t, new Dim(sel.A, sel.B, offset, Units.Dimension(sel.Length), DimStyle.Selected), mono);
         }
 
+        DrawSection(c, f, cam, t, ui);
         DrawFocus(c, f, cam, t);
         DrawOverlay(c, f, cam, t, mono);
         DrawSelectionHandles(c, f, cam, t);

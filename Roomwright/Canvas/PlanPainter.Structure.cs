@@ -37,7 +37,59 @@ public sealed partial class PlanPainter
         : f.Hover is { } h && h.Kind == kind && h.Id == id ? Mark.Hover
         : Mark.None;
 
-    private static SKColor Poche(CanvasTheme t) => t.IsDark ? CanvasTheme.Mix(t.OnSurface, t.Background, 0.18) : t.OnSurface;
+    private static SKColor Poche(CanvasTheme t) => t.Poche;
+
+    private readonly SKPathEffect _chain = SKPathEffect.CreateDash([16, 4, 2, 4], 0);
+
+    /// <summary>
+    /// The section line as a drawing set marks it: a chain line between two end marks, each an arrow
+    /// pointing the way the section looks and the letter A. Shown while the shell is the subject, and
+    /// in ink-blue while it is being drawn.
+    /// </summary>
+    private void DrawSection(SKCanvas c, PlanFrame f, PlanCamera cam, CanvasTheme t, SKFont ui)
+    {
+        var ghost = f.Overlay.GhostSection;
+        var line = ghost ?? (f.Stage is Stage.Construct or Stage.Study || f.Tool == Tool.Section ? f.Document.Section : null);
+        if (line is null)
+        {
+            return;
+        }
+        var ink = ghost is not null ? t.Primary : t.OnSurface;
+        var a = cam.ToScreen(line.A);
+        var b = cam.ToScreen(line.B);
+        _stroke.Color = CanvasTheme.WithAlpha(ink, 0.7);
+        _stroke.StrokeWidth = 1.2f;
+        _stroke.PathEffect = _chain;
+        c.DrawLine(a, b, _stroke);
+        _stroke.PathEffect = null;
+
+        // Plan and screen share their axes (Y down), so the look direction carries over unscaled.
+        var look = line.Looking;
+        var lx = (float)look.X;
+        var ly = (float)look.Y;
+        var d = line.Direction;
+        var dx = (float)d.X;
+        var dy = (float)d.Y;
+        foreach (var (end, outward) in new[] { (a, -1f), (b, 1f) })
+        {
+            // A short heavy bar past the end, then the arrow from it.
+            var tip = new SKPoint(end.X + dx * outward * 10, end.Y + dy * outward * 10);
+            _stroke.Color = ink;
+            _stroke.StrokeWidth = 2.4f;
+            c.DrawLine(end, tip, _stroke);
+            var head = new SKPoint(tip.X + lx * 16, tip.Y + ly * 16);
+            _stroke.StrokeWidth = 1.4f;
+            c.DrawLine(tip, head, _stroke);
+            _scratch.Reset();
+            _scratch.MoveTo(head.X + lx * 6, head.Y + ly * 6);
+            _scratch.LineTo(head.X - dy * 4.5f, head.Y + dx * 4.5f);
+            _scratch.LineTo(head.X + dy * 4.5f, head.Y - dx * 4.5f);
+            _scratch.Close();
+            Fill(c, _scratch, ink);
+            var label = new SKPoint(tip.X + dx * outward * 10 + lx * 8, tip.Y + dy * outward * 10 + ly * 8);
+            Text(c, "A", label.X, label.Y + 4, ui, ink, SKTextAlign.Center, t.Background);
+        }
+    }
 
     private void DrawColumn(SKCanvas c, PlanCamera cam, CanvasTheme t, Column column, Mark mark, bool ghost)
     {

@@ -88,6 +88,27 @@ public sealed partial class MainPage : Page
         SettingsButton.Click += (_, _) => ShowSettings();
         OverviewButton.Click += (_, _) => Model.FrameAll(animate: true);
         EyeLevelButton.Click += (_, _) => StandInRoom();
+        SectionButton.Click += (_, _) =>
+        {
+            if (Model.SectionView)
+            {
+                Model.FrameAll(animate: true);
+            }
+            else
+            {
+                _vm.RequestSection();
+            }
+        };
+        Model.SectionViewChanged += UpdateSectionButton;
+        _vm.SectionRequested += () =>
+        {
+            // The plan stays beside the section, so the line and what it cuts read together.
+            if (_vm.ViewMode == ViewMode.Plan)
+            {
+                _vm.ViewMode = ViewMode.Split;
+            }
+            Model.ShowSectionWhenReady();
+        };
         EmptyRoomButton.Click += (_, _) => _vm.Tool = Tool.Room;
         NewSchemeButton.Click += (_, _) => _vm.DuplicateSchemeCommand.Execute(null);
         EmptySampleButton.Click += (_, _) =>
@@ -187,6 +208,7 @@ public sealed partial class MainPage : Page
 
     private void OnDocumentChanged()
     {
+        UpdateSectionButton();
         UpdateSchemeBar();
         UpdateEmptyState();
         UpdateStatus();
@@ -315,6 +337,7 @@ public sealed partial class MainPage : Page
                 AddRailDivider();
                 AddRailTool("\uE73B", "Column", "K", Tool.Column);
                 AddRailTool("\uE7DE", "Stair", "T", Tool.Stair);
+                AddRailTool("\uE8C6", "Section", "X", Tool.Section);
                 break;
             case Stage.Furnish:
                 AddRailTool("", "Place", "", Tool.Place, enabled: false);
@@ -433,6 +456,15 @@ public sealed partial class MainPage : Page
             // From the plan, the camera starts straight down and swings into perspective.
             Model.RequestFit(flyIn: previous == ViewMode.Plan);
         }
+    }
+
+    /// <summary>The camera bar's Section button: shown while the project has a section line, and a way back while it is in view.</summary>
+    private void UpdateSectionButton()
+    {
+        var showResult = _vm.Stage == Stage.Render && _render.ShowingResult;
+        SectionButton.Visibility = _vm.Document.Section is not null && !showResult ? Visibility.Visible : Visibility.Collapsed;
+        SectionButtonText.Text = Model.SectionView ? "Whole model" : "Section";
+        ToolTipService.SetToolTip(SectionButton, Model.SectionView ? "Back to the whole model" : "Look square-on at section A–A, cut through the model");
     }
 
     private void StandInRoom()
@@ -583,6 +615,7 @@ public sealed partial class MainPage : Page
         RenderResult.BottomInset = strip ? 112 : 0;
         OverviewButton.Visibility = showResult ? Visibility.Collapsed : Visibility.Visible;
         EyeLevelButton.Visibility = showResult ? Visibility.Collapsed : Visibility.Visible;
+        UpdateSectionButton();
         BackToCameraButton.Visibility = showResult ? Visibility.Visible : Visibility.Collapsed;
         LastRenderButton.Visibility = render && !showResult && _render.Shots.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ToastHost.Margin = new Thickness(0, 0, 0, strip ? 136 : 24);
@@ -955,6 +988,7 @@ public sealed partial class MainPage : Page
             case VirtualKey.P when construct: _vm.Tool = Tool.Passage; break;
             case VirtualKey.K when construct: _vm.Tool = Tool.Column; break;
             case VirtualKey.T when construct: _vm.Tool = Tool.Stair; break;
+            case VirtualKey.X when construct: _vm.Tool = Tool.Section; break;
             case VirtualKey.B when _vm.Stage == Stage.Refine: _vm.Tool = Tool.Paint; break;
             case VirtualKey.F: FrameAll(); break;
             case VirtualKey.Left: _vm.Nudge(new Vec2(-step, 0)); break;

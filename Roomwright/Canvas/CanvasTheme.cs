@@ -30,6 +30,9 @@ public sealed record CanvasTheme(
 
     public static event Action? FontsLoaded;
 
+    /// <summary>The solid fill of cut structure: walls and columns on the plan, and whatever a section cuts.</summary>
+    public SKColor Poche => IsDark ? Mix(OnSurface, Background, 0.18) : OnSurface;
+
     public static CanvasTheme Current(bool isDark)
     {
         SKColor C(string key, string fallback)

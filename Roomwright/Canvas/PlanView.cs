@@ -251,7 +251,7 @@ public sealed partial class PlanView : UserControl
     {
         var shape = Vm.Tool switch
         {
-            Tool.Wall or Tool.Room or Tool.Door or Tool.Window or Tool.Passage or Tool.Column or Tool.Stair => InputSystemCursorShape.Cross,
+            Tool.Wall or Tool.Room or Tool.Door or Tool.Window or Tool.Passage or Tool.Column or Tool.Stair or Tool.Section => InputSystemCursorShape.Cross,
             Tool.Paint or Tool.Place => InputSystemCursorShape.Hand,
             _ => InputSystemCursorShape.Arrow,
         };
@@ -415,6 +415,9 @@ public sealed partial class PlanView : UserControl
             case Tool.Room:
                 _gesture = new RoomGesture(this, SnapCorner(world, null, shift).Point);
                 return;
+            case Tool.Section:
+                _gesture = new SectionGesture(this, SnapCorner(world, null, shift).Point);
+                return;
             case Tool.Door or Tool.Window or Tool.Passage:
                 PlaceOpening(world);
                 return;
@@ -501,7 +504,7 @@ public sealed partial class PlanView : UserControl
             case Tool.Wall:
                 _overlay = WallPreview(world, alt, shift);
                 break;
-            case Tool.Room:
+            case Tool.Room or Tool.Section:
             {
                 var snap = SnapCorner(world, null, shift, alt);
                 _overlay = new PlanOverlay { Snap = Marker(snap), Guides = snap.Guides };
@@ -1267,6 +1270,39 @@ public sealed partial class PlanView : UserControl
             {
                 Vm.CancelPreview();
             }
+        }
+    }
+
+    /// <summary>Drags out the section line; it replaces any earlier one, then the tool hands back to Select.</summary>
+    private sealed class SectionGesture(PlanView view, Vec2 start) : Gesture(view)
+    {
+        private const double MinLength = 0.5;
+        private Vec2 _end = start;
+
+        public override void Move(Point screen, Vec2 world, bool alt, bool shift)
+        {
+            var snap = View.SnapCorner(world, start, shift, alt);
+            _end = snap.Point;
+            var line = start.DistanceTo(_end) >= MinLength ? new SectionLine(start, _end) : null;
+            View._overlay = new PlanOverlay
+            {
+                GhostSection = line,
+                Snap = Marker(snap),
+                Guides = snap.Guides,
+                Dims = line is null ? [] : [new Dim(start, _end, 0.35, Units.Dimension(start.DistanceTo(_end)), DimStyle.Live)],
+            };
+        }
+
+        public override void Complete()
+        {
+            if (start.DistanceTo(_end) < MinLength)
+            {
+                return;
+            }
+            var had = Vm.Committed.Section is not null;
+            Vm.Commit(Vm.Committed with { Section = new SectionLine(start, _end) }, had ? "Redraw section" : "Draw section");
+            Vm.Tool = Tool.Select;
+            Vm.ShowToast("Section A–A drawn", "View section", Vm.RequestSection);
         }
     }
 

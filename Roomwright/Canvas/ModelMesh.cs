@@ -6,7 +6,7 @@ using Roomwright.Core.Scene;
 
 namespace Roomwright.Canvas;
 
-public enum FaceRole : byte { Floor, Rug, Solid, WallSide, WallTop, Glass, Glow }
+public enum FaceRole : byte { Floor, Rug, Solid, WallSide, WallTop, Glass, Glow, Cut }
 
 public sealed class MeshFace
 {
@@ -34,6 +34,124 @@ public sealed class ModelMesh
 
     public static ModelMesh For(RenderScene scene) => Cache.GetValue(scene, Build);
 
+    /// <summary>Depth of the floor slab a section draws under the rooms.</summary>
+    public const double SlabDepth = 0.2;
+
+    private static readonly ConditionalWeakTable<ModelMesh, SectionSlot> Sections = new();
+
+    private sealed class SectionSlot
+    {
+        // Swapped whole, so a reader on the render thread never sees a line paired with another line's mesh.
+        public (SectionLine Line, ModelMesh Mesh)? Last;
+    }
+
+    /// <summary>The scene's mesh cut by a section, or the whole mesh when there is none. The last cut per scene is kept.</summary>
+    public static ModelMesh For(RenderScene scene, SectionLine? section)
+    {
+        var mesh = For(scene);
+        if (section is null)
+        {
+            return mesh;
+        }
+        var slot = Sections.GetValue(mesh, _ => new SectionSlot());
+        if (slot.Last is { } last && last.Line == section)
+        {
+            return last.Mesh;
+        }
+        var cut = Cut(scene, mesh, section);
+        slot.Last = (section, cut);
+        return cut;
+    }
+
+    /// <summary>
+    /// Clips every face to the half the section looks into, then caps what the plane cuts: walls,
+    /// columns, stairs and the slab in poché (openings stay open, since walls are already split around
+    /// them), and furniture with a plain face of its own colour so it reads as solid.
+    /// </summary>
+    private static ModelMesh Cut(RenderScene scene, ModelMesh whole, SectionLine s)
+    {
+        var faces = new List<MeshFace>(whole.Faces.Count);
+        foreach (var f in whole.Faces)
+        {
+            if (SectionCut.Clip(f.Points, f.Edges, s) is not { } kept)
+            {
+                continue;
+            }
+            faces.Add(ReferenceEquals(kept.Points, f.Points) ? f : new MeshFace
+            {
+                Points = kept.Points,
+                Normal = f.Normal,
+                Albedo = f.Albedo,
+                Emission = f.Emission,
+                Role = f.Role,
+                Entity = f.Entity,
+                Material = f.Material,
+                Edges = kept.Edges,
+                Center = Average(kept.Points),
+            });
+        }
+
+        var toViewer = new Vec3(-s.Looking.X, 0, -s.Looking.Y);
+        void Cap(Vec2 a, Vec2 b, double y0, double y1, FaceRole role, Vec3 albedo, int entity, int material)
+        {
+            Vec3[] q = [new(a.X, y0, a.Y), new(b.X, y0, b.Y), new(b.X, y1, b.Y), new(a.X, y1, a.Y)];
+            faces.Add(new MeshFace { Points = q, Normal = toViewer, Albedo = albedo, Role = role, Entity = entity, Material = material, Edges = 0x0F, Center = Average(q) });
+        }
+
+        foreach (var prim in scene.Prims)
+        {
+            if (prim is not PrismPrim p || p.Surface.Kind is SurfaceKind.Ceiling or SurfaceKind.Glass || p.Y1 - p.Y0 < 0.03)
+            {
+                continue;
+            }
+            var surface = p.Surface;
+            var kind = surface.Entity >= 0 ? scene.Entities[surface.Entity].Kind : (EntityKind?)null;
+            var structure = surface.Kind == SurfaceKind.Wall || kind is EntityKind.Column or EntityKind.Stair;
+            var albedo = AlbedoOf(surface);
+            var role = structure ? FaceRole.Cut : surface.Kind is SurfaceKind.Shade or SurfaceKind.Emitter ? FaceRole.Glow : FaceRole.Solid;
+            foreach (var (from, to) in SectionCut.Spans(p.Polygon, s))
+            {
+                Cap(SectionCut.At(s, from), SectionCut.At(s, to), p.Y0, p.Y1, role, albedo, surface.Entity, structure ? -1 : MaterialOf(surface));
+            }
+        }
+        if (SectionCut.Extent(scene.Project, s) is { } extent)
+        {
+            Cap(SectionCut.At(s, extent.From), SectionCut.At(s, extent.To), -SlabDepth, 0, FaceRole.Cut, Vec3.One * 0.2, -1, -1);
+        }
+
+        var shadows = new List<(Vec2[], double)>();
+        foreach (var (footprint, height) in whole.Shadows)
+        {
+            if (SectionCut.Clip(footprint, s) is { } kept)
+            {
+                shadows.Add((kept, height));
+            }
+        }
+        return new ModelMesh { Faces = faces, Shadows = shadows, Bounds = BoundsOf(faces) };
+    }
+
+    private static Vec3 AlbedoOf(Surface s) =>
+        s.HasTint ? s.Tint : s.Material >= 0 ? Textures.Average(Materials.All[s.Material]) : Vec3.One * 0.7;
+
+    private static (Vec3 Min, Vec3 Max) BoundsOf(IReadOnlyList<MeshFace> faces)
+    {
+        if (faces.Count == 0)
+        {
+            return (new Vec3(-2, 0, -2), new Vec3(2, 2.7, 2));
+        }
+        var min = new Vec3(double.MaxValue, double.MaxValue, double.MaxValue);
+        var max = new Vec3(double.MinValue, double.MinValue, double.MinValue);
+        foreach (var f in faces)
+        {
+            foreach (var v in f.Points)
+            {
+                min = Vec3.Min(min, v);
+                max = Vec3.Max(max, v);
+            }
+        }
+        return (min, max);
+    }
+
     private static ModelMesh Build(RenderScene scene)
     {
         var faces = new List<MeshFace>();
@@ -44,7 +162,7 @@ public sealed class ModelMesh
             {
                 continue;
             }
-            var albedo = s.HasTint ? s.Tint : s.Material >= 0 ? Textures.Average(Materials.All[s.Material]) : Vec3.One * 0.7;
+            var albedo = AlbedoOf(s);
             switch (prim)
             {
                 case PrismPrim p:
@@ -72,22 +190,7 @@ public sealed class ModelMesh
             }
         }
 
-        var min = new Vec3(double.MaxValue, double.MaxValue, double.MaxValue);
-        var max = new Vec3(double.MinValue, double.MinValue, double.MinValue);
-        foreach (var f in faces)
-        {
-            foreach (var v in f.Points)
-            {
-                min = Vec3.Min(min, v);
-                max = Vec3.Max(max, v);
-            }
-        }
-        if (faces.Count == 0)
-        {
-            min = new Vec3(-2, 0, -2);
-            max = new Vec3(2, 2.7, 2);
-        }
-        return new ModelMesh { Faces = faces, Shadows = shadows, Bounds = (min, max) };
+        return new ModelMesh { Faces = faces, Shadows = shadows, Bounds = BoundsOf(faces) };
     }
 
     private static int MaterialOf(Surface s) => s.HasTint ? -1 : s.Material;

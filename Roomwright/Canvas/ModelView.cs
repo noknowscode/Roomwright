@@ -316,7 +316,93 @@ public sealed partial class ModelView : UserControl
         return scene;
     }
 
-    private RenderScene CurrentScene => SceneFor(Vm.Document, _pose);
+    // A section shows the walls beyond at full height, so the dollhouse cutaway stays off.
+    private RenderScene CurrentScene => SceneFor(Vm.Document, _pose, cutaway: ActiveSection is null);
+
+    // ── Section ────────────────────────────────────────────────────────────
+
+    /// <summary>True while the 3D view shows the project's section cut. Orbiting keeps it; framing a view ends it.</summary>
+    public bool SectionView
+    {
+        get => _sectionView;
+        private set
+        {
+            if (_sectionView != value)
+            {
+                _sectionView = value;
+                SectionViewChanged?.Invoke();
+            }
+        }
+    }
+
+    private bool _sectionView;
+
+    public event Action? SectionViewChanged;
+
+    /// <summary>The cut in force: the project's section line while the section view is on.</summary>
+    private SectionLine? ActiveSection => _sectionView ? _vm?.Document.Section : null;
+
+    /// <summary>Flies square-on to the section through the blueprint lens and turns the cut on.</summary>
+    public void ShowSection()
+    {
+        if (_vm is null || Vm.Document.Section is null)
+        {
+            return;
+        }
+        SectionView = true;
+        _followLayout = false;
+        AnimateTo(SectionPose(Vm.Document, Vm.Document.Section));
+    }
+
+    /// <summary>Shows the section now, or once the view has its size when it has just been made visible.</summary>
+    public void ShowSectionWhenReady()
+    {
+        if (ActualWidth > 10 && _pendingFit is null)
+        {
+            ShowSection();
+            return;
+        }
+        _pendingFit = () =>
+        {
+            _framed = true;
+            ShowSection();
+        };
+        LayoutUpdated -= FitAfterLayout;
+        LayoutUpdated += FitAfterLayout;
+    }
+
+    public void EndSection()
+    {
+        if (SectionView)
+        {
+            SectionView = false;
+            Redraw();
+        }
+    }
+
+    /// <summary>Looking along the section, level with its middle, framing the cut extent, the slab and the level string.</summary>
+    private CameraPose SectionPose(Project doc, SectionLine s)
+    {
+        var extent = SectionCut.Extent(doc, s) ?? (0, s.A.DistanceTo(s.B));
+        var middle = SectionCut.At(s, (extent.From + extent.To) / 2);
+        var top = Math.Max(doc.Walls.Length == 0 ? doc.DefaultWallHeight : doc.Walls.Max(w => w.Height),
+            SectionCut.Levels(doc, s).Max(l => l.Height));
+        var bottom = -ModelMesh.SlabDepth;
+        // The eye sits behind the cut and looks along Looking (plan Y is world Z).
+        var yaw = Math.Atan2(-s.Looking.X, -s.Looking.Y);
+        // Fit in pixels: the level labels are a fixed size on screen, left of the level line, which
+        // stands a gap beyond the building's left end. The whole group is centred.
+        const double labelPx = 120, padPx = 32;
+        const double levelGap = ModelPainter.SectionLevelGap;
+        var w = Math.Max(200, ActualWidth);
+        var h = Math.Max(150, ActualHeight);
+        var span = extent.To - extent.From + levelGap;
+        var pxPerMetre = Math.Max(1, Math.Min((w - labelPx - 2 * padPx) / span, (h - 2 * padPx) / (top - bottom)));
+        var right = new Vec2(Math.Cos(yaw), -Math.Sin(yaw));
+        var centre = middle - right * (labelPx / 2 / pxPerMetre + levelGap / 2);
+        var pose = new CameraPose(new Vec3(centre.X, (top + bottom) / 2, centre.Y), 1, yaw, 0, BlueprintFov);
+        return WithDistanceFor(pose, h / pxPerMetre);
+    }
 
     public void Redraw()
     {
@@ -336,8 +422,14 @@ public sealed partial class ModelView : UserControl
         {
             _handle = GizmoHandle.None;
         }
+        if (_sectionView && Vm.Document.Section is null)
+        {
+            // The line was removed or undone away: the view goes back to the whole model.
+            SectionView = false;
+        }
+        var section = ActiveSection;
         var light = LightFade;
-        var sunPath = _style == ModelStyle.Blueprint && light > 0 && ActualWidth > 10 ? SunPath.For(Vm.Document) : null;
+        var sunPath = _style == ModelStyle.Blueprint && light > 0 && ActualWidth > 10 && section is null ? SunPath.For(Vm.Document) : null;
         // Only a settled diagram takes the pointer; one fading in or out is just drawn.
         _sunPath = ShowsSunPath && light >= 1 ? sunPath : null;
         if (_sunPath is null)
@@ -348,7 +440,8 @@ public sealed partial class ModelView : UserControl
             selected, Index(_hover), ghost, conflict, FrameAspect, Style: _style, Finish: _finish, FinishUniform: _finishUniform,
             Gizmo: _gizmo, ActiveHandle: _handle, Sunlight: light,
             SunPath: sunPath is null ? null : sunPath with { Hover = _sunHover, Active = _mode == Mode.Sun, Opacity = light },
-            HighlightMaterial: Vm.HighlightMaterialId is { } m && Materials.Exists(m) ? Materials.IndexOf(m) : -1));
+            HighlightMaterial: Vm.HighlightMaterialId is { } m && Materials.Exists(m) ? Materials.IndexOf(m) : -1,
+            Section: section, Levels: section is null ? null : SectionCut.Levels(Vm.Document, section)));
     }
 
     private static int IndexOf(RenderScene scene, Entity e)
@@ -492,6 +585,7 @@ public sealed partial class ModelView : UserControl
         {
             return;
         }
+        SectionView = false;
         var pose = OverviewPose(_framed && animate ? _pose.Yaw : 0.62);
         if (animate) AnimateTo(pose); else SetPose(pose);
         _followLayout = true;
@@ -505,6 +599,7 @@ public sealed partial class ModelView : UserControl
         {
             return;
         }
+        SectionView = false;
         _followLayout = false;
         var (minX, minY, maxX, maxY) = Polygon.Bounds(room.Polygon);
         var c = room.LabelPoint;
@@ -632,6 +727,20 @@ public sealed partial class ModelView : UserControl
     {
         var scene = CurrentScene;
         var ray = RayAt(p);
+        if (ActiveSection is { } s)
+        {
+            // What lies in front of the cut is not there: start the ray where it crosses the plane.
+            var side = SectionCut.Side(s, ray.Origin.ToPlan());
+            var rate = Vec2.Dot(ray.Dir.ToPlan(), s.Looking);
+            if (side < 0)
+            {
+                if (rate <= 1e-9)
+                {
+                    return null;
+                }
+                ray = ray with { Origin = ray.Origin + ray.Dir * (-side / rate + 1e-4) };
+            }
+        }
         if (!scene.Trace(ray, 1e9, out var hit) || hit.Prim is null || hit.Prim.Surface.Entity < 0)
         {
             return null;

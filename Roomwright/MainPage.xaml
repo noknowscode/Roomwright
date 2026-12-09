@@ -115,6 +115,9 @@
                 <Button x:Name="EyeLevelButton" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Stand in the selected room (or the largest)">
                   <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE7B3;" FontSize="13" /><TextBlock Text="Eye level" FontSize="12" /></StackPanel>
                 </Button>
+                <Button x:Name="SectionButton" Visibility="Collapsed" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Look square-on at section A–A, cut through the model">
+                  <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8C6;" FontSize="13" /><TextBlock x:Name="SectionButtonText" Text="Section" FontSize="12" /></StackPanel>
+                </Button>
                 <Button x:Name="LastRenderButton" Visibility="Collapsed" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Show the latest render">
                   <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE7C3;" FontSize="13" /><TextBlock Text="Latest render" FontSize="12" /></StackPanel>
                 </Button>

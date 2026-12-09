@@ -33,7 +33,9 @@ public sealed record ModelFrame(
     GizmoHandle ActiveHandle = GizmoHandle.None,
     double Sunlight = 0,
     SunPath? SunPath = null,
-    int HighlightMaterial = -1);
+    int HighlightMaterial = -1,
+    SectionLine? Section = null,
+    IReadOnlyList<SectionLevel>? Levels = null);
 
 /// <summary>
 /// The 3D preview: a painter's-algorithm renderer over the scene the path tracer uses. Flat shading
@@ -84,7 +86,7 @@ public sealed class ModelPainter : IDisposable
             return;
         }
         var cam = new Camera(f.Pose, width / height, f.StraightVerticals);
-        var mesh = ModelMesh.For(f.Scene);
+        var mesh = ModelMesh.For(f.Scene, f.Section);
         var blueprint = f.Style == ModelStyle.Blueprint;
         // Blueprint faces mix the clay model under studio light with the finishes under the scheme's
         // light, by each face's share of the Furnish ↔ Refine sweep. Settled, only one is needed.
@@ -172,6 +174,8 @@ public sealed class ModelPainter : IDisposable
             DrawSunlight(c, f, cam, Project, ppm, t);
             DrawGroundContact(c, f, cam, mesh, Project, ppm, t);
         }
+
+        DrawSectionLevels(c, f, cam, Project, t);
 
         if (blueprint)
         {
@@ -310,6 +314,78 @@ public sealed class ModelPainter : IDisposable
         return new SKPoint((a.X + b.X) / 2, (a.Y + b.Y) / 2);
     }
 
+    /// <summary>Structure the section cuts, in solid poché like the plan's walls; a selected piece takes an ink tint.</summary>
+    private void DrawCut(SKCanvas c, ModelFrame f, MeshFace face, CanvasTheme t)
+    {
+        var color = face.Entity >= 0 && face.Entity == f.SelectedEntity ? CanvasTheme.Mix(t.Poche, t.Primary, 0.4) : t.Poche;
+        _fill.Color = color;
+        c.DrawPath(_path, _fill);
+        // The seam closes the hairline gaps between neighbouring caps.
+        _seam.Color = color;
+        c.DrawPath(_path, _seam);
+    }
+
+    /// <summary>How far beyond the cut's left end the level string stands, in metres.</summary>
+    public const double SectionLevelGap = 0.55;
+
+    /// <summary>
+    /// The section's level string: a vertical dimension line beyond the cut's left end on screen, a 45°
+    /// tick and an extension line at each level, and the level in metres above the floor.
+    /// </summary>
+    private void DrawSectionLevels(SKCanvas c, ModelFrame f, Camera cam, Func<Vec3, SKPoint> project, CanvasTheme t)
+    {
+        if (f.Section is not { } s || f.Levels is not { Count: > 1 } levels || SectionCut.Extent(f.Scene.Project, s) is not { } extent)
+        {
+            return;
+        }
+        SKPoint? P(Vec2 plan, double y) => cam.ToView(new Vec3(plan.X, y, plan.Y)) is { Z: > 0.05 } v ? project(v) : null;
+        var a = SectionCut.At(s, extent.From);
+        var b = SectionCut.At(s, extent.To);
+        if (P(a, 0) is not { } pa || P(b, 0) is not { } pb)
+        {
+            return;
+        }
+        var (end, other) = pa.X <= pb.X ? (a, b) : (b, a);
+        var outward = (end - other).Normalized();
+        var line = end + outward * SectionLevelGap;
+        if (P(line, levels[0].Height) is not { } bottom || P(line, levels[^1].Height) is not { } top)
+        {
+            return;
+        }
+
+        var ink = t.OnSurfaceVariant;
+        _edge.PathEffect = null;
+        _edge.Color = ink;
+        _edge.StrokeWidth = 1.2f;
+        c.DrawLine(bottom, top, _edge);
+        using var font = new SKFont(CanvasTheme.Mono, 10.5f);
+        var metrics = font.Metrics;
+        var lastLabel = float.MaxValue;
+        foreach (var level in levels)
+        {
+            if (P(end + outward * 0.08, level.Height) is not { } from || P(line, level.Height) is not { } at)
+            {
+                continue;
+            }
+            _edge.Color = CanvasTheme.WithAlpha(ink, 0.4);
+            _edge.StrokeWidth = 1;
+            c.DrawLine(from, Beyond(from, at, 4), _edge);
+            _edge.Color = ink;
+            _edge.StrokeWidth = 1.5f;
+            c.DrawLine(at.X - 3.5f, at.Y + 3.5f, at.X + 3.5f, at.Y - 3.5f, _edge);
+            // Levels closer on screen than a line of text keep their tick and lose their label.
+            if (Math.Abs(lastLabel - at.Y) < 13)
+            {
+                continue;
+            }
+            lastLabel = at.Y;
+            var value = level.Height < 0.005 ? "±0.00" : $"+{level.Height:0.00}";
+            _fill.Shader = null;
+            _fill.Color = ink;
+            c.DrawText($"{value} {level.Name}", at.X - 9, at.Y - (metrics.Ascent + metrics.Descent) / 2, SKTextAlign.Right, font, _fill);
+        }
+    }
+
     private static SKPoint Beyond(SKPoint from, SKPoint to, float extra)
     {
         var dx = to.X - from.X;
@@ -412,6 +488,11 @@ public sealed class ModelPainter : IDisposable
     {
         var face = p.Face;
         Polygon(p.Points);
+        if (face.Role == FaceRole.Cut)
+        {
+            DrawCut(c, f, face, t);
+            return;
+        }
         SKColor color;
         if (face.Role == FaceRole.WallTop)
         {
@@ -616,6 +697,11 @@ public sealed class ModelPainter : IDisposable
     {
         var face = p.Face;
         Polygon(p.Points);
+        if (face.Role == FaceRole.Cut)
+        {
+            DrawCut(c, f, face, t);
+            return;
+        }
         if (face.Role == FaceRole.Glass)
         {
             _fill.Color = CanvasTheme.WithAlpha(CanvasTheme.Mix(t.Primary, t.Surface, 0.8), 0.2);
