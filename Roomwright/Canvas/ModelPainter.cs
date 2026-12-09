@@ -26,7 +26,9 @@ public sealed record ModelFrame(
     double? FrameAspect = null,
     bool Transparent = false,
     ModelStyle Style = ModelStyle.Shaded,
-    bool Clay = false);
+    bool Clay = false,
+    ModelGizmo? Gizmo = null,
+    GizmoHandle ActiveHandle = GizmoHandle.None);
 
 /// <summary>
 /// The 3D preview: a painter's-algorithm renderer over the scene the path tracer uses. Flat shading
@@ -158,6 +160,10 @@ public sealed class ModelPainter : IDisposable
         if (blueprint)
         {
             DrawBlueprintOverlay(c, f, cam, Project, t);
+            if (f.Gizmo is { } gizmo)
+            {
+                DrawGizmo(c, gizmo, f.ActiveHandle, cam, Project, t);
+            }
         }
 
         if (f.FrameAspect is { } aspect)
@@ -222,6 +228,123 @@ public sealed class ModelPainter : IDisposable
         {
             DrawDoorSwing(c, cam, project, wall, door, t);
         }
+    }
+
+    /// <summary>
+    /// Dimension strings and handles for the selection: width in ink with a filled pill, height in
+    /// pencil with a paper pill and a grip (it drags), white handles that fill with ink when active.
+    /// </summary>
+    private void DrawGizmo(SKCanvas c, ModelGizmo g, GizmoHandle active, Camera cam, Func<Vec3, SKPoint> project, CanvasTheme t)
+    {
+        SKPoint? P(Vec3 w) => cam.ToView(w) is { Z: > 0.05 } v ? project(v) : null;
+        using var font = new SKFont(CanvasTheme.MonoMedium, ModelGizmo.PillFontSize);
+
+        var pencil = t.OnSurfaceVariant;
+        if (DrawDimensionLine(c, g.Width, P, t.Primary) is { } wmid)
+        {
+            DrawPill(c, font, g.Width.Label, wmid, t.Primary, t.OnPrimary, filled: true, grip: false, active: false, t);
+        }
+        if (DrawDimensionLine(c, g.Height, P, active == GizmoHandle.Height ? t.Primary : pencil) is { } hmid)
+        {
+            DrawPill(c, font, g.Height.Label, hmid, active == GizmoHandle.Height ? t.Primary : pencil, t.Surface, filled: false, grip: true, active: active == GizmoHandle.Height, t);
+        }
+        DrawHandle(c, P(g.StartHandle), active == GizmoHandle.WidthStart, t);
+        DrawHandle(c, P(g.EndHandle), active == GizmoHandle.WidthEnd, t);
+    }
+
+    /// <summary>Draws extension lines, the dimension line and 45° ticks; returns the label's centre.</summary>
+    private SKPoint? DrawDimensionLine(SKCanvas c, GizmoDimension d, Func<Vec3, SKPoint?> p, SKColor ink)
+    {
+        if (p(d.A) is not { } a || p(d.B) is not { } b)
+        {
+            return null;
+        }
+        _edge.PathEffect = null;
+        _edge.StrokeWidth = 1;
+        _edge.Color = CanvasTheme.WithAlpha(ink, 0.4);
+        if (p(d.FromA) is { } fa)
+        {
+            c.DrawLine(fa, Beyond(fa, a, 4), _edge);
+        }
+        if (p(d.FromB) is { } fb)
+        {
+            c.DrawLine(fb, Beyond(fb, b, 4), _edge);
+        }
+        _edge.Color = ink;
+        _edge.StrokeWidth = 1.2f;
+        c.DrawLine(a, b, _edge);
+        var dx = b.X - a.X;
+        var dy = b.Y - a.Y;
+        var len = MathF.Sqrt(dx * dx + dy * dy);
+        if (len < 1)
+        {
+            return null;
+        }
+        var ux = dx / len;
+        var uy = dy / len;
+        var tx = (ux - uy) * 0.7071f * 5;
+        var ty = (uy + ux) * 0.7071f * 5;
+        _edge.StrokeWidth = 1.5f;
+        c.DrawLine(a.X - tx, a.Y - ty, a.X + tx, a.Y + ty, _edge);
+        c.DrawLine(b.X - tx, b.Y - ty, b.X + tx, b.Y + ty, _edge);
+        return new SKPoint((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+    }
+
+    private static SKPoint Beyond(SKPoint from, SKPoint to, float extra)
+    {
+        var dx = to.X - from.X;
+        var dy = to.Y - from.Y;
+        var len = MathF.Sqrt(dx * dx + dy * dy);
+        return len < 1e-3f ? to : new SKPoint(to.X + dx / len * extra, to.Y + dy / len * extra);
+    }
+
+    private void DrawPill(SKCanvas c, SKFont font, string label, SKPoint centre, SKColor ink, SKColor paper, bool filled, bool grip, bool active, CanvasTheme t)
+    {
+        var w = ModelGizmo.PillWidth(label, grip);
+        var h = ModelGizmo.PillHeight;
+        var r = SKRect.Create(centre.X - w / 2, centre.Y - h / 2, w, h);
+        _fill.Shader = null;
+        _fill.Color = filled ? ink : paper;
+        c.DrawRoundRect(r, h / 2, h / 2, _fill);
+        if (!filled)
+        {
+            _edge.PathEffect = null;
+            _edge.Color = active ? ink : t.Outline;
+            _edge.StrokeWidth = active ? 1.5f : 1;
+            c.DrawRoundRect(r, h / 2, h / 2, _edge);
+        }
+        var text = filled ? paper : t.OnSurface;
+        var x = r.Left + 8;
+        if (grip)
+        {
+            // An up/down grip: two small chevrons, drawn so no glyph can fall back to a missing box.
+            _edge.Color = active ? ink : t.OnSurfaceVariant;
+            _edge.StrokeWidth = 1.3f;
+            var gx = x + 3.5f;
+            c.DrawLine(gx - 3, centre.Y - 2.5f, gx, centre.Y - 5.5f, _edge);
+            c.DrawLine(gx, centre.Y - 5.5f, gx + 3, centre.Y - 2.5f, _edge);
+            c.DrawLine(gx - 3, centre.Y + 2.5f, gx, centre.Y + 5.5f, _edge);
+            c.DrawLine(gx, centre.Y + 5.5f, gx + 3, centre.Y + 2.5f, _edge);
+            x += ModelGizmo.GripWidth;
+        }
+        _fill.Color = text;
+        font.GetFontMetrics(out var m);
+        c.DrawText(label, x, centre.Y - (m.Ascent + m.Descent) / 2, SKTextAlign.Left, font, _fill);
+    }
+
+    private void DrawHandle(SKCanvas c, SKPoint? at, bool active, CanvasTheme t)
+    {
+        if (at is not { } p)
+        {
+            return;
+        }
+        _fill.Shader = null;
+        _fill.Color = active ? t.Primary : t.Surface;
+        c.DrawCircle(p, ModelGizmo.HandleRadius, _fill);
+        _edge.PathEffect = null;
+        _edge.Color = t.Primary;
+        _edge.StrokeWidth = 1.5f;
+        c.DrawCircle(p, ModelGizmo.HandleRadius, _edge);
     }
 
     /// <summary>The door's swing on the floor, as the plan draws it: the open leaf and its arc, dashed.</summary>

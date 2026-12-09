@@ -59,7 +59,14 @@ public sealed partial class ModelView : UserControl
     private bool _framed;
     private Action? _pendingFit;
 
-    private enum Mode { None, Orbit, Pan, MoveItem }
+    private ModelGizmo? _gizmo;
+    private GizmoHandle _handle;
+    private Vec2 _resizeGrab;
+    private double _heightOriginal;
+    private (double X, double Y) _heightPixelsPerMetre;
+    private InputSystemCursorShape _cursor = InputSystemCursorShape.Arrow;
+
+    private enum Mode { None, Orbit, Pan, MoveItem, ResizeWidth, ResizeHeight }
 
     public ModelView()
     {
@@ -75,7 +82,15 @@ public sealed partial class ModelView : UserControl
         PointerMoved += OnMoved;
         PointerReleased += OnReleased;
         PointerCanceled += (_, _) => EndDrag(commit: false);
-        PointerExited += (_, _) => { if (_mode == Mode.None && _hover is not null) { _hover = null; Redraw(); } };
+        PointerExited += (_, _) =>
+        {
+            if (_mode == Mode.None && (_hover is not null || _handle != GizmoHandle.None))
+            {
+                _hover = null;
+                _handle = GizmoHandle.None;
+                Redraw();
+            }
+        };
         PointerWheelChanged += OnWheel;
         DoubleTapped += OnDoubleTapped;
         SizeChanged += (_, _) =>
@@ -236,8 +251,15 @@ public sealed partial class ModelView : UserControl
         var selected = Vm.Selection is { } s ? Index(new Entity(s.Kind, s.Id)) : -1;
         var ghost = IndexOf(scene, new Entity(EntityKind.Item, "ghost"));
         var conflict = ghost >= 0 && Vm.Document.FindItem("ghost") is { } g && Furniture.Find(g.CatalogId) is { Placement: Placement.Floor } && Snapper.OverlapsWalls(g, PlanModel.For(Vm.Committed));
+        _gizmo = _style == ModelStyle.Blueprint && Vm.Tool == Tool.Select && ActualWidth > 10
+            ? ModelGizmo.For(Vm.Document, Vm.Selection, ViewCamera(), ActualHeight / Framing(_pose), w => ToScreen(w)?.X ?? 0)
+            : null;
+        if (_gizmo is null)
+        {
+            _handle = GizmoHandle.None;
+        }
         _surface.Show(new ModelFrame(scene, _pose, Straight, CanvasTheme.Current(ActualTheme == ElementTheme.Dark),
-            selected, Index(_hover), ghost, conflict, FrameAspect, Style: _style, Clay: _clay));
+            selected, Index(_hover), ghost, conflict, FrameAspect, Style: _style, Clay: _clay, Gizmo: _gizmo, ActiveHandle: _handle));
     }
 
     private static int IndexOf(RenderScene scene, Entity e)
@@ -375,10 +397,59 @@ public sealed partial class ModelView : UserControl
 
     // ── Picking ────────────────────────────────────────────────────────────
 
-    private Ray RayAt(Point p)
+    private Camera ViewCamera() => new(_pose, ActualWidth / Math.Max(1, ActualHeight), Straight);
+
+    private Ray RayAt(Point p) => ViewCamera().RayAt(p.X / ActualWidth * 2 - 1, 1 - p.Y / ActualHeight * 2);
+
+    /// <summary>Where a world point lands in the view, or null when it is behind the camera.</summary>
+    private Point? ToScreen(Vec3 world)
     {
-        var cam = new Camera(_pose, ActualWidth / Math.Max(1, ActualHeight), Straight);
-        return cam.RayAt(p.X / ActualWidth * 2 - 1, 1 - p.Y / ActualHeight * 2);
+        var cam = ViewCamera();
+        var v = cam.ToView(world);
+        if (v.Z < 0.05)
+        {
+            return null;
+        }
+        var (x, y) = cam.ViewToNdc(v);
+        return new Point((x + 1) * 0.5 * ActualWidth, (1 - y) * 0.5 * ActualHeight);
+    }
+
+    /// <summary>The gizmo handle under <paramref name="p"/>: a width handle, or the height pill (it drags).</summary>
+    private GizmoHandle HitHandle(Point p)
+    {
+        if (_gizmo is not { } g)
+        {
+            return GizmoHandle.None;
+        }
+        static bool Near(Point? a, Point b, double r) => a is { } q && (q.X - b.X) * (q.X - b.X) + (q.Y - b.Y) * (q.Y - b.Y) <= r * r;
+        if (Near(ToScreen(g.EndHandle), p, ModelGizmo.HandleHitRadius))
+        {
+            return GizmoHandle.WidthEnd;
+        }
+        if (Near(ToScreen(g.StartHandle), p, ModelGizmo.HandleHitRadius))
+        {
+            return GizmoHandle.WidthStart;
+        }
+        if (ToScreen(g.Height.A) is { } a && ToScreen(g.Height.B) is { } b)
+        {
+            var half = ModelGizmo.PillWidth(g.Height.Label, grip: true) / 2 + 4;
+            var cx = (a.X + b.X) / 2;
+            var cy = (a.Y + b.Y) / 2;
+            if (Math.Abs(p.X - cx) <= half && Math.Abs(p.Y - cy) <= ModelGizmo.PillHeight / 2 + 4)
+            {
+                return GizmoHandle.Height;
+            }
+        }
+        return GizmoHandle.None;
+    }
+
+    private void SetCursor(InputSystemCursorShape shape)
+    {
+        if (shape != _cursor)
+        {
+            _cursor = shape;
+            ProtectedCursor = InputSystemCursor.Create(shape);
+        }
     }
 
     private (Entity Entity, Hit Hit)? PickAt(Point p)
@@ -447,6 +518,12 @@ public sealed partial class ModelView : UserControl
             return;
         }
 
+        if (_gizmo is { } gizmo && HitHandle(pt.Position) is var handle and not GizmoHandle.None)
+        {
+            BeginResize(gizmo, handle, pt.Position);
+            return;
+        }
+
         switch (Vm.Tool)
         {
             case Tool.Place when Vm.PlacingCatalogId is { } id:
@@ -498,6 +575,28 @@ public sealed partial class ModelView : UserControl
                 SetPose(_pose with { Target = _pose.Target - right * (dx * k) + forward * (dy * k) });
                 return;
             }
+            case Mode.ResizeWidth when _gizmo is { } g:
+            {
+                if (FloorPoint(RayAt(pt), g.BaseY) is { } floor
+                    && ModelGizmo.DragWidth(Vm.Committed, g.Target, _handle, floor + _resizeGrab, Step(e)) is { } doc)
+                {
+                    Vm.Preview(doc);
+                }
+                return;
+            }
+            case Mode.ResizeHeight when _gizmo is { } g:
+            {
+                // Project the pointer's travel onto the height line's direction on screen.
+                var (vx, vy) = _heightPixelsPerMetre;
+                var dx2 = pt.X - _pressPoint.X;
+                var dy2 = pt.Y - _pressPoint.Y;
+                var dh = (dx2 * vx + dy2 * vy) / Math.Max(1e-6, vx * vx + vy * vy);
+                if (ModelGizmo.SetHeight(Vm.Committed, g.Target, _heightOriginal + dh, Step(e)) is { } doc)
+                {
+                    Vm.Preview(doc);
+                }
+                return;
+            }
             case Mode.MoveItem when _dragOriginal is { } original:
             {
                 if (_dragCurrent is null && Math.Abs(pt.X - _pressPoint.X) + Math.Abs(pt.Y - _pressPoint.Y) < 4)
@@ -518,7 +617,18 @@ public sealed partial class ModelView : UserControl
             }
         }
 
-        // Hover feedback.
+        // Hover feedback: handles first, then what a click would pick.
+        var overHandle = HitHandle(pt);
+        if (overHandle != _handle)
+        {
+            _handle = overHandle;
+            Redraw();
+        }
+        if (overHandle != GizmoHandle.None)
+        {
+            SetCursor(overHandle == GizmoHandle.Height ? InputSystemCursorShape.SizeNorthSouth : InputSystemCursorShape.SizeWestEast);
+            return;
+        }
         Entity? hover = null;
         if (Vm.Tool == Tool.Place && Vm.PlacingCatalogId is { } placing)
         {
@@ -539,11 +649,35 @@ public sealed partial class ModelView : UserControl
         {
             hover = en;
         }
+        SetCursor(hover is not null || Vm.Tool == Tool.Paint ? InputSystemCursorShape.Hand : InputSystemCursorShape.Arrow);
         if (hover != _hover)
         {
             _hover = hover;
             Redraw();
         }
+    }
+
+    private static double Step(PointerRoutedEventArgs e) => (e.KeyModifiers & VirtualKeyModifiers.Menu) != 0 ? 0.001 : 0.01;
+
+    private void BeginResize(ModelGizmo g, GizmoHandle handle, Point at)
+    {
+        _handle = handle;
+        if (handle == GizmoHandle.Height)
+        {
+            _mode = Mode.ResizeHeight;
+            _heightOriginal = ModelGizmo.HeightOf(Vm.Committed, g.Target);
+            var a = ToScreen(g.Height.A);
+            var b = ToScreen(g.Height.A + Vec3.UnitY);
+            _heightPixelsPerMetre = a is { } pa && b is { } pb ? (pb.X - pa.X, pb.Y - pa.Y) : (0, -100);
+        }
+        else
+        {
+            _mode = Mode.ResizeWidth;
+            var handleAt = handle == GizmoHandle.WidthEnd ? g.EndHandle : g.StartHandle;
+            var floor = FloorPoint(RayAt(at), g.BaseY) ?? handleAt.ToPlan();
+            _resizeGrab = handleAt.ToPlan() - floor;
+        }
+        Redraw();
     }
 
     private void OnReleased(object sender, PointerRoutedEventArgs e)
@@ -560,6 +694,19 @@ public sealed partial class ModelView : UserControl
 
     private void EndDrag(bool commit)
     {
+        if (_mode is Mode.ResizeWidth or Mode.ResizeHeight && _gizmo is { } g)
+        {
+            var doc = Vm.Document;
+            if (commit && ModelGizmo.Changed(Vm.Committed, doc, g.Target))
+            {
+                Vm.Commit(doc, ModelGizmo.UndoLabel(doc, g.Target, _handle));
+            }
+            else
+            {
+                Vm.CancelPreview();
+            }
+            _handle = GizmoHandle.None;
+        }
         if (_mode == Mode.MoveItem && _dragOriginal is { } original)
         {
             if (commit && _dragCurrent is { } item && item != original)
@@ -650,7 +797,7 @@ public sealed partial class ModelView : UserControl
 
     public bool HandleKey(VirtualKey key)
     {
-        if (key == VirtualKey.Escape && _mode == Mode.MoveItem)
+        if (key == VirtualKey.Escape && _mode is Mode.MoveItem or Mode.ResizeWidth or Mode.ResizeHeight)
         {
             EndDrag(commit: false);
             return true;
