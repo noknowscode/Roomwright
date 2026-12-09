@@ -684,9 +684,44 @@ Thresholds are rules of thumb drawn from published standards, named in the app a
 7. Section cut and section view, then walk mode. Commit each.
 8. Verify, update the README and this addendum, push.
 
+## As built
+
+What shipped differs from the briefs above in these places:
+
+- **Stages and panes:**
+  - The Checks and Test fits pages share the right pane behind a segmented switch, so each gets the full height.
+  - At 1024 wide the layer bar keeps its text labels: four short words fit, and icons would need tooltips to read.
+- **Shell drawing:** partitions are drawn lighter than structural walls in Construct and Study only. Furnish and Refine keep one wall fill, so the clay model reads first.
+- **Test fits:**
+  - Generation runs on a background task on desktop, with "Testing layouts…" on the button. The browser has one thread, so there it holds the page until it finishes.
+  - Hovering a card swaps the plan's furniture at once. The 150 ms cross-fade is deferred.
+  - Fitted kitchen runs and plumbed fittings are `Item.Fixed` in the sample and stay put.
+  - Pieces know their own companions (chairs at a table, nightstands at a bed) but not functional relations between rooms or zones.
+- **Parametric rooms:** a width or depth edit moves the whole straight wall line, so every room along it stretches.
+- **Section:**
+  - The line only places the cut plane. The cut runs across the whole model, and the arrows show which side is kept.
+  - The view is fitted in pixels, with room for the level marks on the side away from the cut.
+  - View section from the plan opens Split, so the line and the cut sit side by side.
+  - Cut furniture is capped in its own colour, and only walls, columns and stairs get poché.
+  - The Render stage doesn't show the section.
+- **Walk:**
+  - Adds the wheel to step and the left and right arrows to turn. A drag uses grab semantics: drag right and the view swings left, as if turning the world by hand.
+  - The walk starts about 0.7 m inside the front door. When furniture stands in the way, the start moves along the wall to the spot with the longest clear run ahead.
+  - Distance follows real time, so slow frames don't slow the walk.
+- **Runtime checks:**
+  - Desktop at 1024×768, all passed: the sample checks, locating an issue, a test fit applied and undone, a room width edit with furniture following and undone, and a column and a stair placed and undone.
+  - Desktop walk and theme, all passed: walking from the front door with W and the arrow keys, a double-click route through the bath door, and Esc. The dark theme passed on the Study plan and the section.
+  - The section through the bedroom passed when the section shipped.
+  - WebAssembly, all passed: Study, drawing a section and viewing it, and walking with W.
+  - Not run: wheel stepping. The headless X server doesn't deliver xdotool wheel events to Uno, in walk or orbit alike.
+  - Fixed on the way: at 1024 wide, the furniture inspector clipped "Delete". The first action now reads "Rotate"; the Rotation field above it shows the angle.
+
 ## Unresolved Questions
 
 - Test fits arrange furniture inside the shell you drew; they don't move partition walls. Should a later pass generate partition options (for example, one bedroom against two)?
 - Generated options are kept only until you leave Study. Should options be saved with the project, like schemes?
 - The project is a single storey: a stair leads up through the ceiling, and nothing models the floor above. Is multi-storey in scope?
 - Spatial scanning (LiDAR room capture) isn't part of Roomwright; the shell is drawn. Should a scan import be on the roadmap?
+- The section is one cut. Should a project keep several named sections (A–A, B–B) and show them in the Render stage?
+- Furniture against a wall that moves goes with it, and can run into its neighbours along the wall (the checks flag the overlap). Should the neighbours shuffle along too?
+- Walk mode stands at a fixed 1.6 m. Should it offer a seated or wheelchair eye height (about 1.2 m) for accessibility studies?
