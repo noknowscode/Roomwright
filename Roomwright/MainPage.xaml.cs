@@ -92,7 +92,7 @@ public sealed partial class MainPage : Page
         {
             if (Model.SectionView)
             {
-                Model.FrameAll(animate: true);
+                Model.LeaveSection();
             }
             else
             {

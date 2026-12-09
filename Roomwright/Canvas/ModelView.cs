@@ -287,7 +287,18 @@ public sealed partial class ModelView : UserControl
     public void Attach(EditorViewModel vm)
     {
         _vm = vm;
-        vm.DocumentChanged += Redraw;
+        vm.DocumentChanged += () =>
+        {
+            if (_sectionView && Vm.Document.Section is null)
+            {
+                // The line was removed or undone away: back to the view from before the section.
+                LeaveSection();
+            }
+            else
+            {
+                Redraw();
+            }
+        };
         vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(EditorViewModel.Selection) or nameof(EditorViewModel.Tool) or nameof(EditorViewModel.Stage) or nameof(EditorViewModel.HighlightMaterialId))
@@ -330,12 +341,19 @@ public sealed partial class ModelView : UserControl
             if (_sectionView != value)
             {
                 _sectionView = value;
+                if (!value)
+                {
+                    _beforeSection = null;
+                }
                 SectionViewChanged?.Invoke();
             }
         }
     }
 
     private bool _sectionView;
+
+    /// <summary>The camera from before the section view, to go back to when it ends. Set only while the section is in view.</summary>
+    private (CameraPose Pose, bool FollowLayout)? _beforeSection;
 
     public event Action? SectionViewChanged;
 
@@ -350,6 +368,10 @@ public sealed partial class ModelView : UserControl
             return;
         }
         EndWalk();
+        if (!SectionView)
+        {
+            _beforeSection = (_animationTarget ?? _pose, _followLayout);
+        }
         SectionView = true;
         _followLayout = false;
         AnimateTo(SectionPose(Vm.Document, Vm.Document.Section));
@@ -372,13 +394,29 @@ public sealed partial class ModelView : UserControl
         LayoutUpdated += FitAfterLayout;
     }
 
-    public void EndSection()
+    /// <summary>Turns the cut off and flies back to the view from before the section.</summary>
+    public void LeaveSection()
     {
-        if (SectionView)
+        if (!SectionView)
         {
-            SectionView = false;
-            Redraw();
+            return;
         }
+        var back = PoseBeforeSection(out var follow);
+        SectionView = false;
+        _followLayout = follow;
+        AnimateTo(back);
+    }
+
+    /// <summary>
+    /// Where the camera goes when the section ends: the pose the user had chosen, or the overview from the
+    /// angle it had when the camera was following the layout. Never the section's own side-on angle.
+    /// </summary>
+    private CameraPose PoseBeforeSection(out bool followLayout)
+    {
+        followLayout = _beforeSection is not { FollowLayout: false };
+        return _beforeSection is { FollowLayout: false } b
+            ? WithLens(b.Pose, LensFov)
+            : OverviewPose(_beforeSection?.Pose.Yaw ?? 0.62);
     }
 
     /// <summary>Looking along the section, level with its middle, framing the cut extent, the slab and the level string.</summary>
@@ -411,6 +449,13 @@ public sealed partial class ModelView : UserControl
         {
             return;
         }
+        if (_sectionView && Vm.Document.Section is null)
+        {
+            // The line went (removed or undone) before the document handler could fly back: jump back instead.
+            StopAnimation();
+            _pose = PoseBeforeSection(out _followLayout);
+            SectionView = false;
+        }
         var scene = CurrentScene;
         int Index(Entity? e) => e is { } x ? IndexOf(scene, x) : -1;
         var selected = Vm.Selection is { } s ? Index(new Entity(s.Kind, s.Id)) : -1;
@@ -422,11 +467,6 @@ public sealed partial class ModelView : UserControl
         if (_gizmo is null)
         {
             _handle = GizmoHandle.None;
-        }
-        if (_sectionView && Vm.Document.Section is null)
-        {
-            // The line was removed or undone away: the view goes back to the whole model.
-            SectionView = false;
         }
         var section = ActiveSection;
         var light = LightFade;
@@ -590,8 +630,10 @@ public sealed partial class ModelView : UserControl
             return;
         }
         EndWalk();
+        // From the section, frame from the angle the camera had before it: the section's own angle is side-on.
+        var yaw = _beforeSection is { } before ? before.Pose.Yaw : _framed && animate ? _pose.Yaw : 0.62;
         SectionView = false;
-        var pose = OverviewPose(_framed && animate ? _pose.Yaw : 0.62);
+        var pose = OverviewPose(yaw);
         if (animate) AnimateTo(pose); else SetPose(pose);
         _followLayout = true;
     }
