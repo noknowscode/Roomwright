@@ -415,3 +415,99 @@ Found while verifying:
 - Ray-cast AO (inside shelves, under overhangs) is a possible later step if the analytic AO reads too simple.
 - A pose framed at one window size is kept when the window shrinks, so the model can be cropped until Fit. Should a resize refit while the user hasn't moved the camera?
 - The 3D gizmo resizes width and height only. Should depth and rotation get 3D handles too?
+
+---
+
+# Addendum: from paper to light (creative direction)
+
+Scope: the whole app's character. Earlier addenda stand; this one decides what Roomwright is *about* and spends boldness in one place.
+
+## Where it stands
+
+An honest read of the build before this pass:
+
+- **The first screen undersells it.** On launch, Construct shows the sample flat at a fraction of the canvas, off-centre, with room labels running into walls. The plan fits on the first size the view gets, before the shell has finished laying out its panes, and never again.
+- **Four stages read as four tabs.** The stepper changes panels; nothing says the project is *maturing*. Construct, Furnish and Refine differ mostly in which form sits in the side panes.
+- **Light, the most emotional variable in a room, is a slider.** Time of day is a form field in the inspector. The 3D view shades by the sun, but you can't see where the sun lands, which is the question a person furnishing a real room asks first.
+- **The "sample board" half of the borrowed world never shipped.** Refine is a wall of swatches (what's possible) with no view of what this scheme *is*. Comparing scheme A with B means flipping the model back and forth.
+- **What works and stays:** the drawing-set palette and type, the dimension string, the blueprint 3D look with its pills and handles, the honest "simulated" labelling, undo everywhere.
+
+## Point of view
+
+**Roomwright takes a home from paper to light.** Each stage adds one layer of reality, and the canvas shows it:
+
+| Stage | Material | What the canvas is |
+|---|---|---|
+| Construct | Paper | Graphite on vellum: the plan |
+| Furnish | Clay | A white massing model on the drafting table |
+| Refine | Light | The model in its finishes, with the day's sun coming through *your* windows |
+| Render | Photograph | The traced image |
+
+The dimension string stays the system's typographic signature (structure). The experiential signature, the moment people remember, is **light**.
+
+## Signature: the sun through your windows
+
+In Refine, sunlight enters through the exterior windows and lies on the floors as warm patches, with the mullions crossing them. Over the model floats a **sun-path diagram**, the solar study architects draw: a ground ring with the compass points and an arc of the day's sun with hour ticks. Drag the brass sun along the arc and the patches sweep across the floors as the hours pass. It answers a real design question (where is the light at 9:00? at 17:00?) by direct manipulation, using a drawing convention from the subject's own world.
+
+Test against the brief: intrinsic (it's the product's own data: your windows, your north, your time of day), legible at 24 px (a dot on an arc), composed at full size (light pools across a whole flat), and it replaces a form field with the thing itself.
+
+## Architecture Brief
+
+- **Module structure:** everything lives in the existing canvas layer. `ModelPainter` gains a sunlight pass and a sun-path overlay; `ModelView` gains a sun gesture beside the gizmo gestures. Core gains one pure function, `SunSky.DirectionAt(time, north)`, which the constructor uses so the sky and the diagram can't drift apart.
+- **State model:** time of day stays where it is (`Scheme.Atmosphere.TimeOfDay`). Dragging previews through `Vm.Preview` and commits one undo step ("Set time of day"), the same path as the gizmo. No new state in the view model.
+- **Frame data:** `ModelFrame` gains `Sunlight` (draw patches), `SunPath` (time, hover/active) and `Reveal` (0..1 progress of the clay↔light sweep). Frames stay immutable records.
+- **Camera framing:** both views follow the layout (refit on resize) until the user pans, zooms or orbits; Fit, Overview or a stage fly-in hands control back. Decision: one rule for both views. Reason: it fixes the launch framing and the narrow-window crop with the same mechanism. Tradeoff: a resize after a deliberate camera move keeps that move, which is the point.
+- **Sample board:** an inspector section built from the scheme's finishes and existing material thumbnails; no new services.
+- **Platform constraints:** CPU Skia drawing on every head; the sunlight pass is a few projected quads per window, clipped to room polygons, so it costs nothing measurable.
+- **Validation:** a unit test pins `DirectionAt` to the sky model; the rest is verified at runtime on desktop (light, dark, 1024×768) and WebAssembly.
+
+## Design Brief
+
+- **Visual direction:** paper, clay, light, photograph. Boldness is spent on light; everything around it stays quiet.
+- **Colour:** no new colours. Light uses the palette's Brass (`Tertiary`) for the sun and its pill, and the sky model's own sun colour for the patches (warm and low at dawn and dusk, near-white at noon), blended with Screen so it brightens what it lands on.
+- **Sunlight patches:** opacity 0.5 × the sun's height factor (fades over the first and last hour of daylight); edge blur from 0.8 to 4 px with zoom; clipped to the room floor; mullion bars and 5 cm frames left dark. None when the sky is overcast or the sun is down.
+- **Sun-path diagram:** ground ring at 1.15 × the model's radius, dashed `Outline` at 1 px, with tick marks at N, E, S and W and an "N" in mono 10. Day arc in `Tertiary` at 1.2 px, alpha 0.7; hour ticks 4 px, labels at 6, 9, 12, 15, 18 in mono 10. Sun: a 7 px brass disc with a 1.5 px `Surface` ring; hover and drag grow it to 8.5 px. Time pill: the gizmo's pill (20 px, mono 11), paper with a brass outline at rest, filled brass while dragging.
+- **Sample board:** the scheme's floor and wall finishes as the two large samples, then fabrics, woods and metals as smaller chips, each with a caption naming where it is used.
+- **Typography:** unchanged ramp. Times and hours are mono, like every number.
+
+## Interaction Brief
+
+- **Flows:**
+  - Furnish → Refine: the clay model takes its finishes in a wave from the sun's side, then the light patches fade in.
+  - Refine: drag the sun; patches, shading and the inspector's time all follow.
+  - Refine → Furnish: the wave runs back to clay.
+- **Input:** hovering the sun shows a hand cursor and grows the disc. Dragging the sun picks the nearest point on the projected arc, in 5-minute steps (Shift: 15 minutes). Release commits; Esc cancels. A click on the model still selects; orbit still works anywhere off the sun.
+- **Empty states:**
+  - No exterior windows: the diagram shows, and the hint says "Add windows to let the sun in."
+  - Sun down: no patches; the pill reads the time and "after sunset".
+- **Loading:** none; every frame is synchronous.
+- **Errors:** none new. Time is clamped to 05:00–21:00.
+- **Motion:**
+  - Clay ↔ light sweep: 480 ms on `EaseInOut`. Each face turns over about 35% of the travel, smoothstepped.
+  - Patches fade in over the last 40% of the sweep.
+  - Reduced motion: a uniform 200 ms crossfade with no wave. The sun drag is direct manipulation and has no easing.
+- **Feedback:** the time pill updates live and turns brass while dragging. The undo toast names the change.
+- **Accessibility:** the inspector's time-of-day slider stays as the keyboard path; the 3D view's automation name is unchanged; nothing is carried by colour alone (the sun is a shape on a ticked arc).
+- **Runtime checks:**
+  - Launch framing at 1440×900 and 1024×768.
+  - Patches at 09:30, 16:15 and 19:30 in the sample.
+  - Sun drag with preview, commit, undo and Esc.
+  - The sweep both ways.
+  - Dark theme.
+  - WebAssembly.
+
+## Implementation Plan
+
+1. Cameras follow the layout until moved (plan and 3D). Commit.
+2. `SunSky.DirectionAt` with a test, and the sunlight pass. Commit.
+3. Sun-path diagram and the sun gesture. Commit.
+4. The clay ↔ light sweep. Commit.
+5. The sample board. Commit.
+6. Verify, update the README and this addendum, push.
+
+## Unresolved Questions
+
+- Should the compass ring's N be draggable to set north, the way the sun sets time?
+- Should finished renders be presented as prints (a caption strip with viewpoint, time, scheme, passes), the photograph stage's own artifact?
+- Should Construct's plan open with a plotter-style draw-in on first launch, or does that delay work?
+- Light patches land on floors only; should low sun also paint the far walls?
