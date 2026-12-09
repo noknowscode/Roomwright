@@ -1169,6 +1169,9 @@ public sealed partial class PlanView : UserControl
     {
         private Vec2 _delta;
 
+        // Pieces against the wall when the drag starts move with it, live.
+        private readonly IReadOnlyList<string> _hugging = Parametric.HuggingItems(view.Vm.Committed, [original]);
+
         public override void Move(Point screen, Vec2 world, bool alt, bool shift)
         {
             var n = original.Normal;
@@ -1178,7 +1181,7 @@ public sealed partial class PlanView : UserControl
                 along = Snapper.RoundTo(along, View.GridStep / 2);
             }
             _delta = n * along;
-            Vm.Preview(Edits.MovePoints(Vm.Committed, [(original.A, original.A + _delta), (original.B, original.B + _delta)]));
+            Vm.Preview(Parametric.Stretch(Vm.Committed, [(original.A, original.A + _delta), (original.B, original.B + _delta)], _hugging, _delta));
             var mid = (original.A + original.B) / 2;
             View._overlay = Math.Abs(along) > 0.005
                 ? new PlanOverlay { Dims = [new Dim(mid, mid + _delta, 0, Units.Dimension(Math.Abs(along)), DimStyle.Live)] }

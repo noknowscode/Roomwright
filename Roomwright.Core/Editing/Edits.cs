@@ -47,17 +47,8 @@ public static class Edits
         return AddWallChain(p, [new(minX, minY), new(maxX, minY), new(maxX, maxY), new(minX, maxY)], closed: true);
     }
 
-    /// <summary>Moves a wall by a delta; walls joined at its ends stretch to follow.</summary>
-    public static Project MoveWall(Project p, string wallId, Vec2 delta)
-    {
-        var wall = p.FindWall(wallId);
-        if (wall is null || delta.Length < 1e-9)
-        {
-            return p;
-        }
-        var moves = new List<(Vec2 From, Vec2 To)> { (wall.A, wall.A + delta), (wall.B, wall.B + delta) };
-        return WallGraph.Normalize(MovePoints(p, moves));
-    }
+    /// <summary>Moves a wall by a delta with the furniture against it; walls joined at its ends stretch to follow.</summary>
+    public static Project MoveWall(Project p, string wallId, Vec2 delta) => Parametric.MoveWall(p, wallId, delta);
 
     /// <summary>Moves a corner: every wall end at <paramref name="from"/> goes to <paramref name="to"/>.</summary>
     public static Project MoveVertex(Project p, Vec2 from, Vec2 to) =>

@@ -249,6 +249,29 @@ public static class Inspector
             new ReadoutField("Perimeter", () => Shape() is { } s ? $"{Units.Dimension(Polygon.Perimeter(s.Polygon))} m" : "—"),
         };
         var sections = new List<InspectorSection> { new("Room", fields) };
+
+        // A rectangular room is parametric: its clear width and depth move one of its walls.
+        var size = Parametric.MeasureRoom(Doc(vm), id);
+        if (size is not null && vm.Stage is Stage.Construct or Stage.Study or Stage.Furnish)
+        {
+            double Measure(RoomAxis axis) => Parametric.MeasureRoom(Doc(vm), id) is { } s ? axis == RoomAxis.Width ? s.Width : s.Depth : 0;
+            var shape = new List<Field>();
+            foreach (var axis in new[] { RoomAxis.Width, RoomAxis.Depth })
+            {
+                var label = axis == RoomAxis.Width ? "Width" : "Depth";
+                if ((axis == RoomAxis.Width ? size.WidthLock : size.DepthLock) is { } why)
+                {
+                    shape.Add(new ReadoutField(label, () => $"{Units.Dimension(Measure(axis))} m"));
+                    shape.Add(new NoteField($"{why}: the {label.ToLowerInvariant()} stays as built."));
+                }
+                else
+                {
+                    shape.Add(new LengthField(label, () => Measure(axis), v => vm.ResizeRoom(id, axis, v), Parametric.MinRoomSize, 30));
+                }
+            }
+            shape.Add(new NoteField("Clear sizes, wall face to wall face. The east or south wall moves, or the opposite one when it is structural; rooms along that wall stretch, and furniture against it goes with it."));
+            sections.Add(new("Size", shape));
+        }
         if (vm.Stage is Stage.Construct or Stage.Study)
         {
             sections.Add(new("Used for", [new UsesField("", () => "", () => R().Uses, v => vm.SetRoomUses(id, v))]));
@@ -262,7 +285,7 @@ public static class Inspector
             ]));
         }
         sections.Add(new("", [new ActionsField([new InspectorAction("Delete room", "", () => vm.DeleteSelectionCommand.Execute(null), true)])]));
-        return new InspectorContent($"room:{id}:{vm.Stage}", room.Name, "Room", sections);
+        return new InspectorContent($"room:{id}:{vm.Stage}:{size?.WidthLock is null}:{size?.DepthLock is null}:{size is null}", room.Name, "Room", sections);
     }
 
     private static InspectorContent ForItem(EditorViewModel vm, Item item)

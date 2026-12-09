@@ -408,6 +408,21 @@ public sealed partial class EditorViewModel : ObservableObject
         }
     }
 
+    /// <summary>Sets a rectangular room's clear width or depth; when it can't, says why and leaves the plan as it is.</summary>
+    public void ResizeRoom(string roomId, RoomAxis axis, double size)
+    {
+        var (doc, problem) = Parametric.ResizeRoom(Committed, roomId, axis, size);
+        if (problem is not null)
+        {
+            ShowToast(problem, null, null);
+        }
+        else if (!ReferenceEquals(doc, Committed))
+        {
+            var name = Committed.FindRoom(roomId)?.Name ?? "room";
+            Commit(doc, $"Set {name} {(axis == RoomAxis.Width ? "width" : "depth")}");
+        }
+    }
+
     /// <summary>Selects what an issue is about and asks the plan to show it.</summary>
     public void Locate(Issue issue)
     {

@@ -295,7 +295,9 @@ public sealed partial class InspectorView : UserControl
         }
 
         // Eight chips in two rows of four: the panel is too narrow for a wrapping row to read as a set.
-        var chips = new Grid { ColumnSpacing = 4, RowSpacing = 4 };
+        // They sit in the same SurfaceVariant well as the other segmented rows, so a checked chip
+        // (Surface fill) shows on both the Surface inspector and the Background study pane.
+        var chips = new Grid { ColumnSpacing = 2, RowSpacing = 2 };
         for (var c = 0; c < 4; c++) chips.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         chips.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         chips.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -311,8 +313,6 @@ public sealed partial class InspectorView : UserControl
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 Padding = new Thickness(2, 0, 2, 0),
                 Height = 26,
-                BorderThickness = new Thickness(1),
-                BorderBrush = Res("OutlineVariantBrush"),
             };
             AutomationProperties.SetName(t, string.IsNullOrEmpty(f.Label) ? RoomUse.Label(use) : $"{f.Label}: {RoomUse.Label(use)}");
             t.Click += (_, _) =>
@@ -342,7 +342,7 @@ public sealed partial class InspectorView : UserControl
         }
         Update();
         _refreshers.Add(Update);
-        panel.Children.Add(chips);
+        panel.Children.Add(new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(3), Background = Res("SurfaceVariantBrush"), Child = chips });
         return panel;
     }
 
