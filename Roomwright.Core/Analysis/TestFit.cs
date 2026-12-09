@@ -19,6 +19,9 @@ public sealed record TestFitOption(
     double LongestRoute,
     IReadOnlyList<string> Moved);
 
+/// <summary>The figures a test-fit card shows, for any layout: issues, usable floor in m², the longest walk from the entrance in m.</summary>
+public readonly record struct TestFitFigures(int Fix, int Review, double UsableFloor, double LongestRoute);
+
 /// <summary>
 /// Test fits: alternative furniture layouts inside the shell you drew, each checked like your own.
 /// For every room the generator tries <see cref="TriesPerRoom"/> arrangements of the movable pieces:
@@ -55,6 +58,18 @@ public static class TestFit
 
         public bool Overlaps(in Shape o) =>
             MinX < o.MaxX && o.MinX < MaxX && MinY < o.MaxY && o.MinY < MaxY && Polygon.ConvexOverlap(Points, o.Points);
+    }
+
+    /// <summary>The card figures for a layout, the generated ones and your own alike.</summary>
+    public static TestFitFigures Measure(Project p)
+    {
+        var issues = Checks.For(p);
+        var study = Study.For(p);
+        return new TestFitFigures(
+            issues.Count(i => i.Severity == Severity.Fix),
+            issues.Count(i => i.Severity == Severity.Review),
+            study.Rooms.Sum(r => r.UsableArea),
+            study.Rooms.Select(r => RouteLength(r.Route)).DefaultIfEmpty(0).Max());
     }
 
     public static IReadOnlyList<TestFitOption> Generate(Project project, int seed = 1, CancellationToken cancel = default)
@@ -159,7 +174,7 @@ public static class TestFit
                 o.Grade.Fix,
                 o.Grade.Review,
                 o.Grade.Usable,
-                Study.For(o.Project).Rooms.Select(r => RouteLength(r.Route)).DefaultIfEmpty(0).Max(),
+                Measure(o.Project).LongestRoute,
                 o.Project.Items.Where(it => project.FindItem(it.Id) is { } before && (before.Position != it.Position || before.Rotation != it.Rotation)).Select(it => it.Id).ToList()))
             .ToList();
     }

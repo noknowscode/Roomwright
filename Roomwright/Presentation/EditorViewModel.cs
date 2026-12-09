@@ -170,6 +170,7 @@ public sealed partial class EditorViewModel : ObservableObject
         OnPropertyChanged(nameof(RedoTip));
         OnPropertyChanged(nameof(SchemeName));
         OnPropertyChanged(nameof(ProjectName));
+        SyncTestFits();
         if (Tool == Tool.Select)
         {
             // The Refine hint depends on the plan: no exterior window, no sun to drag.
@@ -426,6 +427,145 @@ public sealed partial class EditorViewModel : ObservableObject
             }
         }
         LocateRequested?.Invoke(issue);
+    }
+
+    // ── Test fits ───────────────────────────────────────────────────────────
+
+    private (Project Project, IReadOnlyList<TestFitOption> Options)? _fits;
+    private CancellationTokenSource? _fitRun;
+    private Project? _fitRunFor;
+    private int _fitSeed;
+
+    /// <summary>Generated layouts for the committed document; empty once it changes (undo brings them back).</summary>
+    [ObservableProperty] public partial IReadOnlyList<TestFitOption> TestFits { get; set; } = [];
+
+    /// <summary>True from Generate until the options arrive or the run is dropped.</summary>
+    [ObservableProperty] public partial bool IsTestingFits { get; set; }
+
+    /// <summary>True once a run has taken long enough to say so ("Testing layouts…").</summary>
+    [ObservableProperty] public partial bool ShowTestingFits { get; set; }
+
+    /// <summary>True when the last run found nothing at least as good as the current layout.</summary>
+    [ObservableProperty] public partial bool NoBetterFit { get; set; }
+
+    /// <summary>The option shown on the plan while its card is hovered or focused.</summary>
+    [ObservableProperty] public partial TestFitOption? PreviewedFit { get; set; }
+
+    /// <summary>The figures the cards compare against: the committed layout.</summary>
+    public TestFitFigures CurrentFigures => TestFit.Measure(Committed);
+
+    /// <summary>
+    /// Generates test fits for the committed document in the background. Each run uses a new seed, so
+    /// "Try again" gives other arrangements. Editing while it runs drops the run.
+    /// </summary>
+    public async Task GenerateTestFitsAsync()
+    {
+        if (IsTestingFits)
+        {
+            return;
+        }
+        var project = Committed;
+        var seed = ++_fitSeed;
+        var run = new CancellationTokenSource();
+        (_fitRun, _fitRunFor) = (run, project);
+        IsTestingFits = true;
+        NoBetterFit = false;
+        var browser = OperatingSystem.IsBrowser();
+        if (browser)
+        {
+            // WebAssembly runs the work on the UI thread: say so first, and let it paint.
+            ShowTestingFits = true;
+            await Task.Delay(60);
+        }
+        var work = Task.Run(() => TestFit.Generate(project, seed, run.Token), run.Token);
+        try
+        {
+            if (!browser && await Task.WhenAny(work, Task.Delay(150)) != work)
+            {
+                ShowTestingFits = true;
+            }
+            var options = await work;
+            if (ReferenceEquals(project, Committed))
+            {
+                _fits = (project, options);
+                TestFits = options;
+                NoBetterFit = options.Count == 0;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Dropped by an edit: the options would describe a layout that no longer exists.
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
+            ShowToast("Couldn't test layouts", "Try again", () => _ = GenerateTestFitsAsync());
+        }
+        finally
+        {
+            if (_fitRun == run)
+            {
+                (_fitRun, _fitRunFor) = (null, null);
+                IsTestingFits = false;
+                ShowTestingFits = false;
+            }
+            run.Dispose();
+        }
+    }
+
+    /// <summary>Shows an option on the plan and in 3D without committing it; null puts the committed layout back.</summary>
+    public void PreviewTestFit(TestFitOption? option)
+    {
+        if (option is null)
+        {
+            if (PreviewedFit is not null)
+            {
+                PreviewedFit = null;
+                Hint = HintFor(Stage, Tool);
+                CancelPreview();
+            }
+            return;
+        }
+        if (_fits?.Project is { } p && ReferenceEquals(p, Committed) && TestFits.Contains(option))
+        {
+            PreviewedFit = option;
+            Hint = $"Previewing test fit {option.Letter} · {Pieces(option.Moved.Count)} moved · Use this layout keeps it";
+            Preview(option.Project);
+        }
+    }
+
+    public void ApplyTestFit(TestFitOption option)
+    {
+        if (_fits?.Project is not { } p || !ReferenceEquals(p, Committed) || !TestFits.Contains(option))
+        {
+            return;
+        }
+        PreviewedFit = null;
+        Hint = HintFor(Stage, Tool);
+        Selection = null;
+        Commit(option.Project, $"Apply test fit {option.Letter}");
+        ShowToast($"Applied test fit {option.Letter} · {Pieces(option.Moved.Count)} moved", "Undo", () => Undo());
+    }
+
+    private static string Pieces(int n) => n == 1 ? "1 piece" : $"{n} pieces";
+
+    private void SyncTestFits()
+    {
+        if (_fitRun is { } run && !ReferenceEquals(_fitRunFor, Committed))
+        {
+            run.Cancel();
+            (_fitRun, _fitRunFor) = (null, null);
+            IsTestingFits = false;
+            ShowTestingFits = false;
+        }
+        var current = _fits is { } f && ReferenceEquals(f.Project, Committed);
+        TestFits = current ? _fits!.Value.Options : [];
+        NoBetterFit = current && TestFits.Count == 0;
+        if (PreviewedFit is not null && !TestFits.Contains(PreviewedFit))
+        {
+            PreviewedFit = null;
+        }
+        OnPropertyChanged(nameof(CurrentFigures));
     }
 
     // ── Schemes ─────────────────────────────────────────────────────────────

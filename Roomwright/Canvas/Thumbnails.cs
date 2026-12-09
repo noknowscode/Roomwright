@@ -87,6 +87,86 @@ public static class Thumbnails
         return bitmap;
     }
 
+    /// <summary>
+    /// A test fit at card size: rooms on the surface, walls in poché, the pieces that moved in the primary
+    /// colour and the rest in a quiet tint, so the cards compare at a glance. Drawn at <paramref name="scale"/>×.
+    /// </summary>
+    public static ImageSource Layout(Project project, IReadOnlyCollection<string> moved, CanvasTheme theme, int width, int height, int scale = 2)
+    {
+        var plan = Core.Plan.PlanModel.For(project);
+        var walls = Core.Analysis.Study.For(project).Walls;
+        var points = plan.Rooms.SelectMany(r => r.Polygon).Concat(walls.SelectMany(w => w.Shape)).ToList();
+        var (pw, ph) = (width * scale, height * scale);
+        using var surface = SKSurface.Create(new SKImageInfo(pw, ph, SKColorType.Bgra8888, SKAlphaType.Premul));
+        var c = surface.Canvas;
+        c.Clear(SKColors.Transparent);
+        if (points.Count > 0)
+        {
+            var (minX, minY) = (points.Min(v => v.X), points.Min(v => v.Y));
+            var (maxX, maxY) = (points.Max(v => v.X), points.Max(v => v.Y));
+            var pad = 6.0 * scale;
+            var k = Math.Min((pw - 2 * pad) / Math.Max(maxX - minX, 0.1), (ph - 2 * pad) / Math.Max(maxY - minY, 0.1));
+            var ox = (pw - (maxX - minX) * k) / 2 - minX * k;
+            var oy = (ph - (maxY - minY) * k) / 2 - minY * k;
+            SKPath Path(IEnumerable<Vec2> poly)
+            {
+                var path = new SKPath();
+                var first = true;
+                foreach (var v in poly)
+                {
+                    var pt = new SKPoint((float)(v.X * k + ox), (float)(v.Y * k + oy));
+                    if (first)
+                    {
+                        path.MoveTo(pt);
+                        first = false;
+                    }
+                    else
+                    {
+                        path.LineTo(pt);
+                    }
+                }
+                path.Close();
+                return path;
+            }
+
+            using var fill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
+            fill.Color = theme.Surface;
+            foreach (var room in plan.Rooms)
+            {
+                using var path = Path(room.Polygon);
+                c.DrawPath(path, fill);
+            }
+            foreach (var item in project.Items)
+            {
+                if (Core.Catalog.Furniture.Find(item.CatalogId) is not { Placement: Placement.Floor } def)
+                {
+                    continue;
+                }
+                var isMoved = moved.Contains(item.Id);
+                using var path = Path(item.Footprint());
+                if (def.Id == "rug")
+                {
+                    fill.Color = (isMoved ? theme.Primary : theme.OnSurfaceVariant).WithAlpha(28);
+                }
+                else
+                {
+                    fill.Color = isMoved ? theme.Primary.WithAlpha(210) : theme.OnSurfaceVariant.WithAlpha(70);
+                }
+                c.DrawPath(path, fill);
+            }
+            fill.Color = theme.OnSurface;
+            foreach (var w in walls)
+            {
+                using var path = Path(w.Shape);
+                c.DrawPath(path, fill);
+            }
+        }
+        c.Flush();
+        using var image = surface.Snapshot();
+        using var pixmap = image.PeekPixels();
+        return FromBgra(pixmap.GetPixelSpan().ToArray(), pw, ph);
+    }
+
     public static WriteableBitmap FromBgra(byte[] pixels, int width, int height)
     {
         var bitmap = new WriteableBitmap(width, height);
