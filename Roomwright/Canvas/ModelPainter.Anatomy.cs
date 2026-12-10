@@ -151,8 +151,13 @@ public sealed partial class ModelPainter
         c.DrawPath(_path, _fill);
         c.DrawPath(_path, _seam);
 
-        // Finished faces carry colour, so their ink steps back a little.
+        // Finished faces carry colour, so their ink steps back a little, and turns to whichever of
+        // the drawing's two inks reads on that colour: dark on linen, light on a black leather.
         var weight = finish >= 1 ? 0.8 : finish <= 0 ? 1.0 : 1.0 - 0.2 * finish;
+        if (finish > 0 && !selected)
+        {
+            ink = CanvasTheme.Mix(ink, ContrastInk(color, t), finish);
+        }
 
         if (face.Marks is { } marks && _markFade > 0.01)
         {
@@ -183,6 +188,15 @@ public sealed partial class ModelPainter
             return;
         }
         DrawInk(c, p, face, cam, CanvasTheme.WithAlpha(ink, 0.85 * weight), 0.9f, CanvasTheme.WithAlpha(ink, 0.28 * weight), 0.6f);
+    }
+
+    /// <summary>The paper or graphite ink, whichever stands out on <paramref name="fill"/>, blended across mid tones.</summary>
+    private static SKColor ContrastInk(SKColor fill, CanvasTheme t)
+    {
+        var (dark, light) = t.IsDark ? (t.Surface, t.OnSurface) : (t.OnSurface, t.Surface);
+        var lum = (0.2126 * fill.Red + 0.7152 * fill.Green + 0.0722 * fill.Blue) / 255;
+        var x = Math.Clamp((lum - 0.32) / (0.58 - 0.32), 0, 1);
+        return CanvasTheme.Mix(light, dark, x * x * (3 - 2 * x));
     }
 
     /// <summary>
