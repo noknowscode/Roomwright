@@ -9,6 +9,12 @@ public enum PartKind
     Sphere,
     /// <summary>A light-emitting sphere sampled by the renderer (a bulb or globe).</summary>
     Bulb,
+    /// <summary>A line from <see cref="Part.Min"/> to <see cref="Part.Max"/> drawn on the surface of the solid part
+    /// just before it: a seam, a groove, a door gap, piping. Preview only: the path tracer never sees it.</summary>
+    Line,
+    /// <summary>A dot at <see cref="Part.Center"/> on the surface of the solid part just before it: a screw head,
+    /// a rivet, a button. Preview only.</summary>
+    Dot,
 }
 
 [Flags]
@@ -19,6 +25,10 @@ public enum PartFlags
     Shade = 1,
     /// <summary>A bulb the camera can see directly (opal globes).</summary>
     Visible = 2,
+    /// <summary>A small solid only the preview draws (glides, hinges, screws, beads): the path tracer skips it.</summary>
+    Detail = 4,
+    /// <summary>A <see cref="PartKind.Line"/> drawn in the faint ink (stitching, grain, joints between boards).</summary>
+    Faint = 8,
 }
 
 /// <summary>

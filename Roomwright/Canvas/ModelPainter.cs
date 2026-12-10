@@ -42,7 +42,7 @@ public sealed record ModelFrame(
 /// from the scheme's sun and lamps, soft contact shadows under furniture, and hairline edges give the
 /// look of a clean architectural model. Runs on every Skia head with no GPU 3D API.
 /// </summary>
-public sealed class ModelPainter : IDisposable
+public sealed partial class ModelPainter : IDisposable
 {
     private readonly SKPaint _fill = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
     private readonly SKPaint _seam = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.7f };
@@ -57,7 +57,6 @@ public sealed class ModelPainter : IDisposable
     /// <summary>Surface marks (seams, joints, screws) drawn in the last frame, for the frame log.</summary>
     public int LastMarkCount { get; private set; }
     private readonly List<Projected> _list = [];
-    private readonly List<Projected> _hidden = [];
     private readonly SKPathEffect _dash = SKPathEffect.CreateDash([4, 3], 0);
     private readonly List<SKPoint> _dotPoints = [];
     private readonly SKMaskFilter _shadedBlur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 6);
@@ -94,13 +93,12 @@ public sealed class ModelPainter : IDisposable
         var cam = new Camera(f.Pose, width / height, f.StraightVerticals);
         var mesh = ModelMesh.For(f.Scene, f.Section);
         var blueprint = f.Style == ModelStyle.Blueprint;
-        // Blueprint faces mix the clay model under studio light with the finishes under the scheme's
-        // light, by each face's share of the Furnish ↔ Refine sweep. Settled, only one is needed.
-        var light = blueprint && f.Finish <= 0 ? Lighting.Studio(cam) : Lighting.From(f.Scene, lifted: blueprint);
-        var clayLight = blueprint && f.Finish is > 0 and < 1 ? Lighting.Studio(cam) : null;
+        // Clay faces take paper tones; finished faces take their material under the scheme's light.
+        var light = Lighting.From(f.Scene, lifted: blueprint);
         SetSweep(f, cam, mesh);
         // Pixels per metre at the camera target: sets dot pitch and blur sizes so they scale with zoom.
         var ppm = height / (2 * f.Pose.Distance * cam.TanHalf);
+        BeginAnatomy(f, cam, ppm);
 
         SKPoint Project(Vec3 view) =>
             cam.ViewToNdc(view) is var (x, y) ? new SKPoint((float)((x + 1) * 0.5 * width), (float)((1 - y) * 0.5 * height)) : default;
@@ -126,22 +124,15 @@ public sealed class ModelPainter : IDisposable
         }
 
         _list.Clear();
-        _hidden.Clear();
         foreach (var face in mesh.Faces)
         {
             var toEye = cam.Eye - face.Center;
             if (face.Role != FaceRole.Glass && Vec3.Dot(face.Normal, toEye) <= 0)
             {
-                // The far side of the selection shows through as dashed hidden lines.
-                if (blueprint && face.Entity >= 0 && (face.Entity == f.SelectedEntity || face.Entity == f.GhostEntity)
-                    && ClipAndProject(cam, face.Points, Project) is { } hidden)
-                {
-                    _hidden.Add(new Projected { Face = face, Points = hidden });
-                }
                 continue;
             }
             var pts = ClipAndProject(cam, face.Points, Project);
-            if (pts is null)
+            if (pts is null || Tiny(pts))
             {
                 continue;
             }
@@ -166,15 +157,9 @@ public sealed class ModelPainter : IDisposable
                 DrawGroundContact(c, f, cam, mesh, Project, ppm, t);
                 shadowsDrawn = true;
             }
-            if (blueprint)
-            {
-                DrawBlueprintFace(c, f, p, cam, light, clayLight, Project, t);
-            }
-            else
-            {
-                DrawFace(c, f, p, cam, light, t);
-            }
+            DrawAnatomyFace(c, f, p, cam, light, Project, t);
         }
+        LastMarkCount = _marks;
         if (!shadowsDrawn)
         {
             DrawSunPathGround(c, f.SunPath, cam, Project, t);
@@ -210,47 +195,6 @@ public sealed class ModelPainter : IDisposable
     /// </summary>
     private void DrawBlueprintOverlay(SKCanvas c, ModelFrame f, Camera cam, Func<Vec3, SKPoint> project, CanvasTheme t)
     {
-        _edge.PathEffect = _dash;
-        _edge.StrokeWidth = 1;
-        foreach (var p in _hidden)
-        {
-            var conflict = p.Face.Entity == f.GhostEntity && f.GhostConflict;
-            _edge.Color = CanvasTheme.WithAlpha(conflict ? t.Error : t.Primary, 0.55);
-            StrokeEdges(c, p, p.Face, all: false);
-        }
-        foreach (var p in _list)
-        {
-            var e = p.Face.Entity;
-            if (e < 0)
-            {
-                continue;
-            }
-            if (e == f.SelectedEntity)
-            {
-                _edge.Color = t.Primary;
-                _edge.StrokeWidth = 1.5f;
-                _edge.PathEffect = null;
-            }
-            else if (e == f.GhostEntity)
-            {
-                _edge.Color = f.GhostConflict ? t.Error : t.Primary;
-                _edge.StrokeWidth = 1.5f;
-                _edge.PathEffect = f.GhostConflict ? _dash : null;
-            }
-            else if (e == f.HoverEntity)
-            {
-                _edge.Color = CanvasTheme.WithAlpha(t.Primary, 0.55);
-                _edge.StrokeWidth = 1.2f;
-                _edge.PathEffect = null;
-            }
-            else
-            {
-                continue;
-            }
-            StrokeEdges(c, p, p.Face, all: false);
-        }
-        _edge.PathEffect = null;
-
         var doc = f.Scene.Project;
         if (f.SelectedEntity >= 0 && f.SelectedEntity < f.Scene.Entities.Count
             && f.Scene.Entities[f.SelectedEntity] is { Kind: EntityKind.Opening } en
@@ -491,65 +435,6 @@ public sealed class ModelPainter : IDisposable
         _edge.PathEffect = null;
     }
 
-    private void DrawFace(SKCanvas c, ModelFrame f, Projected p, Camera cam, Lighting light, CanvasTheme t)
-    {
-        var face = p.Face;
-        Polygon(p.Points);
-        if (face.Role == FaceRole.Cut)
-        {
-            DrawCut(c, f, face, t);
-            return;
-        }
-        SKColor color;
-        if (face.Role == FaceRole.WallTop)
-        {
-            color = t.IsDark ? CanvasTheme.Mix(t.OnSurface, t.Background, 0.45) : CanvasTheme.Mix(t.OnSurface, t.Background, 0.12);
-        }
-        else
-        {
-            var lin = light.Shade(face.Albedo, face.Normal, face.Center, cam.Eye) + face.Emission * 0.06;
-            if (face.Role == FaceRole.Glow && face.Emission.MaxComponent > 0)
-            {
-                lin = Vec3.Lerp(lin, new Vec3(1, 0.92, 0.78), 0.65);
-            }
-            color = ToColor(lin);
-        }
-
-        var selected = face.Entity >= 0 && face.Entity == f.SelectedEntity;
-        var hovered = face.Entity >= 0 && face.Entity == f.HoverEntity;
-        var ghost = face.Entity >= 0 && face.Entity == f.GhostEntity;
-        if (ghost)
-        {
-            color = CanvasTheme.Mix(color, f.GhostConflict ? t.Error : t.Primary, 0.45);
-        }
-        else if (selected)
-        {
-            color = CanvasTheme.Mix(color, t.Primary, 0.22);
-        }
-
-        if (face.Role == FaceRole.Glass)
-        {
-            _fill.Color = CanvasTheme.WithAlpha(CanvasTheme.Mix(t.Primary, t.Surface, 0.75), 0.22);
-            c.DrawPath(_path, _fill);
-            return;
-        }
-        _fill.Color = color;
-        c.DrawPath(_path, _fill);
-        _seam.Color = color;
-        c.DrawPath(_path, _seam);
-
-        if (face.Edges == 0 && !selected && !hovered && !ghost)
-        {
-            return;
-        }
-        var edgeColor = selected || ghost ? (f.GhostConflict && ghost ? t.Error : t.Primary)
-            : hovered ? CanvasTheme.WithAlpha(t.Primary, 0.7)
-            : CanvasTheme.WithAlpha(CanvasTheme.Mix(color, SKColors.Black, t.IsDark ? 0.45 : 0.32), 0.75);
-        _edge.Color = edgeColor;
-        _edge.StrokeWidth = selected || hovered || ghost ? 1.4f : 0.8f;
-        StrokeEdges(c, p, face, selected || ghost);
-    }
-
     private void DrawGroundContact(SKCanvas c, ModelFrame f, Camera cam, ModelMesh mesh, Func<Vec3, SKPoint> project, double ppm, CanvasTheme t)
     {
         if (f.Style != ModelStyle.Blueprint)
@@ -700,135 +585,18 @@ public sealed class ModelPainter : IDisposable
     /// A face in the blueprint look: soft matte shading, darkening toward the floor on vertical faces,
     /// white highlights on the edges of upward faces and only a faint same-hue line elsewhere.
     /// </summary>
-    private void DrawBlueprintFace(SKCanvas c, ModelFrame f, Projected p, Camera cam, Lighting light, Lighting? clayLight, Func<Vec3, SKPoint> project, CanvasTheme t)
+    /// <summary>True when a projected face is smaller than half a pixel across: it is skipped with its marks.</summary>
+    private static bool Tiny(SKPoint[] pts)
     {
-        var face = p.Face;
-        Polygon(p.Points);
-        if (face.Role == FaceRole.Cut)
+        float x0 = pts[0].X, x1 = x0, y0 = pts[0].Y, y1 = y0;
+        for (var i = 1; i < pts.Length; i++)
         {
-            DrawCut(c, f, face, t);
-            return;
+            x0 = MathF.Min(x0, pts[i].X);
+            x1 = MathF.Max(x1, pts[i].X);
+            y0 = MathF.Min(y0, pts[i].Y);
+            y1 = MathF.Max(y1, pts[i].Y);
         }
-        if (face.Role == FaceRole.Glass)
-        {
-            _fill.Color = CanvasTheme.WithAlpha(CanvasTheme.Mix(t.Primary, t.Surface, 0.8), 0.2);
-            c.DrawPath(_path, _fill);
-            return;
-        }
-
-        SKColor color;
-        if (face.Role == FaceRole.WallTop)
-        {
-            color = t.IsDark ? CanvasTheme.Mix(t.OnSurface, t.Background, 0.2) : CanvasTheme.Mix(t.Surface, SKColors.White, 0.5);
-        }
-        else
-        {
-            var finish = FinishAt(f, face.Center);
-            Vec3 Clay(Lighting l)
-            {
-                var albedo = Vec3.Lerp(ClayAlbedo, face.Albedo, ClayTint);
-                if (face.Role == FaceRole.Floor)
-                {
-                    // A shade below the paper, so rooms read against the ground.
-                    albedo *= ClayFloor;
-                }
-                return l.Shade(albedo, face.Normal, face.Center, cam.Eye);
-            }
-            Vec3 Finished(Lighting l)
-            {
-                var lin = l.Shade(face.Albedo, face.Normal, face.Center, cam.Eye) + face.Emission * 0.06;
-                return face.Role == FaceRole.Glow && face.Emission.MaxComponent > 0 ? Vec3.Lerp(lin, new Vec3(1, 0.92, 0.78), 0.65) : lin;
-            }
-            color = ToColor(finish <= 0 ? Clay(light)
-                : finish >= 1 ? Finished(light)
-                : Vec3.Lerp(Clay(clayLight ?? light), Finished(light), finish));
-        }
-
-        var selected = face.Entity >= 0 && face.Entity == f.SelectedEntity;
-        var ghost = face.Entity >= 0 && face.Entity == f.GhostEntity;
-        if (selected || ghost)
-        {
-            // Translucent ink wash, a touch deeper on the sides so the volume still reads; the overlay
-            // adds the edges.
-            var wash = ghost && f.GhostConflict ? CanvasTheme.Mix(t.Error, t.Surface, 0.72) : t.PrimaryContainer;
-            var ink = ghost && f.GhostConflict ? t.Error : t.Primary;
-            _fill.Color = CanvasTheme.WithAlpha(CanvasTheme.Mix(wash, ink, face.Normal.Y > 0.7 ? 0.04 : 0.14), 0.62);
-            c.DrawPath(_path, _fill);
-            return;
-        }
-
-        // Vertical faces near the floor darken toward it: the floor and the face occlude each other.
-        var vertical = Math.Abs(face.Normal.Y) < 0.2 && face.Role is FaceRole.WallSide or FaceRole.Solid;
-        SKShader? occlusion = null;
-        if (vertical && MinY(face.Points) < FaceOcclusionReach)
-        {
-            // Isolines of height run along the face, so the gradient lines up across neighbouring cells.
-            var along = new Vec3(face.Normal.Z, 0, -face.Normal.X) * 0.5;
-            var v0 = cam.ToView(new Vec3(face.Center.X, 0, face.Center.Z));
-            var v1 = cam.ToView(new Vec3(face.Center.X, 0, face.Center.Z) + along);
-            var v2 = cam.ToView(new Vec3(face.Center.X, FaceOcclusionReach, face.Center.Z));
-            if (v0.Z > 0.05 && v1.Z > 0.05 && v2.Z > 0.05)
-            {
-                var k = t.IsDark ? 0.34 : 0.26;
-                occlusion = AlignedGradient(project(v0), project(v1), project(v2),
-                    [CanvasTheme.Mix(color, SKColors.Black, k), CanvasTheme.Mix(color, SKColors.Black, k * 0.42), CanvasTheme.Mix(color, SKColors.Black, k * 0.12), color],
-                    [0, 0.22f, 0.55f, 1]);
-            }
-        }
-        _fill.Color = color;
-        _fill.Shader = occlusion;
-        _seam.Color = color;
-        _seam.Shader = occlusion;
-        c.DrawPath(_path, _fill);
-        c.DrawPath(_path, _seam);
-        _fill.Shader = null;
-        _seam.Shader = null;
-        occlusion?.Dispose();
-
-        if (f.HighlightMaterial >= 0 && face.Material == f.HighlightMaterial)
-        {
-            // A sample hovered on the board: every surface that wears it takes an ink wash and outline.
-            _fill.Color = CanvasTheme.WithAlpha(t.PrimaryContainer, t.IsDark ? 0.45 : 0.55);
-            c.DrawPath(_path, _fill);
-            _edge.Color = t.Primary;
-            _edge.StrokeWidth = 1.2f;
-            _edge.PathEffect = null;
-            StrokeEdges(c, p, face, all: false);
-            return;
-        }
-
-        var upward = face.Normal.Y > 0.7;
-        if (face.Role is FaceRole.Floor or FaceRole.Rug || face.Edges == 0)
-        {
-            return;
-        }
-        SKColor edgeColor;
-        if (upward)
-        {
-            edgeColor = CanvasTheme.WithAlpha(SKColors.White, t.IsDark ? 0.55 : 0.85);
-            _edge.StrokeWidth = 1.1f;
-        }
-        else
-        {
-            edgeColor = CanvasTheme.WithAlpha(CanvasTheme.Mix(color, SKColors.Black, 0.3), 0.14);
-            _edge.StrokeWidth = 0.8f;
-        }
-        _edge.Color = edgeColor;
-        StrokeEdges(c, p, face, all: false);
-    }
-
-    private void StrokeEdges(SKCanvas c, Projected p, MeshFace face, bool all)
-    {
-        var n = p.Points.Length;
-        // Clipping can change the vertex count; then outline everything.
-        var edges = n == face.Points.Length ? face.Edges : (byte)0xFF;
-        for (var i = 0; i < n; i++)
-        {
-            if ((edges & (1 << i)) != 0 || (all && face.Edges != 0))
-            {
-                c.DrawLine(p.Points[i], p.Points[(i + 1) % n], _edge);
-            }
-        }
+        return x1 - x0 < 0.5f && y1 - y0 < 0.5f;
     }
 
     /// <summary>
@@ -1357,6 +1125,8 @@ public sealed class ModelPainter : IDisposable
         _sunBlur?.Dispose();
         _tightBlur?.Dispose();
         _wideBlur?.Dispose();
+        _ink.Dispose();
+        _rivet.Dispose();
     }
 
     /// <summary>Preview lighting: hemisphere ambient, the scheme's sun as a key light, and lamps as soft point lights.</summary>

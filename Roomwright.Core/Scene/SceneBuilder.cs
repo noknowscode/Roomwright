@@ -335,8 +335,22 @@ public static class SceneBuilder
             var elevation = ItemElevation(item, def, plan);
             var parts = def.Build(item.Width, item.Depth, item.Height);
             var power = def.LightPower * atmosphere.LampIntensity * (atmosphere.LampsOn ? 1 : 0);
+            Prim? host = null;
+            Vec3 World(Vec3 local)
+            {
+                var plan2 = item.LocalToPlan(new Vec2(local.X, local.Z));
+                return new Vec3(plan2.X, elevation + local.Y, plan2.Y);
+            }
             foreach (var part in parts)
             {
+                if (part.Kind is PartKind.Line or PartKind.Dot)
+                {
+                    // A mark rides the solid drawn just before it.
+                    host?.AddMark(part.Kind == PartKind.Dot
+                        ? new SurfaceMark(World(part.Center), World(part.Center), MarkKind.Dot)
+                        : new SurfaceMark(World(part.Min), World(part.Max), part.Flags.HasFlag(PartFlags.Faint) ? MarkKind.Faint : MarkKind.Line));
+                    continue;
+                }
                 var slot = def.Slots.FirstOrDefault(s => s.Name == part.Slot);
                 var matId = slot is null ? "shade" : slot.Editable ? InteriorStyles.ResolveSlot(scheme, item, slot) : slot.DefaultMaterial;
                 var surface = new Surface
@@ -364,7 +378,7 @@ public static class SceneBuilder
                             new(part.Min.X, part.Min.Z), new(part.Max.X, part.Min.Z),
                             new(part.Max.X, part.Max.Z), new(part.Min.X, part.Max.Z),
                         ];
-                        AddPrism(prims, local.Select(item.LocalToPlan).ToArray(), elevation + part.Min.Y, elevation + part.Max.Y, surface);
+                        host = AddPrism(prims, local.Select(item.LocalToPlan).ToArray(), elevation + part.Min.Y, elevation + part.Max.Y, surface);
                         break;
                     }
                     case PartKind.Cylinder:
@@ -378,17 +392,19 @@ public static class SceneBuilder
                             var a = (i + 0.5) * 2 * Math.PI / part.Sides;
                             pts[i] = item.LocalToPlan(new Vec2(c.X + Math.Cos(a) * rx, c.Y + Math.Sin(a) * rz));
                         }
-                        AddPrism(prims, pts, elevation + part.Min.Y, elevation + part.Max.Y, surface);
+                        host = AddPrism(prims, pts, elevation + part.Min.Y, elevation + part.Max.Y, surface);
                         break;
                     }
                     case PartKind.Sphere:
                     {
                         var c = item.LocalToPlan(new Vec2(part.Center.X, part.Center.Z));
-                        prims.Add(new SpherePrim(new Vec3(c.X, elevation + part.Center.Y, c.Y), part.Radius) { Surface = surface });
+                        host = new SpherePrim(new Vec3(c.X, elevation + part.Center.Y, c.Y), part.Radius) { Surface = surface };
+                        prims.Add(host);
                         break;
                     }
                     case PartKind.Bulb:
                     {
+                        host = null;
                         var c = item.LocalToPlan(new Vec2(part.Center.X, part.Center.Z));
                         var center = new Vec3(c.X, elevation + part.Center.Y, c.Y);
                         var r = part.Radius;
@@ -415,6 +431,10 @@ public static class SceneBuilder
                         break;
                     }
                 }
+                if (part.Flags.HasFlag(PartFlags.Detail) && host is not null)
+                {
+                    host.PreviewOnly = true;
+                }
             }
         }
 
@@ -422,7 +442,8 @@ public static class SceneBuilder
         {
             Project = project,
             Prims = prims,
-            Bvh = new Bvh(prims),
+            // Detail parts are for the preview: the tracer and picking work on the solids that matter.
+            Bvh = new Bvh(prims.Where(p => !p.PreviewOnly)),
             Ground = new GroundPrim { Surface = new Surface { Material = Materials.IndexOf("ground"), Kind = SurfaceKind.Ground, Uv = UvMode.Plan } },
             Lights = lights,
             Portals = portals,
@@ -448,11 +469,11 @@ public static class SceneBuilder
         return item.Elevation;
     }
 
-    private static void AddPrism(List<Prim> prims, Vec2[] polygon, double y0, double y1, Surface surface)
+    private static PrismPrim? AddPrism(List<Prim> prims, Vec2[] polygon, double y0, double y1, Surface surface)
     {
         if (y1 - y0 < 1e-4)
         {
-            return;
+            return null;
         }
         var ccw = Polygon.ToCounterClockwise(polygon);
         if (!Polygon.IsConvex(ccw))
@@ -461,6 +482,8 @@ public static class SceneBuilder
             var (minX, minY, maxX, maxY) = Polygon.Bounds(ccw);
             ccw = Polygon.Rectangle(minX, minY, maxX, maxY);
         }
-        prims.Add(new PrismPrim(ccw, y0, y1) { Surface = surface });
+        var prism = new PrismPrim(ccw, y0, y1) { Surface = surface };
+        prims.Add(prism);
+        return prism;
     }
 }

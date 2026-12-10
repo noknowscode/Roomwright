@@ -102,10 +102,31 @@ public struct Aabb
     }
 }
 
+public enum MarkKind : byte
+{
+    /// <summary>A seam, groove or gap in the line ink.</summary>
+    Line,
+    /// <summary>A joint or stitch in the faint ink.</summary>
+    Faint,
+    /// <summary>A screw head, rivet or button at <see cref="SurfaceMark.A"/>.</summary>
+    Dot,
+}
+
+/// <summary>A line or dot drawn on a primitive's surface, in world space. Only the preview draws marks.</summary>
+public readonly record struct SurfaceMark(Vec3 A, Vec3 B, MarkKind Kind);
+
 public abstract class Prim
 {
     public required Surface Surface { get; init; }
     public Aabb Bounds;
+
+    /// <summary>Lines and dots on this primitive's surface (seams, joints, screws), or null.</summary>
+    public List<SurfaceMark>? Marks;
+
+    /// <summary>Drawn by the preview only: small parts the path tracer and picking skip.</summary>
+    public bool PreviewOnly;
+
+    public void AddMark(SurfaceMark mark) => (Marks ??= []).Add(mark);
 
     public abstract bool Intersect(in Ray ray, double tMin, ref double tMax, ref Hit hit);
 }
