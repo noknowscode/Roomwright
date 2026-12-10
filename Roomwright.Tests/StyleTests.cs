@@ -86,7 +86,7 @@ public class StyleTests
         var key = Scheme.RoomFloorKey("r-living");
         p = Edits.SetFinish(p, key, "concrete");
         Assert.That(Edits.FinishOf(p, key, Materials.DefaultFloor), Is.EqualTo("concrete"));
-        Assert.That(Edits.FinishOf(p, Scheme.RoomFloorKey("r-bed"), Materials.DefaultFloor), Is.EqualTo("whitewash-planks"));
+        Assert.That(Edits.FinishOf(p, Scheme.RoomFloorKey("r-bed"), Materials.DefaultFloor), Is.EqualTo("limed-planks"));
     }
 
     [Test]
@@ -105,7 +105,7 @@ public class StyleTests
     {
         var plain = SceneBuilder.Build(SampleProject.Create() with { Schemes = [Scheme.CreateDefault("s", "S")], ActiveSchemeId = "s" });
         var styled = SceneBuilder.Build(Styled("coastal"));
-        var floor = Materials.IndexOf("whitewash-planks");
+        var floor = Materials.IndexOf("limed-planks");
         Assert.That(plain.Prims.Any(pr => pr.Surface.Material == floor), Is.False);
         Assert.That(styled.Prims.Any(pr => pr.Surface.Material == floor), Is.True);
     }

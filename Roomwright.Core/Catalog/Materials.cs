@@ -78,7 +78,7 @@ public static class Materials
         M("marble-tile", "Carrara tile", MaterialGroup.Flooring, "#E9E7E3", 0.15, 0.6, 0, Pattern.Marble, "#9EA2A6"),
         M("slate-tile", "Slate tile", MaterialGroup.Flooring, "#4E5357", 0.55, 0.2, 0, Pattern.Tiles, "#2E3134"),
         M("wool-carpet", "Wool carpet", MaterialGroup.Flooring, "#9C968C", 0.95, 0, 0, Pattern.Boucle, "#857F75"),
-        M("whitewash-planks", "Whitewashed oak", MaterialGroup.Flooring, "#DCD3C4", 0.5, 0.3, 0, Pattern.Planks, "#C2B6A2"),
+        M("limed-planks", "Limed oak", MaterialGroup.Flooring, "#DCD3C4", 0.5, 0.3, 0, Pattern.Planks, "#C2B6A2"),
         M("rustic-planks", "Rustic oak", MaterialGroup.Flooring, "#A27954", 0.55, 0.25, 0, Pattern.WidePlanks, "#775639"),
 
         // Walls
@@ -92,7 +92,7 @@ public static class Materials
         M("oak-slats", "Oak slats", MaterialGroup.Walls, "#B08657", 0.5, 0.2, 0, Pattern.Slats, "#3A2B1E"),
         M("fog", "Fog", MaterialGroup.Walls, "#D3D5D2", 0.9, 0.02, 0, Pattern.Plaster, "#C6C8C4"),
         M("sea-mist", "Sea mist", MaterialGroup.Walls, "#C3D2D5", 0.9, 0.02, 0, Pattern.Plaster, "#B4C4C7"),
-        M("beadboard", "White beadboard", MaterialGroup.Walls, "#EDEAE3", 0.6, 0.15, 0, Pattern.Slats, "#CDC7BC"),
+        M("beadboard", "Beadboard", MaterialGroup.Walls, "#EDEAE3", 0.6, 0.15, 0, Pattern.Slats, "#CDC7BC"),
 
         // Fabrics
         M("linen", "Natural linen", MaterialGroup.Fabric, "#CFC5B4", 0.95, 0, 0, Pattern.Weave, "#BDB29F"),
