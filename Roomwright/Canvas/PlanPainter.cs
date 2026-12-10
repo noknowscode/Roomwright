@@ -295,7 +295,7 @@ public sealed partial class PlanPainter : IDisposable
         var line = ghost ? (conflict ? t.Error : t.Primary) : CanvasTheme.WithAlpha(t.OnSurfaceVariant, 0.95);
         foreach (var part in parts.OrderBy(p => p.Max.Y))
         {
-            if (part.Kind == PartKind.Bulb && !part.Flags.HasFlag(PartFlags.Visible))
+            if (part.IsMark || part.Kind == PartKind.Bulb && !part.Flags.HasFlag(PartFlags.Visible))
             {
                 continue;
             }
@@ -354,8 +354,7 @@ public sealed partial class PlanPainter : IDisposable
         {
             case PartKind.Box:
             {
-                Vec2[] local = [new(part.Min.X, part.Min.Z), new(part.Max.X, part.Min.Z), new(part.Max.X, part.Max.Z), new(part.Min.X, part.Max.Z)];
-                AddPoly(path, local.Select(item.LocalToPlan).ToArray(), cam);
+                AddPoly(path, part.PlanCorners().Select(item.LocalToPlan).ToArray(), cam);
                 return path;
             }
             case PartKind.Cylinder:

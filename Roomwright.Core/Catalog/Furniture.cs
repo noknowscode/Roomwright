@@ -34,12 +34,31 @@ public enum PartFlags
 /// <summary>
 /// One solid of a furniture model, in item-local metres: X across the width, Y up from the item's
 /// elevation, Z across the depth with the front at +Z. Cylinders fill the X/Z extent of the box.
-/// <see cref="Tint"/>, when set, replaces the slot material's colour (book spines).
+/// <see cref="Tint"/>, when set, replaces the slot material's colour (book spines). <see cref="Turn"/>
+/// turns a box about its centre on the plan, in radians (the arms of a five-star chair base).
 /// </summary>
-public readonly record struct Part(PartKind Kind, Vec3 Min, Vec3 Max, string Slot, int Sides = 12, PartFlags Flags = PartFlags.None, Vec3? Tint = null)
+public readonly record struct Part(PartKind Kind, Vec3 Min, Vec3 Max, string Slot, int Sides = 12, PartFlags Flags = PartFlags.None, Vec3? Tint = null, double Turn = 0)
 {
     public Vec3 Center => (Min + Max) * 0.5;
     public double Radius => (Max.X - Min.X) / 2;
+    public bool IsMark => Kind is PartKind.Line or PartKind.Dot;
+
+    /// <summary>The box's four plan corners in item-local X/Z, turned by <see cref="Turn"/>.</summary>
+    public Vec2[] PlanCorners()
+    {
+        Vec2[] c = [new(Min.X, Min.Z), new(Max.X, Min.Z), new(Max.X, Max.Z), new(Min.X, Max.Z)];
+        if (Turn != 0)
+        {
+            var o = new Vec2(Center.X, Center.Z);
+            var (sin, cos) = Math.SinCos(Turn);
+            for (var i = 0; i < 4; i++)
+            {
+                var d = c[i] - o;
+                c[i] = o + new Vec2(d.X * cos - d.Y * sin, d.X * sin + d.Y * cos);
+            }
+        }
+        return c;
+    }
 }
 
 public enum Placement
@@ -74,79 +93,554 @@ public sealed record FurnitureDef(
 }
 
 /// <summary>
-/// The furniture library. Every model is a parametric assembly of simple solids: resizing an item
-/// rebuilds it, so legs keep their thickness while a sofa grows a seat. These are placeholder models
-/// (no product geometry), sized to real-world dimensions.
+/// The furniture library. Every piece is built the way the real thing is made, at the density of a
+/// crafted technical drawing: legs on glides, carcasses with fronts and a 3 mm reveal, pulls on posts,
+/// piping, buttons, board seams and screws. Marks (<see cref="PartKind.Line"/>, <see cref="PartKind.Dot"/>)
+/// follow the solid they lie on; <see cref="PartFlags.Detail"/> solids are drawn by the preview only.
 /// </summary>
 public static class Furniture
 {
     public static readonly IReadOnlyList<string> Categories = ["Seating", "Tables", "Storage", "Beds", "Lighting", "Kitchen & bath", "Décor"];
 
-    private static Part Box(double x0, double x1, double y0, double y1, double z0, double z1, string slot, Vec3? tint = null) =>
-        new(PartKind.Box, new Vec3(x0, y0, z0), new Vec3(x1, y1, z1), slot, Tint: tint);
+    /// <summary>Half the reveal between two fronts: 3 mm in all.</summary>
+    private const double Gap = 0.0015;
 
-    private static Part Cyl(double cx, double cz, double r, double y0, double y1, string slot, int sides = 16, PartFlags flags = PartFlags.None) =>
-        new(PartKind.Cylinder, new Vec3(cx - r, y0, cz - r), new Vec3(cx + r, y1, cz + r), slot, sides, flags);
+    private static readonly (int X, int Z)[] Corners4 = [(-1, -1), (1, -1), (1, 1), (-1, 1)];
 
-    private static Part Sph(double cx, double cy, double cz, double r, string slot) =>
-        new(PartKind.Sphere, new Vec3(cx - r, cy - r, cz - r), new Vec3(cx + r, cy + r, cz + r), slot);
+    private static (double, double) Order(double a, double b) => a < b ? (a, b) : (b, a);
 
-    private static Part Bulb(double cx, double cy, double cz, double r, bool visible = false) =>
-        new(PartKind.Bulb, new Vec3(cx - r, cy - r, cz - r), new Vec3(cx + r, cy + r, cz + r), "light", Flags: visible ? PartFlags.Visible : PartFlags.None);
-
-    private static IEnumerable<Part> Legs(double w, double d, double h, double inset, double size, string slot)
+    private static IEnumerable<double> Steps(double from, double to, int count)
     {
-        var x = w / 2 - inset - size / 2;
-        var z = d / 2 - inset - size / 2;
-        foreach (var (sx, sz) in new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) })
+        for (var i = 1; i < count; i++)
         {
-            yield return Box(sx * x - size / 2, sx * x + size / 2, 0, h, sz * z - size / 2, sz * z + size / 2, slot);
+            yield return from + (to - from) * i / count;
         }
     }
 
+    // ── Shared parts ────────────────────────────────────────────────────────
+
+    /// <summary>A square leg standing on a glide, with a faint line where its foot is chamfered.</summary>
+    private static Rig Leg(Rig r, double cx, double cz, double s, double y1, string slot)
+    {
+        var glide = Math.Min(0.008, y1 * 0.1);
+        r.Detail(cx - s * 0.4, cx + s * 0.4, 0, glide, cz - s * 0.4, cz + s * 0.4, slot);
+        return r.Box(cx - s / 2, cx + s / 2, glide, y1, cz - s / 2, cz + s / 2, slot)
+            .Belt(glide + Math.Min(0.02, (y1 - glide) * 0.15), faint: true);
+    }
+
+    private static void Legs(Rig r, double w, double d, double inset, double s, double y1, string slot)
+    {
+        var x = w / 2 - inset - s / 2;
+        var z = d / 2 - inset - s / 2;
+        foreach (var (sx, sz) in Corners4)
+        {
+            Leg(r, sx * x, sz * z, s, y1, slot);
+        }
+    }
+
+    /// <summary>A bar pull: two posts and a bar standing 26 mm proud of a face at <paramref name="zf"/>,
+    /// facing +Z when <paramref name="dir"/> is 1 and -Z when it is -1. The bar is real; the posts are detail.</summary>
+    private static void Pull(Rig r, double cx, double cy, double zf, int dir, double len, bool vertical, string slot)
+    {
+        const double bar = 0.01, stand = 0.026, post = 0.008, over = 0.012;
+        var (za, zb) = Order(zf, zf + dir * (stand - bar));
+        var (zc, zd) = Order(zf + dir * (stand - bar), zf + dir * stand);
+        if (vertical)
+        {
+            r.Detail(cx - post / 2, cx + post / 2, cy - len / 2, cy - len / 2 + post, za, zb, slot);
+            r.Detail(cx - post / 2, cx + post / 2, cy + len / 2 - post, cy + len / 2, za, zb, slot);
+            r.Box(cx - bar / 2, cx + bar / 2, cy - len / 2 - over, cy + len / 2 + over, zc, zd, slot);
+        }
+        else
+        {
+            r.Detail(cx - len / 2, cx - len / 2 + post, cy - post / 2, cy + post / 2, za, zb, slot);
+            r.Detail(cx + len / 2 - post, cx + len / 2, cy - post / 2, cy + post / 2, za, zb, slot);
+            r.Box(cx - len / 2 - over, cx + len / 2 + over, cy - bar / 2, cy + bar / 2, zc, zd, slot);
+        }
+    }
+
+    private enum Hinge { Left, Right, Drawer, Fixed }
+
+    /// <summary>
+    /// A door or drawer front between <paramref name="zIn"/> (the carcass face) and <paramref name="zOut"/>,
+    /// inset by half the reveal on every side, with a shaker groove (two panels on a tall door) and a pull.
+    /// A door hinged on the left has its pull on the right.
+    /// </summary>
+    private static void Front(Rig r, double x0, double x1, double y0, double y1, double zIn, double zOut, string slot, string pullSlot, Hinge kind, double? pullY = null)
+    {
+        (x0, x1, y0, y1) = (x0 + Gap, x1 - Gap, y0 + Gap, y1 - Gap);
+        var (fw, fh) = (x1 - x0, y1 - y0);
+        if (fw < 0.03 || fh < 0.03)
+        {
+            return;
+        }
+        var dir = zOut > zIn ? 1 : -1;
+        var face = dir > 0 ? Face.Front : Face.Back;
+        var (za, zb) = Order(zIn, zOut);
+        var inset = Math.Min(0.05, 0.16 * Math.Min(fw, fh));
+        r.Box(x0, x1, y0, y1, za, zb, slot);
+        // The groove, and inside it the faint edge of the panel's bevel.
+        const double bevel = 0.006;
+        if (fh > 1.2)
+        {
+            var rail = y0 + fh * 0.32;
+            r.Rect(face, x0 + inset, x1 - inset, y0 + inset, rail - inset / 2)
+                .Rect(face, x0 + inset + bevel, x1 - inset - bevel, y0 + inset + bevel, rail - inset / 2 - bevel, faint: true)
+                .Rect(face, x0 + inset, x1 - inset, rail + inset / 2, y1 - inset)
+                .Rect(face, x0 + inset + bevel, x1 - inset - bevel, rail + inset / 2 + bevel, y1 - inset - bevel, faint: true);
+        }
+        else
+        {
+            r.Panel(face, inset).Panel(face, inset + bevel, faint: true);
+        }
+        switch (kind)
+        {
+            case Hinge.Drawer:
+                Pull(r, (x0 + x1) / 2, fh < 0.24 ? (y0 + y1) / 2 : y1 - 0.06, zOut, dir, Math.Min(0.16, fw * 0.4), false, pullSlot);
+                break;
+            case Hinge.Left or Hinge.Right:
+                var px = kind == Hinge.Left ? x1 - Math.Max(0.03, inset * 0.6) : x0 + Math.Max(0.03, inset * 0.6);
+                var len = Math.Min(0.16, fh * 0.3);
+                var py = Math.Clamp(pullY ?? y1 - 0.12, y0 + len / 2 + 0.02, y1 - len / 2 - 0.02);
+                Pull(r, px, py, zOut, dir, len, true, pullSlot);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Fronts in equal bays across a carcass face, one letter per bay: <c>L</c>/<c>R</c> a door hinged
+    /// left or right, <c>P</c> a pair of doors, <c>X</c> one drawer, <c>D</c> two drawers, <c>T</c> three
+    /// graduated drawers, <c>K</c> a drawer over a door, <c>Q</c> a drawer over a pair, <c>S</c> a sink
+    /// front: a fixed panel over a pair.
+    /// </summary>
+    private static void Bays(Rig r, double x0, double x1, double y0, double y1, double zIn, double zOut, string slot, string pullSlot, string layout, double? doorPullY = null)
+    {
+        var bw = (x1 - x0) / layout.Length;
+        var top = Math.Min(0.16, (y1 - y0) * 0.3);
+        for (var i = 0; i < layout.Length; i++)
+        {
+            var a = x0 + i * bw;
+            var b = a + bw;
+            var m = (a + b) / 2;
+            switch (layout[i])
+            {
+                case 'L':
+                    Front(r, a, b, y0, y1, zIn, zOut, slot, pullSlot, Hinge.Left, doorPullY);
+                    break;
+                case 'R':
+                    Front(r, a, b, y0, y1, zIn, zOut, slot, pullSlot, Hinge.Right, doorPullY);
+                    break;
+                case 'P':
+                    Front(r, a, m, y0, y1, zIn, zOut, slot, pullSlot, Hinge.Left, doorPullY);
+                    Front(r, m, b, y0, y1, zIn, zOut, slot, pullSlot, Hinge.Right, doorPullY);
+                    break;
+                case 'X':
+                    Front(r, a, b, y0, y1, zIn, zOut, slot, pullSlot, Hinge.Drawer);
+                    break;
+                case 'D':
+                    Front(r, a, b, y0, (y0 + y1) / 2, zIn, zOut, slot, pullSlot, Hinge.Drawer);
+                    Front(r, a, b, (y0 + y1) / 2, y1, zIn, zOut, slot, pullSlot, Hinge.Drawer);
+                    break;
+                case 'T':
+                {
+                    var h = y1 - y0;
+                    var s1 = y0 + h * 0.4;
+                    var s2 = s1 + h * 0.35;
+                    Front(r, a, b, y0, s1, zIn, zOut, slot, pullSlot, Hinge.Drawer);
+                    Front(r, a, b, s1, s2, zIn, zOut, slot, pullSlot, Hinge.Drawer);
+                    Front(r, a, b, s2, y1, zIn, zOut, slot, pullSlot, Hinge.Drawer);
+                    break;
+                }
+                case 'K':
+                    Front(r, a, b, y1 - top, y1, zIn, zOut, slot, pullSlot, Hinge.Drawer);
+                    Front(r, a, b, y0, y1 - top, zIn, zOut, slot, pullSlot, Hinge.Left, doorPullY);
+                    break;
+                case 'Q':
+                    Front(r, a, b, y1 - top, y1, zIn, zOut, slot, pullSlot, Hinge.Drawer);
+                    Front(r, a, m, y0, y1 - top, zIn, zOut, slot, pullSlot, Hinge.Left, doorPullY);
+                    Front(r, m, b, y0, y1 - top, zIn, zOut, slot, pullSlot, Hinge.Right, doorPullY);
+                    break;
+                case 'S':
+                    Front(r, a, b, y1 - top, y1, zIn, zOut, slot, pullSlot, Hinge.Fixed);
+                    Front(r, a, m, y0, y1 - top, zIn, zOut, slot, pullSlot, Hinge.Left, doorPullY);
+                    Front(r, m, b, y0, y1 - top, zIn, zOut, slot, pullSlot, Hinge.Right, doorPullY);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>A cabinet carcass: its back panel shows as a line on each side and a rebated panel on the back.</summary>
+    private static void Carcass(Rig r, double x0, double x1, double y0, double y1, double z0, double z1, string slot)
+    {
+        r.Box(x0, x1, y0, y1, z0, z1, slot)
+            .Along(Face.Left, [z0 + 0.012], faint: true)
+            .Along(Face.Right, [z0 + 0.012], faint: true)
+            .Panel(Face.Back, 0.018, faint: true);
+    }
+
+    /// <summary>A top with an arris line round its edge and, when it is made of boards, a seam between them.</summary>
+    private static void Top(Rig r, double x0, double x1, double y0, double y1, double z0, double z1, string slot, bool boards)
+    {
+        r.Box(x0, x1, y0, y1, z0, z1, slot).Belt(y1 - (y1 - y0) * 0.35, faint: true);
+        if (boards)
+        {
+            r.Across(Face.Top, Steps(z0, z1, Math.Max(1, (int)Math.Round((z1 - z0) / 0.14))), faint: true);
+        }
+    }
+
+    // ── Seating ─────────────────────────────────────────────────────────────
+
     private static List<Part> Sofa(double w, double d, double h, int seats)
     {
-        const double arm = 0.16, legH = 0.08, seatTop = 0.44;
-        var parts = new List<Part>(Legs(w, d, legH, 0.04, 0.04, "legs"))
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var legH = Math.Min(0.1, h * 0.12);
+        var (baseTop, seatTop, armTop) = (h * 0.32, h * 0.54, h * 0.76);
+        var arm = Math.Min(0.16, w * 0.18);
+        var back = Math.Min(0.18, d * 0.2);
+        var cushion = Math.Min(0.16, d * 0.18);
+
+        // Legs on glides; a long sofa gets a centre pair.
+        Legs(r, w, d, 0.05, 0.04, legH, "legs");
+        if (w > 1.6)
         {
-            Box(-w / 2, w / 2, legH, seatTop - 0.1, -d / 2, d / 2, "fabric"),
-            Box(-w / 2 + arm, w / 2 - arm, seatTop - 0.1, h, -d / 2, -d / 2 + 0.2, "fabric"),
-            Box(-w / 2, -w / 2 + arm, legH, 0.64, -d / 2, d / 2, "fabric"),
-            Box(w / 2 - arm, w / 2, legH, 0.64, -d / 2, d / 2, "fabric"),
-        };
+            Leg(r, 0, -hd + 0.07, 0.04, legH, "legs");
+            Leg(r, 0, hd - 0.07, 0.04, legH, "legs");
+        }
+
+        // The upholstered frame: a base with a welt at its foot, the back, and two arms with pads.
+        r.Box(-hw, hw, legH, baseTop, -hd, hd, "fabric").Belt(legH + 0.012);
+        r.Box(-hw + arm, hw - arm, baseTop, h, -hd, -hd + back, "fabric").Belt(h - 0.015);
+        foreach (var (a, b) in new[] { (-hw, -hw + arm), (hw - arm, hw) })
+        {
+            r.Box(a, b, baseTop, armTop - 0.05, -hd, hd, "fabric").Panel(Face.Front, 0.022);
+            r.Box(a, b, armTop - 0.05, armTop, -hd, hd, "fabric").Belt(armTop - 0.025).Panel(Face.Top, 0.02, faint: true);
+        }
+
+        // The deck, then a seat and a back cushion per seat: piping, top-stitching, a channel and two buttons.
+        var deck = baseTop + (seatTop - baseTop) * 0.25;
+        r.Box(-hw + arm, hw - arm, baseTop, deck, -hd + back, hd, "fabric");
         var inner = w - 2 * arm;
         var cw = inner / seats;
         for (var i = 0; i < seats; i++)
         {
             var x0 = -inner / 2 + i * cw + 0.006;
             var x1 = x0 + cw - 0.012;
-            parts.Add(Box(x0, x1, seatTop - 0.1, seatTop, -d / 2 + 0.2, d / 2 - 0.01, "fabric"));
-            parts.Add(Box(x0, x1, seatTop, h - 0.05, -d / 2 + 0.2, -d / 2 + 0.36, "fabric"));
+            var cx = (x0 + x1) / 2;
+            r.Box(x0, x1, deck, seatTop, -hd + back, hd - 0.01, "fabric")
+                .Belt((deck + seatTop) / 2)
+                .Panel(Face.Top, 0.035, faint: true);
+            var bt = h - 0.05;
+            r.Box(x0, x1, seatTop, bt, -hd + back, -hd + back + cushion, "fabric")
+                .Across(Face.Front, [seatTop + (bt - seatTop) * 0.55], faint: true)
+                .Dot(r.On(Face.Front, cx - cw * 0.2, seatTop + (bt - seatTop) * 0.55))
+                .Dot(r.On(Face.Front, cx + cw * 0.2, seatTop + (bt - seatTop) * 0.55));
         }
-        return parts;
+
+        // Throw cushions at the ends of a long sofa, turned a little, with piping round their edge.
+        if (w > 1.2)
+        {
+            var ph = Math.Min(0.38, (h - seatTop) * 0.9);
+            var pz = -hd + back + cushion + 0.13;
+            foreach (var s in new[] { -1, 1 })
+            {
+                var angle = s * 0.3;
+                var (sin, cos) = Math.SinCos(angle);
+                var pcx = s * (inner / 2 - 0.24);
+                r.Arm(pcx - cos * 0.2, pz - sin * 0.2, angle, 0.4, 0.13, seatTop, seatTop + ph, "fabric")
+                    .GirthZ(pz);
+            }
+        }
+        return r;
     }
 
-    private static List<Part> Table(double w, double d, double h, double top = 0.04, double leg = 0.05, double inset = 0.06)
+    private static List<Part> DiningChair(double w, double d, double h)
     {
-        var parts = new List<Part> { Box(-w / 2, w / 2, h - top, h, -d / 2, d / 2, "top") };
-        parts.AddRange(Legs(w, d, h - top, inset, leg, "legs"));
-        return parts;
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        const double s = 0.03;
+        var (seatY, seatTop) = (h * 0.525, h * 0.585);
+        var apron = Math.Min(0.07, seatY * 0.17);
+        var stretcher = h * 0.14;
+        var x = hw - 0.015 - s / 2;
+        var zf = hd - 0.015 - s / 2;
+        var zb = -hd + 0.015 + s / 2;
+
+        // Front legs end under the seat, pegged to the aprons; back legs run on up as the back posts.
+        foreach (var sx in new[] { -1, 1 })
+        {
+            var side = sx > 0 ? Face.Right : Face.Left;
+            Leg(r, sx * x, zf, s, seatY, "frame")
+                .Dot(r.On(Face.Front, sx * x, seatY - apron / 2))
+                .Dot(r.On(side, zf, seatY - apron / 2))
+                .Dot(r.On(side, zf, stretcher + 0.01));
+            Leg(r, sx * x, zb, s, h, "frame")
+                .Dot(r.On(side, zb, seatY - apron / 2))
+                .Dot(r.On(side, zb, stretcher + 0.01))
+                .Dot(r.On(Face.Back, sx * x, h - 0.045))
+                .Dot(r.On(Face.Back, sx * x, seatTop + 0.072));
+        }
+
+        // Aprons set 5 mm back from the leg faces, side stretchers and a middle one between them.
+        var o = 0.015 + 0.005;
+        r.Box(-x + s / 2, x - s / 2, seatY - apron, seatY, hd - o - 0.02, hd - o, "frame");
+        r.Box(-x + s / 2, x - s / 2, seatY - apron, seatY, -hd + o, -hd + o + 0.02, "frame");
+        r.Box(hw - o - 0.02, hw - o, seatY - apron, seatY, zb + s / 2, zf - s / 2, "frame");
+        r.Box(-hw + o, -hw + o + 0.02, seatY - apron, seatY, zb + s / 2, zf - s / 2, "frame");
+        foreach (var sx in new[] { -1, 1 })
+        {
+            r.Box(sx * x - 0.009, sx * x + 0.009, stretcher, stretcher + 0.02, zb + s / 2, zf - s / 2, "frame");
+        }
+        r.Box(-x + 0.009, x - 0.009, stretcher, stretcher + 0.02, -0.009, 0.009, "frame");
+
+        // The upholstered seat, in front of the back posts.
+        r.Box(-hw, hw, seatY, seatTop, zb + s / 2, hd, "seat")
+            .Belt((seatY + seatTop) / 2)
+            .Panel(Face.Top, 0.03, faint: true);
+
+        // The back: a carved top rail, a lower rail and the slats between them.
+        var bx = x - s / 2;
+        r.Box(-bx, bx, h - 0.075, h - 0.015, zb - 0.01, zb + 0.01, "frame").Panel(Face.Front, 0.012);
+        r.Box(-bx, bx, seatTop + 0.06, seatTop + 0.085, zb - 0.01, zb + 0.01, "frame");
+        var slats = Math.Max(3, (int)Math.Round(2 * bx / 0.075));
+        for (var i = 0; i < slats; i++)
+        {
+            var c = -bx + (i + 0.5) * 2 * bx / slats;
+            r.Box(c - 0.011, c + 0.011, seatTop + 0.085, h - 0.075, zb - 0.006, zb + 0.006, "frame");
+        }
+        return r;
     }
 
-    private static List<Part> Cabinet(double w, double d, double h, double plinth, int doors, string body, double frontInset = 0.0)
+    private static List<Part> TaskChair(double w, double d, double h)
     {
-        var parts = new List<Part>
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var reach = Math.Min(hw, hd) - 0.03;
+        var seatY = h * 0.43;
+
+        // Five-star base: ridged arms from the hub, a puck caster under each tip.
+        for (var i = 0; i < 5; i++)
         {
-            Box(-w / 2 + 0.02, w / 2 - 0.02, 0, plinth, -d / 2 + 0.02, d / 2 - 0.06, "legs"),
-            Box(-w / 2, w / 2, plinth, h, -d / 2, d / 2 - 0.02 - frontInset, body),
-        };
-        var dw = w / doors;
-        for (var i = 0; i < doors; i++)
-        {
-            var x0 = -w / 2 + i * dw + 0.002;
-            parts.Add(Box(x0, x0 + dw - 0.004, plinth + 0.004, h - 0.004, d / 2 - 0.02 - frontInset, d / 2 - frontInset, body));
+            var a = -Math.PI / 2 + i * 2 * Math.PI / 5;
+            var (sin, cos) = Math.SinCos(a);
+            r.Arm(cos * 0.055, sin * 0.055, a, reach - 0.055, 0.045, 0.07, 0.1, "frame");
+            r.Across(Face.Top, [r.Last.Center.Z], faint: true);
+            var (tx, tz) = (cos * (reach - 0.025), sin * (reach - 0.025));
+            r.Detail(tx - 0.012, tx + 0.012, 0.045, 0.07, tz - 0.012, tz + 0.012, "frame");
+            r.Cyl(tx, tz, 0.024, 0, 0.045, "frame", 12).Ring(0.0225, faint: true).TopCenter();
         }
-        return parts;
+        r.Cyl(0, 0, 0.06, 0.06, 0.11, "frame", 12).Ring(0.085, faint: true);
+
+        // Gas lift in its telescoping shroud, the tilt mechanism and its lever.
+        r.Cyl(0, 0, 0.034, 0.11, 0.28, "frame", 10).Ring(0.16, faint: true).Ring(0.21, faint: true);
+        r.Cyl(0, 0, 0.025, 0.28, seatY - 0.06, "frame", 10);
+        r.Box(-0.1, 0.1, seatY - 0.06, seatY, -0.12, 0.1, "frame").Panel(Face.Right, 0.01, faint: true);
+        r.Detail(0.1, 0.17, seatY - 0.042, seatY - 0.03, 0.04, 0.054, "frame");
+        r.Cyl(0.175, 0.047, 0.012, seatY - 0.05, seatY - 0.022, "frame", 8).TopCenter();
+
+        // Seat pan, the spine and the back.
+        r.Box(-w * 0.4, w * 0.4, seatY, seatY + 0.08, -d * 0.38, d * 0.42, "seat")
+            .Belt(seatY + 0.04)
+            .Panel(Face.Top, 0.04, faint: true);
+        r.Box(-0.03, 0.03, seatY - 0.05, seatY - 0.02, -d * 0.44, -0.12, "frame");
+        r.Box(-0.03, 0.03, seatY - 0.05, h * 0.66, -d * 0.44, -d * 0.4, "frame").Corners(Face.Back, 0.012);
+        r.Box(-w * 0.36, w * 0.36, h * 0.56, h, -d * 0.4, -d * 0.33, "seat")
+            .Panel(Face.Front, 0.03)
+            .Across(Face.Front, [h * 0.7], faint: true);
+
+        // Arm rests: a bracket under the seat, a post and a pad.
+        if (w >= 0.5)
+        {
+            foreach (var s in new[] { -1, 1 })
+            {
+                var (p0, p1) = Order(s * w * 0.4, s * (w * 0.4 + 0.025));
+                var (b0, b1) = Order(s * w * 0.25, s * (w * 0.4 + 0.025));
+                r.Box(b0, b1, seatY - 0.04, seatY - 0.02, -0.06, -0.01, "frame").Dot(r.On(Face.Top, s * w * 0.3, -0.035));
+                r.Box(p0, p1, seatY - 0.02, seatY + 0.2, -0.06, -0.01, "frame").Across(s > 0 ? Face.Right : Face.Left, [seatY + 0.12], faint: true);
+                r.Box(p0 - 0.012, p1 + 0.012, seatY + 0.2, seatY + 0.23, -0.14, 0.12, "seat").Panel(Face.Top, 0.01, faint: true);
+            }
+        }
+        return r;
+    }
+
+    private static List<Part> Pouf(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        r.Oval(0, 0, hw * 0.92, hd * 0.92, 0, 0.012, "fabric", 20, PartFlags.Detail);
+        // Piping top and bottom, channel stitching down the side, radial stitching to a covered button.
+        r.Oval(0, 0, hw, hd, 0.012, h, "fabric", 20)
+            .Ring(0.04)
+            .Ring(h - 0.03)
+            .Knurl(2, faint: true)
+            .Spokes(2, 0.12)
+            .TopRing(0.12)
+            .TopCenter();
+        return r;
+    }
+
+    // ── Tables ──────────────────────────────────────────────────────────────
+
+    private static List<Part> Table(double w, double d, double h, double t, double s, double inset, bool boards, bool shelf = false, bool drawer = false)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var x = hw - inset - s / 2;
+        var z = hd - inset - s / 2;
+        var apron = Math.Min(0.09, (h - t) * 0.18);
+        var ay = h - t - apron / 2;
+
+        // Legs on glides, pegged where the aprons meet them.
+        foreach (var (sx, sz) in Corners4)
+        {
+            Leg(r, sx * x, sz * z, s, h - t, "legs")
+                .Dot(r.On(sz > 0 ? Face.Front : Face.Back, sx * x, ay))
+                .Dot(r.On(sx > 0 ? Face.Right : Face.Left, sz * z, ay));
+        }
+
+        // Aprons 5 mm back from the leg faces. A desk's front apron holds a drawer.
+        const double a = 0.02, set = 0.005;
+        var (ax, az) = (x + s / 2 - set, z + s / 2 - set);
+        if (drawer)
+        {
+            var dw = Math.Min(0.5, (x - s / 2) * 1.2);
+            r.Box(-x + s / 2, -dw / 2, h - t - apron, h - t, az - a, az, "legs");
+            r.Box(dw / 2, x - s / 2, h - t - apron, h - t, az - a, az, "legs");
+            Front(r, -dw / 2, dw / 2, h - t - apron, h - t, az - a, az, "top", "legs", Hinge.Drawer);
+        }
+        else
+        {
+            r.Box(-x + s / 2, x - s / 2, h - t - apron, h - t, az - a, az, "legs");
+        }
+        r.Box(-x + s / 2, x - s / 2, h - t - apron, h - t, -az, -az + a, "legs");
+        r.Box(ax - a, ax, h - t - apron, h - t, -z + s / 2, z - s / 2, "legs");
+        r.Box(-ax, -ax + a, h - t - apron, h - t, -z + s / 2, z - s / 2, "legs");
+
+        if (shelf)
+        {
+            var sy = Math.Max(0.06, h * 0.2);
+            r.Box(-x + s / 2, x - s / 2, sy, sy + 0.02, -z + s / 2, z - s / 2, "top")
+                .Across(Face.Top, Steps(-z + s / 2, z - s / 2, Math.Max(1, (int)Math.Round((2 * z - s) / 0.14))), faint: true);
+        }
+
+        // The top: an arris round its edge and the seams between its boards, framed by breadboard ends.
+        r.Box(-hw, hw, h - t, h, -hd, hd, "top").Belt(h - t * 0.35, faint: true);
+        if (boards)
+        {
+            var end = Math.Min(0.07, w * 0.08);
+            r.Along(Face.Top, [-hw + end, hw - end]);
+            foreach (var zz in Steps(-hd, hd, Math.Max(1, (int)Math.Round(d / 0.14))))
+            {
+                r.Line(new Vec3(-hw + end, h, zz), new Vec3(hw - end, h, zz), faint: true);
+            }
+        }
+        return r;
+    }
+
+    private static List<Part> SideTable(double w, double d, double h)
+    {
+        var r = new Rig();
+        var rad = Math.Min(w, d) / 2;
+        // A turned pedestal on a weighted disc: glides, screws, collars and a fluted column.
+        for (var i = 0; i < 3; i++)
+        {
+            var a = i * 2 * Math.PI / 3 + 0.5;
+            r.Cyl(Math.Cos(a) * rad * 0.52, Math.Sin(a) * rad * 0.52, 0.012, 0, 0.006, "legs", 8, PartFlags.Detail);
+        }
+        r.Cyl(0, 0, rad * 0.68, 0.006, 0.026, "legs", 16).Ring(0.016, faint: true).TopRing(0.55, faint: true).TopDots(3, 0.78);
+        r.Cyl(0, 0, 0.032, 0.026, 0.05, "legs", 12).Ring(0.038, faint: true);
+        r.Cyl(0, 0, 0.022, 0.05, h - 0.055, "legs", 10).Knurl(2, faint: true);
+        r.Cyl(0, 0, 0.032, h - 0.055, h - 0.03, "legs", 12).Ring(h - 0.042, faint: true);
+        r.Cyl(0, 0, rad, h - 0.03, h, "top", 24).Ring(h - 0.012, faint: true).TopRing(0.94, faint: true);
+        return r;
+    }
+
+    // ── Storage ─────────────────────────────────────────────────────────────
+
+    /// <summary>A case piece on a steel base: legs on glides, a rail frame, a carcass, a top and its fronts.</summary>
+    private static List<Part> Credenza(double w, double d, double h, double legH, string layout, bool boards)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        const double s = 0.03, top = 0.022;
+        Legs(r, w, d, 0.04, s, legH, "legs");
+        var (lx, lz) = (hw - 0.04 - s / 2, hd - 0.04 - s / 2);
+        r.Box(-lx + s / 2, lx - s / 2, legH - 0.025, legH, lz - 0.01, lz + 0.01, "legs");
+        r.Box(-lx + s / 2, lx - s / 2, legH - 0.025, legH, -lz - 0.01, -lz + 0.01, "legs");
+        r.Box(lx - 0.01, lx + 0.01, legH - 0.025, legH, -lz + s / 2, lz - s / 2, "legs");
+        r.Box(-lx - 0.01, -lx + 0.01, legH - 0.025, legH, -lz + s / 2, lz - s / 2, "legs");
+        Carcass(r, -hw, hw, legH, h - top, -hd, hd - 0.02, "body");
+        Top(r, -hw, hw, h - top, h, -hd, hd, "body", boards);
+        Bays(r, -hw, hw, legH, h - top, hd - 0.02, hd, "body", "legs", layout);
+        return r;
+    }
+
+    private static List<Part> Wardrobe(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var plinth = Math.Min(0.06, h * 0.03);
+        const double cornice = 0.04;
+        var drawers = Math.Min(0.25, h * 0.12);
+        r.Box(-hw + 0.02, hw - 0.02, 0, plinth, -hd + 0.02, hd - 0.06, "legs");
+        Carcass(r, -hw, hw, plinth, h - cornice, -hd, hd - 0.02, "body");
+        r.Box(-hw, hw, h - cornice, h, -hd, hd, "body").Belt(h - cornice * 0.5, faint: true);
+        var pair = w > 0.5;
+        Bays(r, -hw, hw, plinth, plinth + drawers, hd - 0.02, hd, "body", "legs", pair ? "XX" : "X");
+        Bays(r, -hw, hw, plinth + drawers, h - cornice, hd - 0.02, hd, "body", "legs", pair ? "P" : "L", doorPullY: Math.Min(1.05, h * 0.5));
+        return r;
+    }
+
+    private static List<Part> Bookcase(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        const double t = 0.025, plinth = 0.08;
+        var shelves = Math.Max(2, (int)Math.Round((h - 0.1) / 0.38));
+        var pitch = (h - plinth - t) / shelves;
+
+        // Sides, carrying the shelf pins on their inner faces.
+        r.Box(-hw, -hw + t, 0, h, -hd, hd, "frame").Along(Face.Left, [-hd + 0.012], faint: true);
+        for (var s = 1; s < shelves; s++)
+        {
+            var y = plinth + s * pitch - t / 2 - 0.006;
+            r.Dot(r.On(Face.Right, -hd + 0.05, y)).Dot(r.On(Face.Right, hd - 0.05, y));
+        }
+        r.Box(hw - t, hw, 0, h, -hd, hd, "frame").Along(Face.Right, [-hd + 0.012], faint: true);
+        for (var s = 1; s < shelves; s++)
+        {
+            var y = plinth + s * pitch - t / 2 - 0.006;
+            r.Dot(r.On(Face.Left, -hd + 0.05, y)).Dot(r.On(Face.Left, hd - 0.05, y));
+        }
+        r.Box(-hw + t, hw - t, h - t, h, -hd, hd, "frame").Across(Face.Front, [h - t / 2], faint: true);
+        r.Box(-hw + t, hw - t, 0, plinth, -hd, hd - 0.012, "frame");
+        r.Box(-hw + t, hw - t, plinth, h - t, -hd, -hd + 0.012, "frame").Across(Face.Front, Steps(plinth, h - t, 4), faint: true);
+
+        // Shelves, with banding on their front edges, and the books on them.
+        var seed = 0;
+        for (var s = 0; s < shelves; s++)
+        {
+            var y = plinth + s * pitch;
+            if (s > 0)
+            {
+                r.Box(-hw + t, hw - t, y - t / 2, y + t / 2, -hd + 0.012, hd, "frame").Across(Face.Front, [y], faint: true);
+            }
+            var x = -hw + t + 0.01;
+            var end = hw - t - 0.01 - (s % 2 == 0 ? w * 0.25 : 0);
+            while (x < end - 0.02)
+            {
+                var bw = 0.018 + 0.03 * Textures.Hash(seed, 3);
+                var bh = Math.Min(pitch - 0.05, 0.17 + 0.12 * Textures.Hash(seed, 9));
+                var bd = d * (0.62 + 0.2 * Textures.Hash(seed, 5));
+                var y0 = y + (s > 0 ? t / 2 : 0);
+                var front = -hd + 0.015 + bd;
+                r.Box(x, Math.Min(end, x + bw), y0, y0 + bh, -hd + 0.015, front, "books", tint: BookTint(seed))
+                    .Across(Face.Front, [y0 + bh * 0.12, y0 + bh * 0.86], faint: true);
+                x += bw + 0.002;
+                seed++;
+            }
+        }
+        return r;
     }
 
     private static Vec3 BookTint(int i)
@@ -155,60 +649,570 @@ public static class Furniture
         return Vec3.FromSrgbHex(palette[i % palette.Length]);
     }
 
-    private static List<Part> Bookcase(double w, double d, double h)
+    // ── Beds ────────────────────────────────────────────────────────────────
+
+    private static List<Part> Bed(double w, double d, double h)
     {
-        const double t = 0.025;
-        var parts = new List<Part>
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var railTop = Math.Min(0.32, h * 0.3);
+        var legH = Math.Min(0.12, railTop * 0.4);
+        var (matTop, duvetTop) = (railTop + 0.23, railTop + 0.26);
+        Legs(r, w, d, 0.03, 0.05, legH, "frame");
+
+        // Side and foot rails with a groove along them.
+        r.Box(-hw, -hw + 0.04, legH, railTop, -hd + 0.07, hd - 0.04, "frame").Across(Face.Left, [(legH + railTop) / 2], faint: true);
+        r.Box(hw - 0.04, hw, legH, railTop, -hd + 0.07, hd - 0.04, "frame").Across(Face.Right, [(legH + railTop) / 2], faint: true);
+        r.Box(-hw, hw, legH, railTop, hd - 0.04, hd, "frame").Across(Face.Front, [(legH + railTop) / 2], faint: true);
+
+        // An upholstered headboard: channel tufting and a row of buttons.
+        var channels = Math.Max(2, (int)Math.Round(w / 0.2));
+        r.Box(-hw, hw, legH, h, -hd, -hd + 0.07, "headboard")
+            .Along(Face.Front, Steps(-hw, hw, channels), faint: true)
+            .Belt(h - 0.02);
+        foreach (var x in Steps(-hw, hw, channels))
         {
-            Box(-w / 2, -w / 2 + t, 0, h, -d / 2, d / 2, "frame"),
-            Box(w / 2 - t, w / 2, 0, h, -d / 2, d / 2, "frame"),
-            Box(-w / 2 + t, w / 2 - t, h - t, h, -d / 2, d / 2, "frame"),
-            Box(-w / 2 + t, w / 2 - t, 0, 0.08, -d / 2, d / 2, "frame"),
-            Box(-w / 2 + t, w / 2 - t, 0.08, h - t, -d / 2, -d / 2 + 0.012, "frame"),
-        };
-        var shelves = Math.Max(2, (int)Math.Round((h - 0.1) / 0.38));
-        var pitch = (h - 0.08 - t) / shelves;
-        var seed = 0;
-        for (var s = 0; s < shelves; s++)
+            r.Dot(r.On(Face.Front, x, (railTop + h) / 2 + 0.1));
+        }
+
+        // Mattress with its welts, duvet quilted in a grid with a turned-down fold, pillows and a throw.
+        r.Box(-hw + 0.04, hw - 0.04, railTop, matTop, -hd + 0.09, hd - 0.04, "bedding")
+            .Belt(railTop + 0.02)
+            .Belt(matTop - 0.02);
+        var (dz0, dz1) = (-hd + 0.62, hd - 0.01);
+        r.Box(-hw + 0.01, hw - 0.01, matTop - 0.15, duvetTop, dz0, dz1, "bedding")
+            .Belt(matTop - 0.13, faint: true)
+            .Across(Face.Top, Steps(dz0 + 0.24, dz1, Math.Max(2, (int)Math.Round((dz1 - dz0 - 0.24) / 0.3))), faint: true)
+            .Along(Face.Top, Steps(-hw + 0.01, hw - 0.01, Math.Max(2, (int)Math.Round(w / 0.3))), faint: true);
+        r.Box(-hw + 0.01, hw - 0.01, duvetTop, duvetTop + 0.02, dz0, dz0 + 0.24, "bedding").Belt(duvetTop + 0.01, faint: true);
+        var pillows = w > 1.1 ? 2 : 1;
+        var pw = (w - 0.2) / pillows;
+        for (var i = 0; i < pillows; i++)
         {
-            var y = 0.08 + s * pitch;
-            if (s > 0)
+            var x0 = -hw + 0.1 + i * pw + 0.015;
+            r.Box(x0, x0 + pw - 0.03, matTop, matTop + 0.13, -hd + 0.12, -hd + 0.5, "bedding").Belt(matTop + 0.065);
+        }
+        r.Box(-0.18, 0.18, matTop, matTop + 0.12, -hd + 0.5, -hd + 0.6, "bedding").Belt(matTop + 0.06).Dot(r.On(Face.Front, 0, matTop + 0.06));
+        r.Box(-hw + 0.02, hw - 0.02, duvetTop, duvetTop + 0.015, hd - 0.46, hd - 0.02, "bedding")
+            .Across(Face.Top, [hd - 0.42, hd - 0.38, hd - 0.1, hd - 0.06], faint: true);
+        return r;
+    }
+
+    // ── Lighting ────────────────────────────────────────────────────────────
+
+    private static List<Part> FloorLamp(double w, double d, double h)
+    {
+        var r = new Rig();
+        var rad = Math.Min(w, d) / 2;
+        var shade = Math.Min(0.36, h * 0.22);
+        // A weighted base on a felt pad, a knurled foot collar, a two-part stem with its clamp, the socket.
+        r.Cyl(0, 0, rad * 0.68, 0, 0.004, "metal", 16, PartFlags.Detail);
+        r.Cyl(0, 0, rad * 0.72, 0.004, 0.03, "metal", 16).Ring(0.017, faint: true).TopRing(0.82, faint: true);
+        r.Cyl(0, 0, 0.022, 0.03, 0.07, "metal", 10).Knurl().Ring(0.05);
+        r.Cyl(0, 0, 0.011, 0.07, h * 0.5, "metal", 8);
+        r.Cyl(0, 0, 0.016, h * 0.5, h * 0.5 + 0.04, "metal", 10).Knurl().Ring(h * 0.5 + 0.02);
+        r.Cyl(0, 0, 0.009, h * 0.5 + 0.04, h - shade + 0.06, "metal", 8);
+        r.Cyl(0, 0, 0.02, h - shade + 0.06, h - shade + 0.14, "metal", 10).Ring(h - shade + 0.1, faint: true);
+        // The cord leaves the base to the back, through an inline switch.
+        r.Detail(-0.003, 0.003, 0, 0.006, -rad, -rad * 0.72, "metal");
+        r.Detail(-0.012, 0.012, 0, 0.016, -rad * 0.95, -rad * 0.8, "metal");
+        // A drum shade with hems at both edges and seams round it.
+        r.Cyl(0, 0, rad, h - shade, h, "shade", 16, PartFlags.Shade)
+            .Ring(h - 0.008)
+            .Ring(h - shade + 0.008)
+            .Knurl(2, faint: true);
+        r.Bulb(0, h - shade * 0.55, 0, 0.05);
+        return r;
+    }
+
+    private static List<Part> TableLamp(double w, double d, double h)
+    {
+        var r = new Rig();
+        var rad = Math.Min(w, d) / 2;
+        // A turned ceramic base in stacked rounds, a socket and a drum shade.
+        r.Cyl(0, 0, rad * 0.46, 0, 0.004, "base", 14, PartFlags.Detail);
+        r.Cyl(0, 0, rad * 0.44, 0.004, 0.02, "base", 14).Ring(0.012, faint: true);
+        r.Cyl(0, 0, rad * 0.5, 0.02, h * 0.3, "base", 14).Ring(h * 0.1, faint: true).Ring(h * 0.22, faint: true).Knurl(2, faint: true);
+        r.Cyl(0, 0, rad * 0.36, h * 0.3, h * 0.38, "base", 14).Ring(h * 0.34, faint: true);
+        r.Cyl(0, 0, rad * 0.2, h * 0.38, h * 0.45, "base", 12).TopRing(0.6, faint: true);
+        r.Cyl(0, 0, 0.016, h * 0.45, h * 0.56, "base", 10).Ring(h * 0.5).Knurl();
+        r.Cyl(0, 0, rad, h * 0.45, h, "shade", 16, PartFlags.Shade)
+            .Ring(h - 0.006)
+            .Ring(h * 0.45 + 0.006)
+            .Knurl(2, faint: true);
+        r.Bulb(0, h * 0.66, 0, 0.035);
+        return r;
+    }
+
+    private static List<Part> Pendant(double w, double d, double h)
+    {
+        var r = new Rig();
+        var rad = Math.Min(w, d) / 2;
+        // Canopy against the ceiling, cord grip, cord, a socket cap with its collar, and the opal globe.
+        r.Cyl(0, 0, 0.06, h - 0.025, h, "metal", 12).Ring(h - 0.008).Ring(h - 0.018, faint: true).Knurl(2, faint: true);
+        r.Cyl(0, 0, 0.009, h - 0.06, h - 0.025, "metal", 8).Ring(h - 0.04).Knurl();
+        r.Cyl(0, 0, 0.004, rad * 2 + 0.05, h - 0.06, "metal", 4);
+        r.Cyl(0, 0, 0.028, rad * 2 - 0.01, rad * 2 + 0.05, "metal", 12).Ring(rad * 2 + 0.03).Ring(rad * 2 + 0.01, faint: true).Knurl(2, faint: true).TopRing(0.4);
+        r.Bulb(0, rad, 0, rad, visible: true);
+        return r;
+    }
+
+    private static List<Part> CeilingLight(double w, double d, double h)
+    {
+        var r = new Rig();
+        var rad = Math.Min(w, d) / 2;
+        // The diffuser with its moulded rings, a bezel and the backplate against the ceiling.
+        r.Cyl(0, 0, rad * 0.92, 0, h * 0.5, "shade", 20, PartFlags.Shade).Ring(h * 0.18, faint: true).Ring(h * 0.34, faint: true);
+        r.Cyl(0, 0, rad * 0.95, h * 0.5, h * 0.6, "body", 20).Knurl(2, faint: true);
+        r.Cyl(0, 0, rad, h * 0.6, h, "body", 20).Ring(h * 0.6 + 0.006).Ring(h - 0.006, faint: true);
+        r.Bulb(0, h * 0.3, 0, rad * 0.36);
+        return r;
+    }
+
+    // ── Kitchen & bath ──────────────────────────────────────────────────────
+
+    /// <summary>A deck tap at (<paramref name="x"/>, <paramref name="z"/>) on a surface at <paramref name="y"/>,
+    /// its spout reaching <paramref name="reach"/> toward +X when <paramref name="alongX"/>, else toward +Z.</summary>
+    private static void Tap(Rig r, double x, double z, double y, double rise, double reach, bool alongX, string slot)
+    {
+        r.Cyl(x, z, 0.024, y, y + 0.022, slot, 12).Ring(y + 0.011, faint: true);
+        r.Cyl(x, z, 0.014, y + 0.022, y + rise, slot, 10);
+        r.Cyl(x, z, 0.018, y + rise * 0.55, y + rise * 0.55 + 0.02, slot, 10, PartFlags.Detail).Knurl(2);
+        if (alongX)
+        {
+            r.Box(x, x + reach, y + rise - 0.025, y + rise, z - 0.012, z + 0.012, slot);
+            r.Cyl(x + reach - 0.013, z, 0.013, y + rise - 0.045, y + rise - 0.025, slot, 8, PartFlags.Detail).Ring(y + rise - 0.035);
+            r.Detail(x - 0.006, x + 0.006, y + rise * 0.7, y + rise * 0.7 + 0.012, z + 0.014, z + 0.09, slot);
+        }
+        else
+        {
+            r.Box(x - 0.012, x + 0.012, y + rise - 0.025, y + rise, z, z + reach, slot);
+            r.Cyl(x, z + reach - 0.013, 0.013, y + rise - 0.045, y + rise - 0.025, slot, 8, PartFlags.Detail).Ring(y + rise - 0.035);
+            r.Detail(x + 0.014, x + 0.09, y + rise * 0.7, y + rise * 0.7 + 0.012, z - 0.006, z + 0.006, slot);
+        }
+    }
+
+    private static List<Part> KitchenRun(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var toe = Math.Min(0.1, h * 0.11);
+        const double top = 0.04;
+        var n = Math.Max(1, (int)Math.Round(w / 0.6));
+        var bw = w / n;
+        var sinkBay = n >= 2 ? 1 : 0;
+        var hobBay = n >= 3 ? n - 1 : -1;
+        var layout = new string(Enumerable.Range(0, n).Select(i => i == sinkBay ? 'S' : i == hobBay || i == 0 ? 'T' : 'K').ToArray());
+
+        // Plinth set back under the fronts, carcass, fronts, worktop and upstand.
+        r.Box(-hw, hw, 0, toe, -hd, hd - 0.08, "cabinets");
+        Carcass(r, -hw, hw, toe, h - top, -hd, hd - 0.04, "cabinets");
+        Bays(r, -hw, hw, toe, h - top, hd - 0.04, hd - 0.02, "cabinets", "metal", layout);
+        r.Box(-hw, hw, h - top, h, -hd, hd, "counter").Belt(h - 0.012, faint: true);
+        r.Box(-hw, hw, h, h + 0.08, -hd, -hd + 0.015, "counter").Across(Face.Front, [h + 0.078], faint: true);
+
+        // An inset sink with its rim and bowl, a strainer, and the tap behind it.
+        var xs = -hw + (sinkBay + 0.5) * bw;
+        var sw = Math.Min(0.55, bw - 0.1);
+        var (zs0, zs1) = (-hd + 0.12, hd - 0.08);
+        r.Box(xs - sw / 2, xs + sw / 2, h, h + 0.005, zs0, zs1, "metal").Panel(Face.Top, 0.035).Panel(Face.Top, 0.045, faint: true);
+        r.Cyl(xs, (zs0 + zs1) / 2, 0.035, h + 0.005, h + 0.007, "metal", 12, PartFlags.Detail).TopRing(0.5).TopCenter();
+        Tap(r, xs, -hd + 0.07, h, 0.3, 0.2, false, "metal");
+
+        // A hob over the drawers of the last bay: four burners and their knobs.
+        if (hobBay >= 0)
+        {
+            var xc = -hw + (hobBay + 0.5) * bw;
+            var hwid = Math.Min(0.58, bw - 0.04);
+            var zc = (-hd + 0.06 + hd - 0.04) / 2;
+            r.Box(xc - hwid / 2, xc + hwid / 2, h, h + 0.006, zc - 0.25, zc + 0.25, "metal").Panel(Face.Top, 0.012, faint: true);
+            foreach (var (bx, bz, br) in new[] { (-0.25, -0.12, 0.06), (0.25, -0.12, 0.045), (-0.25, 0.08, 0.045), (0.25, 0.08, 0.05) })
             {
-                parts.Add(Box(-w / 2 + t, w / 2 - t, y - t / 2, y + t / 2, -d / 2, d / 2, "frame"));
+                r.Cyl(xc + bx * hwid, zc + bz, br, h + 0.006, h + 0.016, "metal", 12, PartFlags.Detail).TopRing(0.6).TopCenter();
             }
-            var x = -w / 2 + t + 0.01;
-            var end = w / 2 - t - 0.01 - (s % 2 == 0 ? w * 0.25 : 0);
-            while (x < end - 0.02)
+            for (var k = 0; k < 4; k++)
             {
-                var bw = 0.018 + 0.03 * Textures.Hash(seed, 3);
-                var bh = Math.Min(pitch - 0.05, 0.17 + 0.12 * Textures.Hash(seed, 9));
-                var bd = d * (0.62 + 0.2 * Textures.Hash(seed, 5));
-                parts.Add(Box(x, Math.Min(end, x + bw), y + t / 2, y + t / 2 + bh, -d / 2 + 0.015, -d / 2 + 0.015 + bd, "books", BookTint(seed)));
-                x += bw + 0.002;
-                seed++;
+                var kx = xc + (k - 1.5) * hwid * 0.18;
+                r.Cyl(kx, zc + 0.205, 0.015, h + 0.006, h + 0.022, "metal", 10, PartFlags.Detail).Spokes(10, 0, faint: false);
             }
         }
-        return parts;
+        return r;
+    }
+
+    private static List<Part> WallCabinets(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        const double cap = 0.04;
+        var n = Math.Max(1, (int)Math.Round(w / 0.6));
+        // A light rail under, the carcass, a crown cap over, and doors in pairs with pulls near their foot.
+        r.Box(-hw, hw, 0, cap, -hd, hd, "cabinets").Belt(cap * 0.5, faint: true);
+        Carcass(r, -hw, hw, cap, h - cap, -hd, hd - 0.02, "cabinets");
+        r.Box(-hw, hw, h - cap, h, -hd, hd, "cabinets").Belt(h - cap * 0.5, faint: true);
+        var layout = new string(Enumerable.Range(0, n).Select(i => i % 2 == 0 && i < n - 1 ? 'L' : i % 2 == 1 ? 'R' : 'L').ToArray());
+        Bays(r, -hw, hw, cap, h - cap, hd - 0.02, hd, "cabinets", "metal", layout, doorPullY: cap + 0.1);
+        return r;
+    }
+
+    private static List<Part> Island(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var toe = Math.Min(0.1, h * 0.11);
+        const double top = 0.04;
+        var over = Math.Min(0.3, d * 0.32);
+        var zs = hd - over;
+        var n = Math.Max(1, (int)Math.Round((w - 0.04) / 0.6));
+        var layout = new string(Enumerable.Range(0, n).Select(i => i == 0 || i == n - 1 ? 'T' : 'P').ToArray());
+
+        // Plinth, carcass with panelled ends and a panelled seating side, drawers facing the kitchen (-Z).
+        r.Box(-hw + 0.04, hw - 0.04, 0, toe, -hd + 0.1, zs - 0.06, "cabinets");
+        r.Box(-hw + 0.02, hw - 0.02, toe, h - top, -hd + 0.04, zs, "cabinets")
+            .Panel(Face.Left, 0.06)
+            .Panel(Face.Right, 0.06);
+        var pw = (w - 0.04) / n;
+        for (var i = 0; i < n; i++)
+        {
+            var a = -hw + 0.02 + i * pw;
+            r.Rect(Face.Front, a + 0.05, a + pw - 0.05, toe + 0.05, h - top - 0.05);
+        }
+        Bays(r, -hw + 0.02, hw - 0.02, toe, h - top, -hd + 0.04, -hd + 0.02, "cabinets", "metal", layout);
+        r.Box(-hw, hw, h - top, h, -hd, hd, "counter").Belt(h - 0.012, faint: true);
+
+        // Steel knee brackets under the overhang, two screws each.
+        var brackets = Math.Max(2, (int)Math.Round(w / 0.8));
+        for (var i = 0; i < brackets; i++)
+        {
+            var x = -hw + 0.12 + i * (w - 0.24) / (brackets - 1);
+            r.Box(x - 0.006, x + 0.006, h - top - 0.16, h - top, zs, zs + over * 0.75, "metal")
+                .Dot(r.On(Face.Right, zs + 0.03, h - top - 0.04))
+                .Dot(r.On(Face.Right, zs + 0.03, h - top - 0.12));
+        }
+        return r;
+    }
+
+    private static List<Part> Fridge(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var split = h * 0.62;
+        const double kick = 0.1, door = 0.04;
+        foreach (var (sx, sz) in Corners4)
+        {
+            r.Cyl(sx * (hw - 0.05), sz * (hd - 0.08), 0.015, 0, 0.02, "body", 8, PartFlags.Detail);
+        }
+        // A kick grille of closed slots, the cabinet, a fridge door with its dispenser, a freezer drawer.
+        r.Box(-hw + 0.01, hw - 0.01, 0.02, kick, -hd + 0.02, hd - door - 0.01, "body");
+        var slots = Math.Max(3, (int)Math.Round((w - 0.12) / 0.06));
+        for (var i = 0; i < slots; i++)
+        {
+            var x0 = -hw + 0.06 + i * (w - 0.12) / slots;
+            r.Rect(Face.Front, x0 + 0.008, x0 + (w - 0.12) / slots - 0.008, 0.04, kick - 0.02);
+        }
+        r.Box(-hw, hw, kick, h, -hd, hd - door, "body").Along(Face.Left, [-hd + 0.03], faint: true).Along(Face.Right, [-hd + 0.03], faint: true);
+        // The dispenser recess, its paddle and a display with two buttons, in proportion to the door.
+        var (dh, dx, dw) = (h - split, -hw + w * 0.13, w * 0.27);
+        double Y(double f) => split + dh * f;
+        r.Box(-hw + Gap, hw - Gap, split + Gap, h - Gap, hd - door, hd, "body")
+            .Panel(Face.Front, 0.012, faint: true)
+            .Rect(Face.Front, dx, dx + dw, Y(0.455), Y(0.853))
+            .Rect(Face.Front, dx + dw * 0.15, dx + dw * 0.85, Y(0.512), Y(0.711), faint: true)
+            .Rect(Face.Front, dx + dw * 0.15, dx + dw * 0.85, Y(0.754), Y(0.811))
+            .Dot(r.On(Face.Front, dx + dw * 0.3, Y(0.782)))
+            .Dot(r.On(Face.Front, dx + dw * 0.7, Y(0.782)));
+        Pull(r, hw - 0.06, split + 0.3, hd, 1, Math.Min(0.4, (h - split) * 0.5), true, "body");
+        r.Box(-hw + Gap, hw - Gap, kick + Gap, split - Gap, hd - door, hd, "body").Panel(Face.Front, 0.012, faint: true);
+        Pull(r, 0, split - 0.07, hd, 1, w * 0.5, false, "body");
+        return r;
+    }
+
+    private static List<Part> Bathtub(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var rim = Math.Min(0.07, d * 0.1);
+        var end = Math.Min(0.1, w * 0.07);
+        var floor = Math.Min(0.12, h * 0.22);
+        const double apron = 0.03;
+        var zf = hd - apron;
+
+        // Plinth, the front panel, the basin floor and its walls with rolled rims.
+        r.Box(-hw + 0.02, hw - 0.02, 0, floor * 0.5, -hd, zf - 0.03, "body");
+        r.Box(-hw, hw, 0, h - 0.02, zf, hd, "body").Panel(Face.Front, 0.05);
+        r.Box(-hw, hw, floor * 0.5, floor, -hd, zf, "body");
+        r.Cyl(-hw + end + 0.12, 0, 0.035, floor, floor + 0.004, "metal", 12, PartFlags.Detail).TopRing(0.55).TopCenter();
+        r.Box(-hw, hw, floor, h, -hd, -hd + rim, "body").Across(Face.Top, [-hd + rim / 2], faint: true);
+        r.Box(-hw, hw, floor, h - 0.02, zf - rim, zf, "body");
+        r.Box(-hw, hw, h - 0.02, h, zf - rim, hd, "body").Across(Face.Top, [zf - rim / 2], faint: true);
+        r.Box(-hw, -hw + end, floor, h, -hd + rim, zf - rim, "body").Along(Face.Top, [-hw + end / 2], faint: true);
+        r.Detail(-hw + end, -hw + end + 0.006, h - 0.17, h - 0.11, -0.03, 0.03, "metal");
+        r.Rect(Face.Right, -0.02, 0.02, h - 0.16, h - 0.12).Dot(r.On(Face.Right, 0, h - 0.14));
+        r.Box(hw - end, hw, floor, h, -hd + rim, zf - rim, "body").Along(Face.Top, [hw - end / 2], faint: true);
+
+        // A deck mixer on the tap end: two handles either side of the spout.
+        Tap(r, -hw + end / 2, 0, h, 0.2, 0.17, true, "metal");
+        foreach (var z in new[] { -0.07, 0.07 })
+        {
+            r.Cyl(-hw + end / 2, z, 0.018, h, h + 0.05, "metal", 8).TopRing(0.5, faint: true).TopCenter();
+        }
+        return r;
+    }
+
+    private static List<Part> Vanity(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        const double top = 0.03;
+        var y0 = Math.Min(0.22, h * 0.26);
+        // A wall-hung carcass with a drawer over its doors, a stone top, a vessel basin and its tap.
+        Carcass(r, -hw, hw, y0, h - top, -hd, hd - 0.02, "cabinets");
+        Bays(r, -hw, hw, y0, h - top, hd - 0.02, hd, "cabinets", "metal", w > 0.7 ? "Q" : "K");
+        r.Box(-hw, hw, h - top, h, -hd, hd, "counter").Belt(h - 0.012, faint: true);
+        var (rx, rz) = (Math.Min(0.22, w * 0.3), Math.Min(0.17, d * 0.34));
+        r.Oval(0, 0.02, rx, rz, h, h + 0.12, "basin", 20).Ring(h + 0.02, faint: true).TopRing(0.86).TopCenter();
+        Tap(r, 0, -hd + 0.06, h, 0.26, 0.15, false, "metal");
+        return r;
+    }
+
+    private static List<Part> Wc(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var tank = Math.Min(0.17, d * 0.25);
+        var br = Math.Min(hw, 0.19);
+        var rz = Math.Min(br * 1.15, d * 0.3);
+        var bz = hd - rz - 0.005;
+        var pw = Math.Min(0.11, hw * 0.6);
+        var (bowl0, bowl1) = (h * 0.35, h * 0.5);
+
+        // Pedestal with its bolt caps, the bowl, seat and lid on two hinges.
+        r.Box(-pw, pw, 0, bowl0, -hd + tank, bz, "body").Belt(0.012, faint: true);
+        foreach (var s in new[] { -1, 1 })
+        {
+            r.Cyl(s * (pw + 0.016), bz - 0.06, 0.014, 0, 0.024, "body", 10, PartFlags.Detail).TopCenter();
+        }
+        r.Box(-br * 0.68, br * 0.68, bowl0, bowl1, -hd + tank, bz, "body");
+        r.Oval(0, bz, br, rz, bowl0, bowl1, "body", 20).Ring(bowl0 + 0.03, faint: true);
+        r.Oval(0, bz, br, rz, bowl1, bowl1 + 0.018, "body", 20);
+        r.Oval(0, bz + 0.004, br - 0.006, rz - 0.006, bowl1 + 0.018, bowl1 + 0.03, "body", 20).TopRing(0.88, faint: true);
+        foreach (var s in new[] { -1, 1 })
+        {
+            r.Detail(s * 0.06 - 0.015, s * 0.06 + 0.015, bowl1, bowl1 + 0.035, -hd + tank, -hd + tank + 0.03, "metal");
+        }
+
+        // Cistern, its lid, and a dual-flush plate on its face.
+        r.Box(-hw, hw, h * 0.45, h - 0.025, -hd, -hd + tank, "body");
+        r.Box(-hw, hw, h - 0.025, h, -hd, -hd + tank, "body").Belt(h - 0.012, faint: true);
+        r.Box(-0.08, 0.08, h - 0.17, h - 0.07, -hd + tank, -hd + tank + 0.008, "metal")
+            .Panel(Face.Front, 0.008)
+            .Along(Face.Front, [0]);
+        return r;
+    }
+
+    private static List<Part> Shower(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        const double tray = 0.05, f = 0.02;
+        var post = w * 0.1;
+
+        // Tray with its falls, a slotted drain.
+        r.Box(-hw, hw, 0, tray, -hd, hd, "tray").Panel(Face.Top, 0.03, faint: true);
+        r.Detail(-0.06, 0.06, tray, tray + 0.003, -0.06, 0.06, "metal");
+        r.Along(Face.Top, Steps(-0.06, 0.06, 6));
+
+        // A fixed glass screen in a frame: wall channel, floor seal, top rail, post, and a stabiliser bar.
+        r.Box(-hw, -hw + f, tray, h - 0.03, hd - f, hd, "metal").Dot(r.On(Face.Front, -hw + f / 2, h * 0.2)).Dot(r.On(Face.Front, -hw + f / 2, h * 0.54)).Dot(r.On(Face.Front, -hw + f / 2, h - 0.2));
+        r.Box(-hw + f, post - f, tray, tray + 0.012, hd - 0.016, hd, "metal");
+        r.Box(-hw + f, post - f, tray + 0.012, h - 0.03, hd - 0.012, hd - 0.004, "glass");
+        r.Box(post - f, post, tray, h - 0.03, hd - f, hd, "metal");
+        r.Box(-hw, post, h - 0.03, h, hd - f, hd, "metal").Across(Face.Front, [h - 0.015], faint: true);
+        r.Box(post - 0.015, post - 0.005, h - 0.025, h - 0.015, -hd + 0.006, hd - f, "metal");
+        r.Detail(post - 0.025, post + 0.005, h - 0.04, h, -hd, -hd + 0.006, "metal");
+
+        // A riser rail with brackets and a slider, an overhead arm and head, the mixer plate and lever.
+        var (rail0, rail1) = (h * 0.44, h - 0.25);
+        r.Detail(-0.015, 0.015, rail0 - 0.02, rail0 + 0.02, -hd, -hd + 0.05, "metal");
+        r.Detail(-0.015, 0.015, rail1 - 0.02, rail1 + 0.02, -hd, -hd + 0.05, "metal");
+        r.Cyl(0, -hd + 0.05, 0.012, rail0, rail1, "metal", 8);
+        r.Cyl(0, -hd + 0.05, 0.02, h * 0.6, h * 0.6 + 0.05, "metal", 10, PartFlags.Detail).Ring(h * 0.6 + 0.025);
+        r.Box(-0.01, 0.01, h - 0.08, h - 0.06, -hd, -hd + 0.3, "metal");
+        r.Cyl(0, -hd + 0.3, 0.1, h - 0.11, h - 0.08, "metal", 16).Ring(h - 0.095, faint: true).TopRing(0.3, faint: true).TopCenter();
+        var valve = h * 0.53;
+        r.Box(-0.08, 0.08, valve - 0.08, valve + 0.08, -hd, -hd + 0.01, "metal").Panel(Face.Front, 0.012, faint: true).Dot(r.On(Face.Front, 0, valve));
+        r.Detail(-0.008, 0.008, valve - 0.006, valve + 0.006, -hd + 0.01, -hd + 0.1, "metal");
+        return r;
+    }
+
+    // ── Décor ───────────────────────────────────────────────────────────────
+
+    private static List<Part> Rug(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var b = Math.Min(0.08, Math.Min(w, d) * 0.06);
+        // Two border lines, the field, a lozenge, and fringe running from each end into the border.
+        r.Box(-hw, hw, 0, h, -hd, hd, "fabric")
+            .Panel(Face.Top, b)
+            .Panel(Face.Top, b * 1.5)
+            .Panel(Face.Top, b * 3, faint: true);
+        var (mx, mz) = (Math.Max(0, hw - b * 5), Math.Max(0, hd - b * 5));
+        if (mx > 0 && mz > 0)
+        {
+            r.Line(new(-mx, h, 0), new(0, h, -mz), true).Line(new(0, h, -mz), new(mx, h, 0), true)
+                .Line(new(mx, h, 0), new(0, h, mz), true).Line(new(0, h, mz), new(-mx, h, 0), true);
+        }
+        var tufts = Math.Max(4, (int)Math.Round(d / 0.05));
+        foreach (var z in Steps(-hd + b, hd - b, tufts))
+        {
+            r.Line(new(-hw, h, z), new(-hw + b, h, z), true).Line(new(hw - b, h, z), new(hw, h, z), true);
+        }
+        return r;
     }
 
     private static List<Part> Plant(double w, double d, double h)
     {
-        var r = Math.Min(w, d) / 2;
+        var r = new Rig();
+        var rad = Math.Min(w, d) / 2;
         var pot = Math.Min(0.4, h * 0.28);
-        var parts = new List<Part>
-        {
-            Cyl(0, 0, r * 0.62, 0, pot, "pot", 14),
-            Cyl(0, 0, 0.015, pot, h * 0.7, "wood", 6),
-        };
-        for (var i = 0; i < 9; i++)
+        // A ribbed planter on a foot ring, its rolled rim, soil with pebbles, a trunk with leaf scars.
+        r.Cyl(0, 0, rad * 0.5, 0, 0.02, "pot", 14).Ring(0.01, faint: true);
+        r.Cyl(0, 0, rad * 0.62, 0.02, pot - 0.03, "pot", 14).Ring(pot * 0.3, faint: true).Ring(pot * 0.7, faint: true).Knurl(2, faint: true);
+        r.Cyl(0, 0, rad * 0.66, pot - 0.03, pot, "pot", 14).Ring(pot - 0.015).TopRing(0.86);
+        r.Cyl(0, 0, rad * 0.57, pot, pot + 0.004, "wood", 14, PartFlags.Detail).TopDots(7, 0.6).TopDots(5, 0.3);
+        var trunk = h * 0.9;
+        r.Cyl(0, 0, 0.015, pot, trunk, "wood", 6).Ring(pot + (trunk - pot) * 0.4, faint: true).Ring(pot + (trunk - pot) * 0.65, faint: true);
+
+        // Fiddle leaves spiralling up the trunk: each a blade with its midrib and veins.
+        var leaves = 14;
+        for (var i = 0; i < leaves; i++)
         {
             var a = i * 2.39996;
-            var rr = r * (0.25 + 0.45 * Textures.Hash(i, 2));
-            var y = pot + (h - pot) * (0.45 + 0.5 * Textures.Hash(i, 4));
-            var s = r * (0.32 + 0.18 * Textures.Hash(i, 8));
-            parts.Add(Sph(Math.Cos(a) * rr, Math.Min(h - s, y), Math.Sin(a) * rr, s, "foliage"));
+            var y = pot + 0.12 + (h - pot - 0.14) * (0.15 + 0.85 * i / (leaves - 1.0));
+            var len = Math.Min(rad - 0.02, 0.16 + 0.1 * Textures.Hash(i, 4)) - 0.02;
+            var wid = len * 0.55;
+            r.Arm(Math.Cos(a) * 0.02, Math.Sin(a) * 0.02, a, len, wid, Math.Min(y, h - 0.01), Math.Min(y, h - 0.01) + 0.008, "foliage");
+            var (u0, u1, v0, v1) = r.Extent(Face.Top);
+            var vc = (v0 + v1) / 2;
+            r.Line(r.On(Face.Top, u0, vc), r.On(Face.Top, u1, vc));
+            foreach (var t in new[] { 0.3, 0.6 })
+            {
+                var u = u0 + (u1 - u0) * t;
+                r.Line(r.On(Face.Top, u, vc), r.On(Face.Top, u + (u1 - u0) * 0.15, v1), true)
+                    .Line(r.On(Face.Top, u, vc), r.On(Face.Top, u + (u1 - u0) * 0.15, v0), true);
+            }
         }
-        return parts;
+        return r;
+    }
+
+    private static List<Part> Screen(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        // Layers back to front, in proportion to the depth: wall plate, bracket arms, the body, the front.
+        var (plate, arms, body) = (-hd + d * 0.16, -hd + d * 0.28, hd - d * 0.24);
+        r.Detail(-0.15, 0.15, h * 0.3, h * 0.7, -hd, plate, "screen");
+        foreach (var x in new[] { -0.1, 0.1 })
+        {
+            r.Detail(x - 0.012, x + 0.012, h * 0.26, h * 0.74, plate, arms, "screen");
+        }
+        // The body's back carries the VESA bolts, a port panel and two rows of vent slots.
+        r.Box(-hw + 0.02, hw - 0.02, 0.02, h - 0.02, arms, body, "screen")
+            .Corners(Face.Back, Math.Min(0.1, Math.Min(w, h) * 0.2))
+            .Rect(Face.Back, hw - 0.24, hw - 0.06, 0.08, 0.16);
+        foreach (var x in Steps(-hw + 0.06, hw - 0.3, 6))
+        {
+            r.Rect(Face.Back, x - 0.035, x + 0.035, h - 0.12, h - 0.1)
+                .Rect(Face.Back, x - 0.035, x + 0.035, 0.05, 0.065);
+        }
+        // The front: bezel, logo and standby LED.
+        r.Box(-hw, hw, 0, h, body, hd, "screen")
+            .Panel(Face.Front, Math.Min(0.012, Math.Min(w, h) * 0.05))
+            .Dot(r.On(Face.Front, 0, 0.006))
+            .Dot(r.On(Face.Front, hw - 0.04, 0.006));
+        return r;
+    }
+
+    /// <summary>A frame of four butt-jointed rails with a stepped bead along each, pinned at the corners,
+    /// on a backing board with a hanging cleat and the framer's label.</summary>
+    private static void Frame(Rig r, double w, double d, double h, double fw, string slot, double caps = 0)
+    {
+        var (hw, hd0) = (w / 2, d / 2);
+        var hd = hd0 - caps;
+        var (lw, ly) = (Math.Min(0.08, hw * 0.4), h * 0.2);
+        r.Box(-hw, hw, 0, h, -hd0, hd - 0.016, slot)
+            .Rect(Face.Back, -lw, lw, ly, ly + lw * 0.9);
+        foreach (var k in new[] { 0.25, 0.45, 0.65 })
+        {
+            // Rules that stand for the label's printed lines.
+            r.Line(r.On(Face.Back, -lw * 0.8, ly + lw * 0.9 * k), r.On(Face.Back, lw * (k < 0.5 ? 0.8 : 0.3), ly + lw * 0.9 * k), true);
+        }
+        r.Detail(-0.06, 0.06, h * 0.75, h * 0.75 + 0.012, -hd0, -hd0 + 0.004, slot);
+        r.Box(-hw, hw, h - fw, h, hd - 0.016, hd, slot).Across(Face.Front, [h - fw / 3, h - fw * 2 / 3]).Dot(r.On(Face.Front, -hw + fw / 2, h - fw / 6)).Dot(r.On(Face.Front, hw - fw / 2, h - fw / 6));
+        r.Box(-hw, hw, 0, fw, hd - 0.016, hd, slot).Across(Face.Front, [fw / 3, fw * 2 / 3]).Dot(r.On(Face.Front, -hw + fw / 2, fw / 6)).Dot(r.On(Face.Front, hw - fw / 2, fw / 6));
+        r.Box(-hw, -hw + fw, fw, h - fw, hd - 0.016, hd, slot).Along(Face.Front, [-hw + fw / 3, -hw + fw * 2 / 3]);
+        r.Box(hw - fw, hw, fw, h - fw, hd - 0.016, hd, slot).Along(Face.Front, [hw - fw / 3, hw - fw * 2 / 3]);
+    }
+
+    private static List<Part> WallArt(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var fw = Math.Min(0.03, Math.Min(w, h) * 0.06);
+        var mount = Math.Min(0.07, Math.Min(w, h) * 0.12);
+        Frame(r, w, d, h, fw, "frame");
+        // The mount and the print in its window, recessed behind the rails.
+        r.Box(-hw + fw, hw - fw, fw, h - fw, hd - 0.016, hd - 0.01, "mount")
+            .Panel(Face.Front, mount)
+            .Panel(Face.Front, mount + 0.004, faint: true);
+        // Pencilled under the window: the edition on the left, the signature on the right.
+        var cy = fw + mount * 0.5;
+        r.Line(r.On(Face.Front, -hw + fw + mount, cy), r.On(Face.Front, -hw + fw + mount + Math.Min(0.05, w * 0.06), cy), true)
+            .Line(r.On(Face.Front, hw - fw - mount - Math.Min(0.09, w * 0.1), cy), r.On(Face.Front, hw - fw - mount, cy), true);
+        r.Box(-hw + fw + mount + 0.004, hw - fw - mount - 0.004, fw + mount + 0.004, h - fw - mount - 0.004, hd - 0.01, hd - 0.009, "art");
+        foreach (var (sx, sy) in new[] { (-1, 0.0), (1, 0.0), (-1, 1.0), (1, 1.0) })
+        {
+            r.Detail(sx * (hw - 0.06) - 0.01, sx * (hw - 0.06) + 0.01, sy == 0 ? 0.04 : h - 0.06, sy == 0 ? 0.06 : h - 0.04, -hd, -hd + 0.003, "frame");
+        }
+        return r;
+    }
+
+    private static List<Part> Mirror(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var fw = Math.Min(0.03, Math.Min(w, h) * 0.06);
+        const double caps = 0.003;
+        Frame(r, w, d, h, fw, "frame", caps);
+        // Cast corner caps over the rail joints, each fixed with a pin.
+        foreach (var (sx, sy) in Corners4)
+        {
+            var (cx, cy) = (sx * (hw - fw / 2), sy < 0 ? fw / 2 : h - fw / 2);
+            r.Detail(cx - fw * 0.6, cx + fw * 0.6, cy - fw * 0.6, cy + fw * 0.6, hd - caps, hd, "frame").Dot(r.On(Face.Front, cx, cy));
+        }
+        // Bevelled glass held by four rosette screws.
+        r.Box(-hw + fw, hw - fw, fw, h - fw, hd - 0.016, hd - 0.004, "mirror")
+            .Panel(Face.Front, Math.Min(0.025, Math.Min(w, h) * 0.05), faint: true)
+            .Corners(Face.Front, Math.Min(0.05, Math.Min(w, h) * 0.1));
+        foreach (var (sx, sy) in new[] { (-1, 0.0), (1, 0.0) })
+        {
+            r.Detail(sx * (hw - 0.06) - 0.01, sx * (hw - 0.06) + 0.01, 0.04, 0.06, -hd, -hd + 0.003, "frame");
+        }
+        return r;
+    }
+
+    private static List<Part> Vase(double w, double d, double h)
+    {
+        var r = new Rig();
+        var rad = Math.Min(w, d) / 2;
+        // A thrown profile in stacked rounds: foot, belly, shoulder, neck and lip, with glaze bands.
+        r.Cyl(0, 0, rad * 0.6, 0, h * 0.04, "body", 16).Ring(h * 0.02, faint: true);
+        r.Cyl(0, 0, rad * 0.84, h * 0.04, h * 0.3, "body", 16).Ring(h * 0.17, faint: true);
+        r.Cyl(0, 0, rad * 0.92, h * 0.3, h * 0.52, "body", 16).Ring(h * 0.41);
+        r.Cyl(0, 0, rad * 0.78, h * 0.52, h * 0.64, "body", 16).Knurl(2, faint: true);
+        r.Cyl(0, 0, rad * 0.4, h * 0.64, h * 0.9, "body", 12).Ring(h * 0.77, faint: true);
+        r.Cyl(0, 0, rad * 0.48, h * 0.9, h, "body", 12).Ring(h * 0.95, faint: true).TopRing(0.7);
+        return r;
     }
 
     public static readonly IReadOnlyList<FurnitureDef> All =
@@ -221,237 +1225,110 @@ public static class Furniture
             (w, d, h) => Sofa(w, d, h, 1)),
         new("dining-chair", "Dining chair", "Seating", 0.46, 0.52, 0.82, false, Placement.Floor, 0, false, 0,
             [new("frame", "Frame", "oak"), new("seat", "Seat", "wool-charcoal")],
-            (w, d, h) =>
-            {
-                var p = new List<Part>(Legs(w, d, 0.43, 0.02, 0.03, "frame"))
-                {
-                    Box(-w / 2, w / 2, 0.43, 0.48, -d / 2, d / 2, "seat"),
-                    Box(-w / 2 + 0.01, w / 2 - 0.01, 0.48, h, -d / 2, -d / 2 + 0.03, "frame"),
-                };
-                return p;
-            }),
+            DiningChair),
         new("office-chair", "Task chair", "Seating", 0.62, 0.62, 0.98, false, Placement.Floor, 0, false, 0,
             [new("seat", "Upholstery", "wool-charcoal"), new("frame", "Frame", "black-metal")],
-            (w, d, h) =>
-            [
-                Cyl(0, 0, w / 2, 0.03, 0.06, "frame", 5),
-                Cyl(0, 0, 0.025, 0.06, 0.42, "frame", 8),
-                Box(-w * 0.4, w * 0.4, 0.42, 0.5, -d * 0.38, d * 0.42, "seat"),
-                Box(-w * 0.36, w * 0.36, 0.55, h, -d * 0.4, -d * 0.33, "seat"),
-            ]),
+            TaskChair),
         new("pouf", "Pouf", "Seating", 0.55, 0.55, 0.42, false, Placement.Floor, 0, false, 0,
             [new("fabric", "Upholstery", "velvet-rust")],
-            (w, d, h) => [Cyl(0, 0, w / 2, 0, h, "fabric", 20)]),
+            Pouf),
 
         new("coffee-table", "Coffee table", "Tables", 1.2, 0.62, 0.4, false, Placement.Floor, 0, true, 0,
             [new("top", "Top", "oak"), new("legs", "Legs", "oak")],
-            (w, d, h) => Table(w, d, h, 0.045, 0.05, 0.05)),
+            (w, d, h) => Table(w, d, h, 0.045, 0.05, 0.05, boards: true, shelf: true)),
         new("side-table", "Side table", "Tables", 0.46, 0.46, 0.55, false, Placement.Floor, 0, true, 0,
             [new("top", "Top", "marble"), new("legs", "Base", "brass")],
-            (w, d, h) =>
-            [
-                Cyl(0, 0, w / 2, h - 0.03, h, "top", 20),
-                Cyl(0, 0, 0.022, 0.02, h - 0.03, "legs", 8),
-                Cyl(0, 0, w * 0.34, 0, 0.02, "legs", 16),
-            ]),
+            SideTable),
         new("dining-table", "Dining table", "Tables", 1.8, 0.9, 0.75, false, Placement.Floor, 0, true, 0,
             [new("top", "Top", "oak"), new("legs", "Legs", "oak")],
-            (w, d, h) => Table(w, d, h, 0.04, 0.07, 0.08)),
+            (w, d, h) => Table(w, d, h, 0.04, 0.07, 0.08, boards: true)),
         new("desk", "Desk", "Tables", 1.4, 0.7, 0.75, true, Placement.Floor, 0, true, 0,
             [new("top", "Top", "oak"), new("legs", "Legs", "black-metal")],
-            (w, d, h) => Table(w, d, h, 0.03, 0.035, 0.03)),
+            (w, d, h) =>
+            {
+                var p = Table(w, d, h, 0.03, 0.035, 0.03, boards: false, drawer: true);
+                var r = new Rig();
+                r.Cyl(w / 2 - 0.12, -d / 2 + 0.08, 0.03, h, h + 0.003, "legs", 12, PartFlags.Detail).TopRing(0.6);
+                p.AddRange(r.Parts);
+                return p;
+            }),
 
         new("tv-console", "Media console", "Storage", 1.8, 0.42, 0.5, true, Placement.Floor, 0, true, 0,
             [new("body", "Body", "walnut"), new("legs", "Base", "black-metal")],
-            (w, d, h) => Cabinet(w, d, h, 0.12, 3, "body")),
+            (w, d, h) => Credenza(w, d, h, Math.Min(0.12, h * 0.24), "LDR", boards: true)),
         new("sideboard", "Sideboard", "Storage", 1.6, 0.45, 0.8, true, Placement.Floor, 0, true, 0,
             [new("body", "Body", "walnut"), new("legs", "Base", "black-metal")],
-            (w, d, h) => Cabinet(w, d, h, 0.14, 4, "body")),
+            (w, d, h) => Credenza(w, d, h, Math.Min(0.14, h * 0.18), w > 1.2 ? "LTTR" : "LT", boards: true)),
         new("bookcase", "Bookcase", "Storage", 1.0, 0.35, 2.0, true, Placement.Floor, 0, false, 0,
             [new("frame", "Frame", "oak"), new("books", "Books", "paper", false)],
             Bookcase),
         new("wardrobe", "Wardrobe", "Storage", 1.2, 0.6, 2.2, true, Placement.Floor, 0, false, 0,
             [new("body", "Body", "white-lacquer"), new("legs", "Plinth", "black-ash")],
-            (w, d, h) => Cabinet(w, d, h, 0.06, w > 0.8 ? 2 : 1, "body")),
+            Wardrobe),
         new("nightstand", "Nightstand", "Storage", 0.5, 0.4, 0.55, true, Placement.Floor, 0, true, 0,
             [new("body", "Body", "oak"), new("legs", "Legs", "black-metal")],
-            (w, d, h) => Cabinet(w, d, h, 0.14, 1, "body")),
+            (w, d, h) => Credenza(w, d, h, Math.Min(0.14, h * 0.25), "D", boards: false)),
 
         new("bed", "Bed", "Beds", 1.6, 2.1, 1.05, true, Placement.Floor, 0, false, 0,
             [new("frame", "Frame", "oak"), new("headboard", "Headboard", "linen"), new("bedding", "Bedding", "boucle")],
-            (w, d, h) =>
-            {
-                var p = new List<Part>(Legs(w, d, 0.1, 0.03, 0.05, "frame"))
-                {
-                    Box(-w / 2, w / 2, 0.1, 0.32, -d / 2 + 0.07, d / 2, "frame"),
-                    Box(-w / 2, w / 2, 0.1, h, -d / 2, -d / 2 + 0.07, "headboard"),
-                    Box(-w / 2 + 0.03, w / 2 - 0.03, 0.32, 0.55, -d / 2 + 0.09, d / 2 - 0.03, "bedding"),
-                    Box(-w / 2 + 0.01, w / 2 - 0.01, 0.4, 0.58, -d / 2 + 0.62, d / 2 - 0.01, "bedding"),
-                };
-                var pw = (w - 0.2) / 2;
-                p.Add(Box(-w / 2 + 0.08, -w / 2 + 0.08 + pw - 0.03, 0.55, 0.68, -d / 2 + 0.12, -d / 2 + 0.5, "bedding"));
-                p.Add(Box(w / 2 - 0.08 - pw + 0.03, w / 2 - 0.08, 0.55, 0.68, -d / 2 + 0.12, -d / 2 + 0.5, "bedding"));
-                return p;
-            }),
+            Bed),
 
         new("floor-lamp", "Floor lamp", "Lighting", 0.42, 0.42, 1.62, false, Placement.Floor, 0, false, 1.0,
             [new("metal", "Stand", "brass"), new("shade", "Shade", "shade", false)],
-            (w, d, h) =>
-            [
-                Cyl(0, 0, w * 0.36, 0, 0.025, "metal", 16),
-                Cyl(0, 0, 0.012, 0.025, h - 0.3, "metal", 6),
-                Cyl(0, 0, w / 2, h - 0.36, h, "shade", 16, PartFlags.Shade),
-                Bulb(0, h - 0.2, 0, 0.05),
-            ]),
+            FloorLamp),
         new("table-lamp", "Table lamp", "Lighting", 0.3, 0.3, 0.5, false, Placement.Surface, 0, false, 0.55,
             [new("base", "Base", "ceramic-white"), new("shade", "Shade", "shade", false)],
-            (w, d, h) =>
-            [
-                Cyl(0, 0, w * 0.26, 0, h * 0.45, "base", 14),
-                Cyl(0, 0, w / 2, h * 0.45, h, "shade", 16, PartFlags.Shade),
-                Bulb(0, h * 0.66, 0, 0.035),
-            ]),
+            TableLamp),
         new("pendant", "Pendant globe", "Lighting", 0.36, 0.36, 0.55, false, Placement.Ceiling, 0, false, 0.9,
             [new("metal", "Cord & canopy", "brass")],
-            (w, d, h) =>
-            [
-                Cyl(0, 0, 0.004, w * 0.95, h - 0.02, "metal", 4),
-                Cyl(0, 0, 0.05, h - 0.02, h, "metal", 10),
-                Bulb(0, w / 2, 0, w / 2, visible: true),
-            ]),
+            Pendant),
         new("ceiling-light", "Ceiling light", "Lighting", 0.5, 0.5, 0.1, false, Placement.Ceiling, 0, false, 1.2,
             [new("body", "Body", "white-lacquer")],
-            (w, d, h) =>
-            [
-                Cyl(0, 0, w / 2, h * 0.55, h, "body", 20),
-                Cyl(0, 0, w * 0.46, 0, h * 0.55, "shade", 20, PartFlags.Shade),
-                Bulb(0, h * 0.3, 0, w * 0.18),
-            ]),
+            CeilingLight),
 
         new("kitchen-run", "Kitchen counter", "Kitchen & bath", 2.4, 0.62, 0.92, true, Placement.Floor, 0, true, 0,
             [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Sink & tap", "steel")],
-            (w, d, h) =>
-            {
-                var p = Cabinet(w, d - 0.02, h - 0.04, 0.1, Math.Max(1, (int)Math.Round(w / 0.6)), "cabinets");
-                p.Add(Box(-w / 2, w / 2, h - 0.04, h, -d / 2, d / 2, "counter"));
-                p.Add(Box(w * 0.08, w * 0.08 + 0.55, h - 0.002, h + 0.004, -d / 2 + 0.12, d / 2 - 0.08, "metal"));
-                p.Add(Cyl(w * 0.08 + 0.275, -d / 2 + 0.07, 0.016, h, h + 0.3, "metal", 8));
-                p.Add(Box(w * 0.08 + 0.26, w * 0.08 + 0.29, h + 0.27, h + 0.3, -d / 2 + 0.07, -d / 2 + 0.25, "metal"));
-                return p;
-            }),
+            KitchenRun),
         new("wall-cabinets", "Wall cabinets", "Kitchen & bath", 2.4, 0.35, 0.72, true, Placement.Wall, 1.45, false, 0,
-            [new("cabinets", "Cabinets", "sage-lacquer")],
-            (w, d, h) =>
-            {
-                var p = new List<Part> { Box(-w / 2, w / 2, 0, h, -d / 2, d / 2 - 0.02, "cabinets") };
-                var doors = Math.Max(1, (int)Math.Round(w / 0.6));
-                var dw = w / doors;
-                for (var i = 0; i < doors; i++)
-                {
-                    var x0 = -w / 2 + i * dw + 0.002;
-                    p.Add(Box(x0, x0 + dw - 0.004, 0.003, h - 0.003, d / 2 - 0.02, d / 2, "cabinets"));
-                }
-                return p;
-            }),
+            [new("cabinets", "Cabinets", "sage-lacquer"), new("metal", "Handles", "black-metal")],
+            WallCabinets),
         new("island", "Kitchen island", "Kitchen & bath", 1.8, 0.95, 0.92, false, Placement.Floor, 0, true, 0,
-            [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble")],
-            (w, d, h) =>
-            {
-                var p = Cabinet(w - 0.04, d - 0.3, h - 0.04, 0.1, Math.Max(1, (int)Math.Round(w / 0.6)), "cabinets");
-                for (var i = 0; i < p.Count; i++)
-                {
-                    p[i] = p[i] with { Min = p[i].Min + new Vec3(0, 0, -0.13), Max = p[i].Max + new Vec3(0, 0, -0.13) };
-                }
-                p.Add(Box(-w / 2, w / 2, h - 0.04, h, -d / 2, d / 2, "counter"));
-                return p;
-            }),
+            [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Handles", "black-metal")],
+            Island),
         new("fridge", "Refrigerator", "Kitchen & bath", 0.75, 0.7, 1.85, true, Placement.Floor, 0, false, 0,
             [new("body", "Finish", "steel")],
-            (w, d, h) =>
-            [
-                Box(-w / 2, w / 2, 0.02, h, -d / 2, d / 2 - 0.04, "body"),
-                Box(-w / 2 + 0.003, w / 2 - 0.003, h * 0.62, h - 0.003, d / 2 - 0.04, d / 2, "body"),
-                Box(-w / 2 + 0.003, w / 2 - 0.003, 0.03, h * 0.62 - 0.006, d / 2 - 0.04, d / 2, "body"),
-                Box(w / 2 - 0.08, w / 2 - 0.06, h * 0.68, h * 0.9, d / 2, d / 2 + 0.03, "body"),
-            ]),
+            Fridge),
         new("bathtub", "Bathtub", "Kitchen & bath", 1.7, 0.75, 0.56, true, Placement.Floor, 0, false, 0,
             [new("body", "Tub", "ceramic-white"), new("metal", "Tap", "chrome")],
-            (w, d, h) =>
-            [
-                Box(-w / 2, w / 2, 0, 0.08, -d / 2, d / 2, "body"),
-                Box(-w / 2, w / 2, 0.08, h, -d / 2, -d / 2 + 0.07, "body"),
-                Box(-w / 2, w / 2, 0.08, h, d / 2 - 0.07, d / 2, "body"),
-                Box(-w / 2, -w / 2 + 0.08, 0.08, h, -d / 2 + 0.07, d / 2 - 0.07, "body"),
-                Box(w / 2 - 0.08, w / 2, 0.08, h, -d / 2 + 0.07, d / 2 - 0.07, "body"),
-                Cyl(-w / 2 + 0.04, 0, 0.016, h, h + 0.22, "metal", 8),
-                Box(-w / 2 + 0.03, -w / 2 + 0.2, h + 0.19, h + 0.22, -0.015, 0.015, "metal"),
-            ]),
+            Bathtub),
         new("vanity", "Vanity", "Kitchen & bath", 1.0, 0.5, 0.86, true, Placement.Floor, 0, true, 0,
             [new("cabinets", "Cabinet", "oak"), new("counter", "Top", "travertine"), new("basin", "Basin", "ceramic-white"), new("metal", "Tap", "chrome")],
-            (w, d, h) =>
-            [
-                Box(-w / 2, w / 2, 0.22, h - 0.03, -d / 2, d / 2 - 0.02, "cabinets"),
-                Box(-w / 2 + 0.003, -0.003, 0.225, h - 0.035, d / 2 - 0.02, d / 2, "cabinets"),
-                Box(0.003, w / 2 - 0.003, 0.225, h - 0.035, d / 2 - 0.02, d / 2, "cabinets"),
-                Box(-w / 2, w / 2, h - 0.03, h, -d / 2, d / 2, "counter"),
-                Box(-0.25, 0.25, h, h + 0.12, -d / 2 + 0.12, d / 2 - 0.06, "basin"),
-                Cyl(0, -d / 2 + 0.06, 0.014, h, h + 0.26, "metal", 8),
-                Box(-0.012, 0.012, h + 0.23, h + 0.26, -d / 2 + 0.06, -d / 2 + 0.2, "metal"),
-            ]),
+            Vanity),
         new("wc", "WC", "Kitchen & bath", 0.38, 0.7, 0.8, true, Placement.Floor, 0, false, 0,
             [new("body", "Ceramic", "ceramic-white"), new("metal", "Flush plate", "chrome")],
-            (w, d, h) =>
-            [
-                Box(-w / 2, w / 2, 0.36, h, -d / 2, -d / 2 + 0.17, "body"),
-                Box(-0.12, 0.12, 0, 0.32, -d / 2 + 0.17, d / 2 - 0.2, "body"),
-                Cyl(0, d / 2 - 0.2, Math.Min(w / 2, 0.19), 0.28, 0.4, "body", 20),
-                Box(-0.13, 0.13, 0.28, 0.4, -d / 2 + 0.17, d / 2 - 0.2, "body"),
-                Box(-0.07, 0.07, h - 0.12, h - 0.02, -d / 2 + 0.17, -d / 2 + 0.18, "metal"),
-            ]),
+            Wc),
         new("shower", "Shower", "Kitchen & bath", 0.9, 0.9, 2.05, true, Placement.Floor, 0, false, 0,
-            [new("tray", "Tray", "ceramic-white"), new("metal", "Frame & head", "chrome")],
-            (w, d, h) =>
-            [
-                Box(-w / 2, w / 2, 0, 0.05, -d / 2, d / 2, "tray"),
-                // A fixed screen: a slim frame along the open side and a post at its end.
-                Box(-w / 2, w * 0.1, h - 0.03, h, d / 2 - 0.02, d / 2, "metal"),
-                Box(w * 0.1 - 0.02, w * 0.1, 0.05, h, d / 2 - 0.02, d / 2, "metal"),
-                Box(-w / 2, -w / 2 + 0.02, 0.05, h, d / 2 - 0.02, d / 2, "metal"),
-                Cyl(0, -d / 2 + 0.05, 0.012, 0.9, h - 0.05, "metal", 8),
-                Cyl(0, -d / 2 + 0.2, 0.1, h - 0.1, h - 0.08, "metal", 16),
-                Box(-0.01, 0.01, h - 0.08, h - 0.05, -d / 2 + 0.03, -d / 2 + 0.2, "metal"),
-            ]),
+            [new("tray", "Tray", "ceramic-white"), new("metal", "Frame & head", "chrome"), new("glass", "Screen", "glass", false)],
+            Shower),
 
         new("rug", "Rug", "Décor", 2.4, 1.7, 0.012, false, Placement.Floor, 0, false, 0,
             [new("fabric", "Weave", "rug-ivory")],
-            (w, d, h) => [Box(-w / 2, w / 2, 0, h, -d / 2, d / 2, "fabric")]),
+            Rug),
         new("plant", "Fiddle-leaf plant", "Décor", 0.55, 0.55, 1.45, false, Placement.Floor, 0, false, 0,
             [new("pot", "Planter", "ceramic-clay"), new("foliage", "Foliage", "foliage", false), new("wood", "Stem", "walnut", false)],
             Plant),
         new("tv", "Screen", "Décor", 1.4, 0.05, 0.82, true, Placement.Wall, 0.95, false, 0,
             [new("screen", "Screen", "screen", false)],
-            (w, d, h) => [Box(-w / 2, w / 2, 0, h, -d / 2, d / 2, "screen")]),
+            Screen),
         new("wall-art", "Framed print", "Décor", 0.9, 0.04, 0.66, true, Placement.Wall, 1.25, false, 0,
-            [new("frame", "Frame", "black-ash"), new("art", "Print", "art", false)],
-            (w, d, h) =>
-            [
-                Box(-w / 2, w / 2, 0, h, -d / 2, d / 2 - 0.006, "frame"),
-                Box(-w / 2 + 0.05, w / 2 - 0.05, 0.05, h - 0.05, d / 2 - 0.006, d / 2, "art"),
-            ]),
+            [new("frame", "Frame", "black-ash"), new("art", "Print", "art", false), new("mount", "Mount", "warm-white", false)],
+            WallArt),
         new("mirror", "Mirror", "Décor", 0.62, 0.035, 1.6, true, Placement.Wall, 0.3, false, 0,
             [new("frame", "Frame", "brass"), new("mirror", "Glass", "mirror", false)],
-            (w, d, h) =>
-            [
-                Box(-w / 2, w / 2, 0, h, -d / 2, d / 2 - 0.004, "frame"),
-                Box(-w / 2 + 0.03, w / 2 - 0.03, 0.03, h - 0.03, d / 2 - 0.004, d / 2, "mirror"),
-            ]),
+            Mirror),
         new("vase", "Vase", "Décor", 0.2, 0.2, 0.36, false, Placement.Surface, 0, false, 0,
             [new("body", "Glaze", "ceramic-clay")],
-            (w, d, h) =>
-            [
-                Cyl(0, 0, w * 0.42, 0, h * 0.68, "body", 16),
-                Cyl(0, 0, w * 0.2, h * 0.68, h, "body", 12),
-            ]),
+            Vase),
     ];
 
     private static readonly Dictionary<string, FurnitureDef> ById = All.ToDictionary(f => f.Id);

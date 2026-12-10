@@ -376,6 +376,9 @@ public sealed class Bvh
     private readonly Prim[] _prims;
     private readonly Node[] _nodes;
 
+    /// <summary>The prims the tracer and picking see.</summary>
+    public IReadOnlyList<Prim> Prims => _prims;
+
     public Bvh(IEnumerable<Prim> prims)
     {
         _prims = prims.ToArray();

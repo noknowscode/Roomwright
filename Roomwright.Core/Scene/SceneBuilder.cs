@@ -363,6 +363,11 @@ public static class SceneBuilder
                     HasTint = part.Tint.HasValue,
                     Tint = part.Tint ?? Vec3.One,
                 };
+                if (matId == "glass")
+                {
+                    // Screens and panes: the preview washes them, the tracer refracts them.
+                    surface.Kind = SurfaceKind.Glass;
+                }
                 if (surface.Kind == SurfaceKind.Shade)
                 {
                     surface.Material = Materials.IndexOf("shade");
@@ -373,11 +378,7 @@ public static class SceneBuilder
                 {
                     case PartKind.Box:
                     {
-                        Vec2[] local =
-                        [
-                            new(part.Min.X, part.Min.Z), new(part.Max.X, part.Min.Z),
-                            new(part.Max.X, part.Max.Z), new(part.Min.X, part.Max.Z),
-                        ];
+                        var local = part.PlanCorners();
                         host = AddPrism(prims, local.Select(item.LocalToPlan).ToArray(), elevation + part.Min.Y, elevation + part.Max.Y, surface);
                         break;
                     }
