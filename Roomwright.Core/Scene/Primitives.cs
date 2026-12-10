@@ -609,17 +609,26 @@ public sealed class Bvh
         }
         var o = ray.Origin;
         var inv = new Vec3(1 / ray.Dir.X, 1 / ray.Dir.Y, 1 / ray.Dir.Z);
+        if (!_nodes[0].Box.Intersects(o, inv, tMax, out var tRoot))
+        {
+            return false;
+        }
+        // Each node is pushed with the distance where the ray enters its box, tested once by its
+        // parent. tMax only shrinks, so on the pop a comparison redoes that test exactly.
         Span<int> stack = stackalloc int[64];
+        Span<double> enter = stackalloc double[64];
         var sp = 0;
-        stack[sp++] = 0;
+        stack[sp] = 0;
+        enter[sp++] = tRoot;
         var found = false;
         while (sp > 0)
         {
-            ref readonly var node = ref _nodes[stack[--sp]];
-            if (!node.Box.Intersects(o, inv, tMax, out _))
+            --sp;
+            if (enter[sp] >= tMax)
             {
                 continue;
             }
+            ref readonly var node = ref _nodes[stack[sp]];
             if (node.Left < 0)
             {
                 for (var i = node.Start; i < node.Start + node.Count; i++)
@@ -643,22 +652,28 @@ public sealed class Bvh
             {
                 if (tl <= tr)
                 {
-                    stack[sp++] = node.Right;
-                    stack[sp++] = node.Left;
+                    stack[sp] = node.Right;
+                    enter[sp++] = tr;
+                    stack[sp] = node.Left;
+                    enter[sp++] = tl;
                 }
                 else
                 {
-                    stack[sp++] = node.Left;
-                    stack[sp++] = node.Right;
+                    stack[sp] = node.Left;
+                    enter[sp++] = tl;
+                    stack[sp] = node.Right;
+                    enter[sp++] = tr;
                 }
             }
             else if (hl)
             {
-                stack[sp++] = node.Left;
+                stack[sp] = node.Left;
+                enter[sp++] = tl;
             }
             else if (hr)
             {
-                stack[sp++] = node.Right;
+                stack[sp] = node.Right;
+                enter[sp++] = tr;
             }
         }
         return found;
