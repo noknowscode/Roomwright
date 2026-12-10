@@ -46,6 +46,26 @@ public static class Textures
     /// ends, grout lines, strips and cuts, laid out exactly where <see cref="Albedo"/> draws them, so the
     /// preview's ink lines and the render agree. Strong seams are inlays; the rest are grooves.
     /// </summary>
+    /// <summary>The material's seams over a floor polygon in plan coordinates, clipped to it; pieces under a centimetre go.</summary>
+    public static List<(Vec2 A, Vec2 B, bool Strong)> SeamsIn(MaterialDef m, IReadOnlyList<Vec2> polygon)
+    {
+        var (minX, minY, maxX, maxY) = Polygon.Bounds(polygon);
+        var result = new List<(Vec2, Vec2, bool)>();
+        foreach (var (a, b, strong) in Seams(m, minX, minY, maxX, maxY))
+        {
+            foreach (var (t0, t1) in Polygon.Inside(polygon, a, b))
+            {
+                var p = Vec2.Lerp(a, b, t0);
+                var q = Vec2.Lerp(a, b, t1);
+                if (p.DistanceTo(q) > 0.01)
+                {
+                    result.Add((p, q, strong));
+                }
+            }
+        }
+        return result;
+    }
+
     public static List<(Vec2 A, Vec2 B, bool Strong)> Seams(MaterialDef m, double u0, double v0, double u1, double v1)
     {
         var seams = new List<(Vec2, Vec2, bool)>();

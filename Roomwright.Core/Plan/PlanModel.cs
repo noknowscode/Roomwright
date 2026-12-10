@@ -56,6 +56,26 @@ public sealed class PlanModel
 
     public RoomShape? FindRoom(string id) => Rooms.FirstOrDefault(r => r.Info.Id == id);
 
+    /// <summary>
+    /// Whether a wall runs along one side of a stair (-1 left, +1 right, in the stair's own frame):
+    /// two of three probes just past that side land in a wall. A walled side takes a closed string;
+    /// an open one, the balustrade.
+    /// </summary>
+    public bool WallAlongside(Stair stair, int side)
+    {
+        var hl = stair.Length / 2;
+        var probes = 0;
+        foreach (var y in new[] { -hl * 0.5, 0, hl * 0.5 })
+        {
+            var probe = stair.LocalToPlan(new Vec2(side * (stair.Width / 2 + 0.06), y));
+            if (Footprints.Values.Any(fp => Polygon.Contains(fp, probe)))
+            {
+                probes++;
+            }
+        }
+        return probes >= 2;
+    }
+
     private OpeningShape Place(Opening o, Wall w)
     {
         var start = w.PointAt(o.Offset - o.Width / 2);

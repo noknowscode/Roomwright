@@ -111,19 +111,9 @@ internal sealed class Fabric
     /// <summary>The floor finish's seams (boards, blocks, grout, strips) on a room's floor, clipped to the room.</summary>
     public void FloorSeams(FlatPolyPrim floor, MaterialDef material)
     {
-        var poly = floor.Polygon;
-        var (minX, minY, maxX, maxY) = Polygon.Bounds(poly);
-        foreach (var (a, b, strong) in Textures.Seams(material, minX, minY, maxX, maxY))
+        foreach (var (p, q, strong) in Textures.SeamsIn(material, floor.Polygon))
         {
-            foreach (var (t0, t1) in Polygon.Inside(poly, a, b))
-            {
-                var p = Vec2.Lerp(a, b, t0);
-                var q = Vec2.Lerp(a, b, t1);
-                if (p.DistanceTo(q) > 0.01)
-                {
-                    floor.AddMark(new SurfaceMark(new Vec3(p.X, floor.Y, p.Y), new Vec3(q.X, floor.Y, q.Y), strong ? MarkKind.Line : MarkKind.Faint));
-                }
-            }
+            floor.AddMark(new SurfaceMark(new Vec3(p.X, floor.Y, p.Y), new Vec3(q.X, floor.Y, q.Y), strong ? MarkKind.Line : MarkKind.Faint));
         }
     }
 
@@ -640,13 +630,7 @@ internal sealed class Fabric
             [st.LocalToPlan(new Vec2(x0, y0)), st.LocalToPlan(new Vec2(x1, y0)), st.LocalToPlan(new Vec2(x1, y1)), st.LocalToPlan(new Vec2(x0, y1))];
 
         // A side is closed when a wall runs along it.
-        bool Walled(int s) =>
-            new[] { -hl * 0.5, 0, hl * 0.5 }.Count(y =>
-            {
-                var probe = st.LocalToPlan(new Vec2(s * (hw + 0.06), y));
-                return _plan.Footprints.Values.Any(fp => Polygon.Contains(fp, probe));
-            }) >= 2;
-        var walled = new Dictionary<int, bool> { [-1] = Walled(-1), [1] = Walled(1) };
+        var walled = new Dictionary<int, bool> { [-1] = _plan.WallAlongside(st, -1), [1] = _plan.WallAlongside(st, 1) };
         var x0 = -hw + (walled[-1] ? stringT : 0);
         var x1 = hw - (walled[1] ? stringT : 0);
         var trim = Solid(TrimMaterial, entity);

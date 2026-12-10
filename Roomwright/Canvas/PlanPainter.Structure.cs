@@ -20,7 +20,7 @@ public sealed partial class PlanPainter
     {
         foreach (var stair in f.Document.Stairs)
         {
-            DrawStair(c, cam, t, stair, MarkOf(f, EntityKind.Stair, stair.Id), ghost: false, mono);
+            DrawStair(c, cam, t, stair, MarkOf(f, EntityKind.Stair, stair.Id), ghost: false, mono, f);
         }
     }
 
@@ -93,6 +93,10 @@ public sealed partial class PlanPainter
 
     private void DrawColumn(SKCanvas c, PlanCamera cam, CanvasTheme t, Column column, Mark mark, bool ghost)
     {
+        if (!ghost)
+        {
+            DrawColumnJoinery(c, cam, t, column);
+        }
         var path = Scratch(column.Footprint(), cam);
         Fill(c, path, ghost ? CanvasTheme.WithAlpha(t.Primary, 0.45) : Poche(t));
         if (ghost || mark != Mark.None)
@@ -101,7 +105,7 @@ public sealed partial class PlanPainter
         }
     }
 
-    private void DrawStair(SKCanvas c, PlanCamera cam, CanvasTheme t, Stair stair, Mark mark, bool ghost, SKFont mono)
+    private void DrawStair(SKCanvas c, PlanCamera cam, CanvasTheme t, Stair stair, Mark mark, bool ghost, SKFont mono, PlanFrame? f = null)
     {
         var ink = ghost ? t.Primary : CanvasTheme.WithAlpha(t.OnSurfaceVariant, 0.95);
         var hw = stair.Width / 2;
@@ -117,6 +121,10 @@ public sealed partial class PlanPainter
         var breakY = y0 + cutTread * stair.Going;
         var slope = Math.Min(stair.Width * 0.35, stair.Going * 1.5);
         double BreakAt(double x) => breakY + x / hw * slope;
+        if (!ghost)
+        {
+            DrawStairGrooves(c, cam, t, stair, breakY - slope);
+        }
 
         // Treads: solid below the cut, dashed above it.
         for (var k = 1; k < stair.Treads; k++)
@@ -174,6 +182,11 @@ public sealed partial class PlanPainter
         {
             var label = P(hw * 0.5, footY);
             Text(c, "UP", label.X, label.Y + 4, mono, walk, SKTextAlign.Center, ghost ? null : t.Surface);
+        }
+
+        if (!ghost && f is not null)
+        {
+            DrawStairSides(c, f, cam, t, stair);
         }
 
         if (mark != Mark.None)

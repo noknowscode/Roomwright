@@ -50,6 +50,10 @@ public sealed partial class PlanPainter : IDisposable
                 Fill(c, Scratch(room.Polygon, cam), CanvasTheme.WithAlpha(t.Primary, 0.14));
             }
         }
+        if (showFinishes)
+        {
+            DrawFloorSeams(c, f, cam, t);
+        }
         DrawDeadSpace(c, f, cam, t);
         DrawStairs(c, f, cam, t, mono);
 
@@ -231,8 +235,7 @@ public sealed partial class PlanPainter : IDisposable
         {
             Fill(c, Scratch(column, cam), t.Surface);
             Stroke(c, Scratch(column, cam), ink, 1);
-            Line(c, cam.ToScreen(At(s0, -0.012)), cam.ToScreen(At(s1, -0.012)), ink, 1);
-            Line(c, cam.ToScreen(At(s0, 0.012)), cam.ToScreen(At(s1, 0.012)), ink, 1);
+            DrawWindowJoinery(c, cam, t, os, s0, s1, f);
         }
         else
         {
@@ -248,7 +251,6 @@ public sealed partial class PlanPainter : IDisposable
                 var hinge = At(hingeAlong, side * half);
                 var leafEnd = hinge + n * (side * leaf);
                 var closed = At(otherAlong, side * half);
-                Line(c, cam.ToScreen(hinge), cam.ToScreen(leafEnd), ink, 1.5f);
                 var hs = cam.ToScreen(hinge);
                 var ls = cam.ToScreen(leafEnd);
                 var cs = cam.ToScreen(closed);
@@ -262,6 +264,7 @@ public sealed partial class PlanPainter : IDisposable
                 arc.ArcTo(new SKRect(hs.X - r, hs.Y - r, hs.X + r, hs.Y + r), a0, sweep, true);
                 _stroke.PathEffect = null;
                 Stroke(c, arc, CanvasTheme.WithAlpha(t.OnSurfaceVariant, 0.9), 1);
+                DrawDoorJoinery(c, cam, t, os, s0, s1, hinge, leafEnd, f);
             }
         }
 
@@ -287,63 +290,6 @@ public sealed partial class PlanPainter : IDisposable
     }
 
     // ── Furniture ──────────────────────────────────────────────────────────
-
-    private void DrawItem(SKCanvas c, PlanCamera cam, CanvasTheme t, Item item, FurnitureDef def, Scheme? scheme, Mark mark, bool ghost, bool conflict)
-    {
-        var parts = PartCache.For(def, item.Width, item.Depth, item.Height);
-        var overhead = def.Placement == Placement.Ceiling;
-        var line = ghost ? (conflict ? t.Error : t.Primary) : CanvasTheme.WithAlpha(t.OnSurfaceVariant, 0.95);
-        foreach (var part in parts.OrderBy(p => p.Max.Y))
-        {
-            if (part.IsMark || part.Kind == PartKind.Bulb && !part.Flags.HasFlag(PartFlags.Visible))
-            {
-                continue;
-            }
-            using var path = PartOutline(part, item, cam);
-            if (path is null)
-            {
-                continue;
-            }
-            if (overhead)
-            {
-                _stroke.PathEffect = _dash;
-                Stroke(c, path, CanvasTheme.WithAlpha(line, 0.8), 1);
-                _stroke.PathEffect = null;
-                continue;
-            }
-            SKColor fill;
-            if (ghost)
-            {
-                fill = CanvasTheme.WithAlpha(conflict ? t.Error : t.Primary, 0.16);
-            }
-            else
-            {
-                var slot = def.Slots.FirstOrDefault(s => s.Name == part.Slot);
-                var mat = slot is null ? "shade" : scheme is not null && slot.Editable ? InteriorStyles.ResolveSlot(scheme, item, slot) : slot.DefaultMaterial;
-                var tint = part.Tint is { } tv ? new SKColor(ToByte(tv.X), ToByte(tv.Y), ToByte(tv.Z)) : CanvasTheme.MaterialColor(Materials.Exists(mat) ? mat : "warm-white");
-                var amount = scheme is null && part.Tint is null ? 0.0 : def.Id == "rug" ? 0.75 : t.IsDark ? 0.45 : 0.55;
-                fill = CanvasTheme.Mix(t.Surface, tint, amount);
-            }
-            Fill(c, path, fill);
-            if (ghost && conflict)
-            {
-                _stroke.PathEffect = _dash;
-            }
-            Stroke(c, path, line, ghost ? 1.25f : 1);
-            _stroke.PathEffect = null;
-        }
-
-        if (mark != Mark.None || ghost)
-        {
-            var outline = Scratch(item.Footprint(), cam);
-            if (ghost && conflict)
-            {
-                _stroke.PathEffect = _dash;
-            }
-            Stroke(c, outline, ghost ? (conflict ? t.Error : t.Primary) : CanvasTheme.WithAlpha(t.Primary, mark == Mark.Selected ? 1 : 0.55), mark == Mark.Selected || ghost ? 1.75f : 1.5f);
-            _stroke.PathEffect = null;
-        }
-    }
 
     private static byte ToByte(double linear) => (byte)Math.Clamp(Vec3.LinearToSrgb(Math.Clamp(linear, 0, 1)) * 255, 0, 255);
 
