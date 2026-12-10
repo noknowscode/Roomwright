@@ -962,8 +962,33 @@ The brief for this pass: redraw every piece of geometry, wall, floor, opening, c
 6. Tracer: measure, tune if needed. Commit.
 7. Verify both themes and the budget, update this addendum's As built and the README, push.
 
+## As built
+
+- **Furniture is built with a small `Rig`.** Each piece adds solids and the marks that lie on them in one place, so a mark always follows its solid: it turns with a turned box (`Part.Turn`) and is dropped with the solid when a piece is shrunk past what it allows. Pieces run from 40 to several hundred parts. Hardware (hinges, screws, glides) is `Detail`: preview only.
+- **The room's joinery lives in `Fabric`** (`Roomwright.Core.Scene`), beside the scene builder:
+  - Skirting is mitred and breaks at doorways, stairs and columns.
+  - Windows have frames, sashes, glazing beads, a handle, a cill and a stool. The stool has no horns, so it ends flush with the reveal.
+  - Doors have linings, stops, a threshold, architraves on plinth blocks and a panelled leaf with its hardware.
+  - Columns have a plinth, an astragal and a capital.
+  - Stairs have nosed treads. A walled side gets a closed string. An open side gets newels, two balusters a tread and a sloped rail; the string and the rail are `BoxPrim`s, since a sloped part isn't a plan prism. The spandrel under an open flight is matchboarded, with boards set off the joints between its stacked blocks.
+- **Floor seams follow the texture's pattern.** `Textures.Seams` traces the joints the procedural texture draws, in the same units, for the 3D marks and the plan, and `Textures.SeamsIn` clips them to a room. A terrazzo's divider strips are brass in the texture, so they show in a render too.
+- **The plan and the model agree on a stair's sides.** `PlanModel.WallAlongside` decides whether a stair side has a wall beside it, and both the 3D fabric and the plan call it.
+- **The preview mesh hides what the eye can't see.**
+  - Contact culling: a side pressed flat against another prism, a top pressed under another prism's bottom, and a bottom resting on a top are dropped.
+  - Flush joints: the joints between flush stacked blocks aren't stroked. Before this, every joint was stroked twice and read as a dashed line.
+  - Long boxes are tiled every 25 cm along their length (`BoxCell`), so a nosing or a rail sorts against its neighbours piece by piece.
+- **Faces near walls sort by plane separation.** The painter's centroid order fails for thin parts against big wall tiles. A face lying just in front of a wall tile that faces the eye (within 15 cm) paints after it; a face just behind one (within 40 cm, such as a frame set back in its opening) paints before it. Hosts were only found for the section cut before this pass; they now apply in every view.
+- **Finished faces pick their ink by contrast.** A finished face takes the paper or the graphite ink by its colour's luminance, blended across mid tones: dark ink on linen and white walls, light ink on black leather, in both themes. Without it, light ink vanished on cream fabrics in the dark theme.
+- **The plan keeps its drawing-set conventions and adds the joinery.** Furniture is drawn top-down in paper with graphite ink, sorted by height, lower parts in lighter ink, with top marks on the parts they lie on; a part with a finish keeps its tint. Floor seams are faint ink, clipped to the room. Stairs show grip grooves, the closed string or the balustrade (rail, baluster dots where the model sets them, newels). Columns show a plinth ring and a dotted capital. Windows show stools, jambs and a mullion; doors show a 40 mm leaf and architraves. Marks fade out between 40 and 20 px per metre.
+- **The tracer keeps its pace.**
+  - Traced prims grew from 363 to 667 on the sample, and from 340 to 616 on a scene with a stair and a column. The BVH (binned SAH) handles that with 10–18% more node visits.
+  - The closest-hit walk now tests each box once: a pushed node carries its entry distance, so a pop is a comparison. That takes about 7% off a trace, with bit-identical pixels.
+  - Net, renders sit within run-to-run noise of the pre-anatomy build (320 × 200, six passes, single thread, best of three; noise about ±10%). A Draft of the sample takes 5 s in the app.
+- **The preview stays inside its budget.** Frame log at 1×, Furnish, orbiting: about 2,500–2,900 faces and 2,000–2,500 marks a frame, 6.5–9.4 ms paint once settled (24.6 ms over the first 30 frames, which include the stage transition). Budget: 15,000 faces and 25 ms.
+- **Verified** on Xvfb at 1× and 2× (crops up to 12×), light and dark: Construct, Furnish and Refine in 3D and plan, the library thumbnails, the stair, door, window and column at close range, a selection, a placing ghost behind the balustrade, a section cut, and a Draft render.
+
 ## Unresolved Questions
 
-- Should the Render stage's camera preview (`Shaded` look) also take the anatomy ink, or stay a soft lit model as a lead-in to the path tracer? Assumed: it takes the same tones and ink, so every preview reads as one drawing.
-- Marks don't reach the path tracer. Is a render without seams acceptable, or should floor seams become a texture in the tracer later?
-- Ink weight at small zoom: hold 0.6–0.9 px always, or fade marks below a pixel density threshold so a far view doesn't go grey? Assumed: marks fade out between 40 and 20 pixels per metre.
+- Should the Render stage's camera preview (`Shaded` look) also take the anatomy ink, or stay a soft lit model as a lead-in to the path tracer? Built as assumed: it takes the same tones and ink, so every preview reads as one drawing.
+- Marks don't reach the path tracer. Floor seams already come from the texture's pattern, so the boards show in a render, but cushion seams, panel grooves and screws don't. Should the larger ones (panel grooves, door gaps on built-ins) become geometry?
+- Ink weight at small zoom: built as assumed, marks fade out between 40 and 20 pixels per metre. Is that the right range on a phone?

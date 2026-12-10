@@ -30,7 +30,7 @@ Then open the URL it prints (http://localhost:5000).
 
 ## The workflow
 
-The stepper at the top walks through five stages. Keys 1–5 jump between them. Construct and Study open on the plan; Furnish and Refine open on the 3D view, drawn as a blueprint: a long lens that reads as isometric, a dot grid, soft ambient occlusion and white edge highlights. Each stage adds one layer of reality: Construct is the paper plan, Furnish shows the model in white clay so the layout reads first, and on the way into Refine the finishes sweep across the model from the side the sun comes from, then the light follows. Each stage remembers the last view you chose for it, and both views refit to the window until you move the camera yourself (Fit or Overview hands framing back).
+The stepper at the top walks through five stages. Keys 1–5 jump between them. Construct and Study open on the plan; Furnish and Refine open on the 3D view, drawn like a crafted technical figure: a long lens that reads as isometric, a dot grid, paper solids shaded in four tones by how they face the light, ink on every real edge, and seams, joints and screws on the surfaces they belong to. The plan draws the same parts from above. Each stage adds one layer of reality: Construct is the paper plan, Furnish shows the model in white clay so the layout reads first, and on the way into Refine the finishes sweep across the model from the side the sun comes from, then the light follows. Each stage remembers the last view you chose for it, and both views refit to the window until you move the camera yourself (Fit or Overview hands framing back).
 
 1. **Construct.** Draw walls corner to corner (W) or drag a room as a rectangle (R). While drawing, type a length and press Enter (`3.4`, `340cm`, `11'6"`). Walls snap to the grid, to 15° angles and to alignment guides; hold Alt to turn snapping off. Add doors (D), windows (N) and passages (P) by hovering a wall. Rooms are detected from closed walls, with area and ceiling height shown live. Place columns (K) and straight stairs (T; R turns them), and mark walls load-bearing in the inspector. A rectangular room's width and depth are inspector fields: the wall moves, the rooms on both sides stretch, a load-bearing wall stays put, and furniture against the moving wall goes with it. Drag a section line across the plan (X) to cut the model.
 2. **Study.** Set the brief on the left (people, bedrooms, dining seats, desks, storage run, step-free) and tick what each room is for. The plan draws a planner's markup over the shell: the route from the front door to every room, the clearance each piece needs in front of it, pinch points as red dimension strings, and 1500 mm turning circles. The layer bar (Routes, Clearances, Access, Areas) shows and hides each part. On the right, **Checks** lists what to fix and what to review, each with its figure; click one to find it on the plan. **Test fits** generates other furniture layouts for the same shell, scores them on issues, free floor and route length, previews one on hover and applies it with "Use this layout" (one undo step).
@@ -42,7 +42,7 @@ The 3D view's camera bar has four ways to look:
 
 - **Overview** and **Eye level** frame the model or stand in a room.
 - **Walk** (G) puts you in the plan at 1.6 m. W A S D or the arrow keys move and turn at walking pace, a drag looks around, the wheel steps, and a double-click walks the route there. Walls and furniture stop you; doorways let you through. G or Esc stops.
-- **Section** shows the section line's cut square-on: cut walls and the slab in solid black, everything beyond in the blueprint shading, and level marks for the floor, sills, heads and ceiling. Orbit it for a cut-away view; **Whole model** goes back to the view you had before, as does removing or undoing the line. From the plan, View section opens a split view.
+- **Section** shows the section line's cut square-on: cut walls and the slab in solid black, everything beyond in the drawing's tones and ink, and level marks for the floor, sills, heads and ceiling. Orbit it for a cut-away view; **Whole model** goes back to the view you had before, as does removing or undoing the line. From the plan, View section opens a split view.
 
 Undo and redo (Ctrl+Z, Ctrl+Y) cover every edit. The header shows the save status.
 
@@ -58,7 +58,7 @@ Undo and redo (Ctrl+Z, Ctrl+Y) cover every edit. The header shows the save statu
 | Test fits | Real: a seeded search that rearranges the movable furniture in the shell you drew and keeps the layouts that score best. It doesn't move walls, fitted kitchens or plumbed fittings |
 | Section and walk | Real: the section clips the preview mesh against the cut plane; walking uses the same floor grid as the checks |
 | Sun-path diagram | Bearings and times are true to the sky model; the dome is drawn 1.4× taller than a hemisphere so the arc reads from the blueprint angle |
-| Furniture | Simulated: parametric stand-ins built from boxes, cylinders and spheres, sized to real pieces |
+| Furniture and joinery | Simulated: parametric pieces built from boxes, cylinders and spheres the way the real thing is made, from 40 to several hundred parts (legs on glides, carcasses with fronts and a 3 mm reveal, pulls, piping, skirting, window sashes, panelled doors, balustrades). Seams, screws and small hardware are drawn by the 3D view and the plan only; renders show the solids |
 | Materials | Simulated: procedural textures (planks, tiles, weaves, marble) generated in code |
 | Sky | Simulated: an analytic sun and sky model in place of a captured HDR environment |
 
@@ -92,7 +92,7 @@ Roomwright.Tests/    NUnit tests for Core, no UI head needed
 dotnet test Roomwright.Tests
 ```
 
-The analysis tests pin the floor grid, the distance transform, routes, turning circles, every check on small hand-built plans and on the sample, the test-fit generator's guarantees, parametric room edits, the section clip and walking. The render tests check determinism, daylight against night, lamp light, colour reaching the image, denoiser brightness and cancellation. `RenderTests.Benchmark` is explicit: run it by name to time each preset; set `ROOMWRIGHT_RENDER_OUT` to a folder to also write the images.
+The analysis tests pin the floor grid, the distance transform, routes, turning circles, every check on small hand-built plans and on the sample, the test-fit generator's guarantees, parametric room edits, the section clip and walking. The render tests check determinism, daylight against night, lamp light, colour reaching the image, denoiser brightness and cancellation. The catalogue and fabric tests check every piece's part count at default, half and double size, that every seam and screw lies on its solid within 1.5 mm, that no solid is inside out, and that small hardware stays out of the tracer. `RenderTests.Benchmark` is explicit: run it by name to time each preset; set `ROOMWRIGHT_RENDER_OUT` to a folder to also write the images.
 
 ## Environment variables
 
@@ -101,6 +101,7 @@ The analysis tests pin the floor grid, the distance transform, routes, turning c
 | `ROOMWRIGHT_RENDER_THREADS` | Number of tracer threads (default: processor count minus one) |
 | `ROOMWRIGHT_X11_BACKEND` | Forces an X11 rendering backend, e.g. `Software` |
 | `ROOMWRIGHT_NO_STUDIO` | Debug builds skip the Studio connection (headless runs) |
+| `ROOMWRIGHT_FRAME_LOG` | The 3D view prints its mean paint time and the faces and marks drawn every 30 frames |
 
 On a headless X server (Xvfb), the GPU backends present a frame only after input, so render progress looks frozen in screenshots. Run with `ROOMWRIGHT_X11_BACKEND=Software` there.
 
@@ -111,7 +112,8 @@ On a headless X server (Xvfb), the GPU backends present a frame only after input
 - Test fits arrange furniture inside the walls you drew; they don't try other partitions, and they know only a piece's own companions (chairs at a table, nightstands at a bed), not which rooms should sit together.
 - In the browser, generating test fits holds the page until it finishes; on desktop it runs in the background.
 - The section line places a plane: the cut runs across the whole model, not only the length of the line.
-- The blueprint view's ambient occlusion darkens wall bases and the ground under furniture only; pieces don't shade each other.
+- The 3D view's ambient occlusion darkens wall bases and the ground under furniture only; pieces don't shade each other.
+- The 3D view sorts faces back to front (a painter's algorithm, with plane tests near walls), so at a few camera angles a small part can draw over one just in front of it. Renders are traced and always correct.
 - The 3D camera keeps its framing when the window shrinks, so the model can be cropped until you press Fit.
 - The 3D view resizes width and height only; depth and rotation are set in the plan or the inspector.
 - On Linux without a session bus (no desktop portal), Export PNG saves to `Pictures/Roomwright` instead of opening a save dialog; the toast shows the path.
