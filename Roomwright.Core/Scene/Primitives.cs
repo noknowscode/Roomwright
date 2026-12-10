@@ -244,6 +244,89 @@ public sealed class PrismPrim : Prim
     }
 }
 
+/// <summary>
+/// A box at any orientation: the stair's handrail and its sloped strings. <see cref="Axes"/> are
+/// orthonormal; the box spans ±<see cref="Half"/> along them from <see cref="Center"/>.
+/// </summary>
+public sealed class BoxPrim : Prim
+{
+    public Vec3 Center { get; }
+    public Vec3[] Axes { get; }
+    public Vec3 Half { get; }
+
+    public BoxPrim(Vec3 center, Vec3 axisU, Vec3 axisV, Vec3 half)
+    {
+        var u = axisU.Normalized();
+        var w = Vec3.Cross(u, axisV).Normalized();
+        var v = Vec3.Cross(w, u);
+        Center = center;
+        Axes = [u, v, w];
+        Half = half;
+        var ext = new Vec3(
+            Math.Abs(u.X) * half.X + Math.Abs(v.X) * half.Y + Math.Abs(w.X) * half.Z,
+            Math.Abs(u.Y) * half.X + Math.Abs(v.Y) * half.Y + Math.Abs(w.Y) * half.Z,
+            Math.Abs(u.Z) * half.X + Math.Abs(v.Z) * half.Y + Math.Abs(w.Z) * half.Z);
+        Bounds = new Aabb(center - ext, center + ext);
+    }
+
+    /// <summary>The eight corners: bit 0 picks +U, bit 1 +V, bit 2 +W.</summary>
+    public Vec3 Corner(int i) =>
+        Center
+        + Axes[0] * ((i & 1) != 0 ? Half.X : -Half.X)
+        + Axes[1] * ((i & 2) != 0 ? Half.Y : -Half.Y)
+        + Axes[2] * ((i & 4) != 0 ? Half.Z : -Half.Z);
+
+    public override bool Intersect(in Ray ray, double tMin, ref double tMax, ref Hit hit)
+    {
+        var rel = ray.Origin - Center;
+        double tEnter = double.MinValue, tExit = double.MaxValue;
+        var enter = Vec3.Zero;
+        for (var k = 0; k < 3; k++)
+        {
+            var axis = Axes[k];
+            var h = k == 0 ? Half.X : k == 1 ? Half.Y : Half.Z;
+            var o = Vec3.Dot(rel, axis);
+            var d = Vec3.Dot(ray.Dir, axis);
+            if (Math.Abs(d) < 1e-12)
+            {
+                if (o < -h || o > h)
+                {
+                    return false;
+                }
+                continue;
+            }
+            var t0 = (-h - o) / d;
+            var t1 = (h - o) / d;
+            var n = -axis;
+            if (t0 > t1)
+            {
+                (t0, t1) = (t1, t0);
+                n = axis;
+            }
+            if (t0 > tEnter)
+            {
+                tEnter = t0;
+                enter = n;
+            }
+            tExit = Math.Min(tExit, t1);
+            if (tEnter > tExit)
+            {
+                return false;
+            }
+        }
+        if (tEnter <= tMin || tEnter >= tMax)
+        {
+            return false;
+        }
+        tMax = tEnter;
+        hit.T = tEnter;
+        hit.Point = ray.Origin + ray.Dir * tEnter;
+        hit.Normal = enter;
+        hit.Prim = this;
+        return true;
+    }
+}
+
 public sealed class SpherePrim : Prim
 {
     public Vec3 Center { get; }

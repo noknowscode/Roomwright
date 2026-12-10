@@ -3,6 +3,7 @@ using Roomwright.Core.Analysis;
 using Roomwright.Core.Editing;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
+using Roomwright.Core.Plan;
 using Roomwright.Core.Samples;
 using Roomwright.Core.Scene;
 
@@ -45,9 +46,17 @@ public class StructureTests
 
         var scene = RenderScene.For(p);
         var columnPrims = scene.Prims.Count(x => x.Surface.Entity >= 0 && scene.Entities[x.Surface.Entity] == new Entity(EntityKind.Column, "c-1"));
-        var treads = scene.Prims.Where(x => x.Surface.Entity >= 0 && scene.Entities[x.Surface.Entity] == new Entity(EntityKind.Stair, stair.Id)).ToList();
-        Assert.That(columnPrims, Is.EqualTo(1));
-        Assert.That(treads, Has.Count.EqualTo(stair.Treads));
+        var stairPrims = scene.Prims.OfType<PrismPrim>().Where(x => x.Surface.Entity >= 0 && scene.Entities[x.Surface.Entity] == new Entity(EntityKind.Stair, stair.Id)).ToList();
+        // Plinth, shaft, astragal and capital.
+        Assert.That(columnPrims, Is.EqualTo(4));
+        // Every step has a walking surface at its riser height: the tread board's top.
+        for (var k = 0; k < stair.Treads; k++)
+        {
+            // The floor above isn't modelled: steps above the ceiling stop just under it.
+            var ceiling = PlanModel.For(p).RoomAt(stair.Position)?.Info.CeilingHeight ?? p.DefaultWallHeight;
+            var h = Math.Min((k + 1) * stair.RiserHeight, ceiling - 0.002);
+            Assert.That(stairPrims.Any(x => Math.Abs(x.Y1 - h) < 1e-6), Is.True, $"tread {k} at {h:0.000} m; tops {string.Join(", ", stairPrims.Select(x => x.Y1.ToString("0.000")).Distinct())}");
+        }
 
         // Looking straight down onto the column picks it.
         var hit = scene.Pick(new Ray(new Vec3(1, 5, 1), new Vec3(0, -1, 0)));

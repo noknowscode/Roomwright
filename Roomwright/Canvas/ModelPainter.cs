@@ -136,11 +136,36 @@ public sealed partial class ModelPainter : IDisposable
             {
                 continue;
             }
+            var depth = toEye.Length;
+            if (face.Behind is { } walls)
+            {
+                // A frame set back in its opening draws just before the wall tiles in front of it that face the eye.
+                foreach (var w in walls)
+                {
+                    var toWall = cam.Eye - w.Center;
+                    if (Vec3.Dot(w.Normal, toWall) > 0)
+                    {
+                        depth = Math.Max(depth, toWall.Length + 1e-3);
+                    }
+                }
+            }
+            if (face.Hosts is { } hosts)
+            {
+                // Trim on a wall draws just after the wall tiles behind it that face the eye.
+                foreach (var h in hosts)
+                {
+                    var toHost = cam.Eye - h.Center;
+                    if (Vec3.Dot(h.Normal, toHost) > 0)
+                    {
+                        depth = Math.Min(depth, toHost.Length - 1e-3);
+                    }
+                }
+            }
             _list.Add(new Projected
             {
                 Face = face,
                 Points = pts,
-                Depth = toEye.Length,
+                Depth = depth,
                 Layer = face.Role switch { FaceRole.Floor => 0, FaceRole.Rug => 1, _ => 2 },
             });
         }

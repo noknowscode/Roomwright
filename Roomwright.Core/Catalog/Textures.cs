@@ -12,6 +12,145 @@ public static class Textures
 {
     public static Vec3 Albedo(MaterialDef m, double u, double v)
     {
+        var albedo = PatternAlbedo(m, u, v);
+        if (JointGrid(m) is { } grid && (OnJoint(u, grid.Spacing, grid.Width) || OnJoint(v, grid.Spacing, grid.Width)))
+        {
+            // Grout and saw cuts darken; terrazzo's divider strips are brass.
+            return grid.Strong ? Brass : Mix(albedo, m.Accent * 0.7, 0.8);
+        }
+        return albedo;
+    }
+
+    /// <summary>
+    /// Joints a laid floor has on top of its pattern: tile grout for stone tiles, brass strips for
+    /// terrazzo, saw cuts for poured concrete. Null for every other material.
+    /// </summary>
+    public static (double Spacing, double Width, bool Strong)? JointGrid(MaterialDef m) => m.Group != MaterialGroup.Flooring ? null : m.Pattern switch
+    {
+        Pattern.Marble => (0.6, 0.003, false),
+        Pattern.Terrazzo => (1.2, 0.004, true),
+        Pattern.Concrete => (2.4, 0.004, false),
+        _ => null,
+    };
+
+    private static readonly Vec3 Brass = new(0.56, 0.42, 0.19);
+
+    private static bool OnJoint(double x, double spacing, double width)
+    {
+        var f = x / spacing - Math.Floor(x / spacing);
+        return f * spacing < width;
+    }
+
+    /// <summary>
+    /// The seams of a material's pattern over a box of surface coordinates (metres): board edges and
+    /// ends, grout lines, strips and cuts, laid out exactly where <see cref="Albedo"/> draws them, so the
+    /// preview's ink lines and the render agree. Strong seams are inlays; the rest are grooves.
+    /// </summary>
+    public static List<(Vec2 A, Vec2 B, bool Strong)> Seams(MaterialDef m, double u0, double v0, double u1, double v1)
+    {
+        var seams = new List<(Vec2, Vec2, bool)>();
+        var s = m.Scale;
+        void Add(double ua, double va, double ub, double vb, bool strong = false) => seams.Add((new Vec2(ua * s, va * s), new Vec2(ub * s, vb * s), strong));
+        // Work in the pattern's own units, then scale back.
+        var a0 = u0 / s;
+        var b0 = v0 / s;
+        var a1 = u1 / s;
+        var b1 = v1 / s;
+        switch (m.Pattern)
+        {
+            case Pattern.Planks:
+            case Pattern.WidePlanks:
+            {
+                var (width, length) = m.Pattern == Pattern.Planks ? (0.19, 1.6) : (0.26, 2.2);
+                for (var row = Math.Floor(b0 / width); row * width <= b1; row++)
+                {
+                    Add(a0, row * width, a1, row * width);
+                    var offset = Hash(row, 7.7) * length;
+                    for (var col = Math.Floor((a0 + offset) / length); col * length - offset <= a1; col++)
+                    {
+                        var x = col * length - offset;
+                        if (x >= a0)
+                        {
+                            Add(x, row * width, x, (row + 1) * width);
+                        }
+                    }
+                }
+                break;
+            }
+            case Pattern.Herringbone:
+            {
+                // Blocks in a 45° lattice of square cells, alternating direction, as Herringbone() draws them.
+                const double w = 0.09, l = 0.45;
+                var r = Math.Sqrt(2);
+                Vec2 Back(double x, double y) => new((x - y) / r, (x + y) / r);
+                double xMin = double.MaxValue, xMax = double.MinValue, yMin = double.MaxValue, yMax = double.MinValue;
+                foreach (var (u, v) in new[] { (a0, b0), (a1, b0), (a1, b1), (a0, b1) })
+                {
+                    var x = (u + v) / r;
+                    var y = (v - u) / r;
+                    xMin = Math.Min(xMin, x);
+                    xMax = Math.Max(xMax, x);
+                    yMin = Math.Min(yMin, y);
+                    yMax = Math.Max(yMax, y);
+                }
+                for (var cx = Math.Floor(xMin / l); cx * l <= xMax; cx++)
+                {
+                    for (var cy = Math.Floor(yMin / l); cy * l <= yMax; cy++)
+                    {
+                        var x0 = cx * l;
+                        var y0 = cy * l;
+                        var alongX = ((long)(cx + cy) & 1) == 0;
+                        for (var k = 0; k < 5; k++)
+                        {
+                            // Long edges of the five blocks, then the cell's end joint.
+                            var (p, q) = alongX
+                                ? (Back(x0, y0 + k * w), Back(x0 + l, y0 + k * w))
+                                : (Back(x0 + k * w, y0), Back(x0 + k * w, y0 + l));
+                            Add(p.X, p.Y, q.X, q.Y);
+                        }
+                        var (e0, e1) = alongX ? (Back(x0, y0), Back(x0, y0 + l)) : (Back(x0, y0), Back(x0 + l, y0));
+                        Add(e0.X, e0.Y, e1.X, e1.Y);
+                    }
+                }
+                break;
+            }
+            case Pattern.Tiles:
+            case Pattern.Subway:
+            {
+                var (tw, th, bond) = m.Pattern == Pattern.Tiles ? (0.6, 0.6, false) : (0.15, 0.075, true);
+                for (var row = Math.Floor(b0 / th); row * th <= b1; row++)
+                {
+                    Add(a0, row * th, a1, row * th);
+                    var shift = bond && ((long)row & 1) == 1 ? tw / 2 : 0;
+                    for (var col = Math.Floor((a0 + shift) / tw); col * tw - shift <= a1; col++)
+                    {
+                        var x = col * tw - shift;
+                        if (x >= a0)
+                        {
+                            Add(x, row * th, x, (row + 1) * th);
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        if (JointGrid(m) is { } grid)
+        {
+            // The grid is in surface metres, unscaled.
+            for (var x = Math.Ceiling(u0 / grid.Spacing) * grid.Spacing; x <= u1; x += grid.Spacing)
+            {
+                seams.Add((new Vec2(x, v0), new Vec2(x, v1), grid.Strong));
+            }
+            for (var y = Math.Ceiling(v0 / grid.Spacing) * grid.Spacing; y <= v1; y += grid.Spacing)
+            {
+                seams.Add((new Vec2(u0, y), new Vec2(u1, y), grid.Strong));
+            }
+        }
+        return seams;
+    }
+
+    private static Vec3 PatternAlbedo(MaterialDef m, double u, double v)
+    {
         var s = m.Scale;
         u /= s;
         v /= s;

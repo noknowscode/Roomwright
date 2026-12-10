@@ -182,6 +182,43 @@ public static class Polygon
     public static Vec2[] Rectangle(double minX, double minY, double maxX, double maxY) =>
         [new(minX, minY), new(maxX, minY), new(maxX, maxY), new(minX, maxY)];
 
+    /// <summary>
+    /// The parts of segment a→b inside a simple polygon (convex or not), as parameter spans in [0, 1]
+    /// along the segment, in order.
+    /// </summary>
+    public static List<(double From, double To)> Inside(IReadOnlyList<Vec2> p, Vec2 a, Vec2 b)
+    {
+        var cuts = new List<double> { 0, 1 };
+        for (int i = 0, j = p.Count - 1; i < p.Count; j = i++)
+        {
+            if (Segment.Intersect(a, b, p[j], p[i], out var t, out _) && t > 0 && t < 1)
+            {
+                cuts.Add(t);
+            }
+        }
+        cuts.Sort();
+        var spans = new List<(double, double)>();
+        for (var k = 0; k + 1 < cuts.Count; k++)
+        {
+            var t0 = cuts[k];
+            var t1 = cuts[k + 1];
+            if (t1 - t0 < 1e-9 || !Contains(p, Vec2.Lerp(a, b, (t0 + t1) / 2)))
+            {
+                continue;
+            }
+            // Join spans that a vertex split in two.
+            if (spans.Count > 0 && Math.Abs(spans[^1].Item2 - t0) < 1e-9)
+            {
+                spans[^1] = (spans[^1].Item1, t1);
+            }
+            else
+            {
+                spans.Add((t0, t1));
+            }
+        }
+        return spans;
+    }
+
     /// <summary>Separating-axis overlap test for two convex polygons, with a tolerance that ignores touching.</summary>
     public static bool ConvexOverlap(IReadOnlyList<Vec2> a, IReadOnlyList<Vec2> b, double tolerance = 0.002)
     {

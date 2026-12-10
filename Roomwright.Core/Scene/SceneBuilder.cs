@@ -144,18 +144,25 @@ public static class SceneBuilder
 
         string Finish(string key, string fallback) => InteriorStyles.Resolve(project, scheme, key, fallback);
 
-        // Rooms: floors and ceilings.
+        var frameMat = Materials.IndexOf(Finish(Scheme.FrameKey, Materials.DefaultFrame));
+        var doorMat = Materials.IndexOf(Finish(Scheme.DoorKey, Materials.DefaultDoor));
+        var fabric = new Fabric(prims, plan) { TrimMaterial = doorMat, FrameMaterial = frameMat, GlassMaterial = Materials.IndexOf("glass") };
+
+        // Rooms: floors with their seams, and ceilings.
         var rooms = new List<(string, Vec2[], int)>();
         foreach (var r in plan.Rooms)
         {
             var e = EntityOf(EntityKind.Room, r.Info.Id);
-            var floorMat = Materials.IndexOf(Finish(Scheme.RoomFloorKey(r.Info.Id), Materials.DefaultFloor));
+            var floorId = Finish(Scheme.RoomFloorKey(r.Info.Id), Materials.DefaultFloor);
+            var floorMat = Materials.IndexOf(floorId);
             var wallMat = Materials.IndexOf(Finish(Scheme.RoomWallsKey(r.Info.Id), Materials.DefaultWalls));
             rooms.Add((r.Info.Id, r.Polygon, wallMat));
-            prims.Add(new FlatPolyPrim(r.Polygon, 0, true)
+            var floor = new FlatPolyPrim(r.Polygon, 0, true)
             {
                 Surface = new Surface { Material = floorMat, Kind = SurfaceKind.Floor, Uv = UvMode.Plan, Entity = e },
-            });
+            };
+            prims.Add(floor);
+            fabric.FloorSeams(floor, Materials.Get(floorId));
             if (options.Ceilings)
             {
                 prims.Add(new FlatPolyPrim(r.Polygon, r.Info.CeilingHeight, false)
@@ -164,10 +171,6 @@ public static class SceneBuilder
                 });
             }
         }
-
-        var frameMat = Materials.IndexOf(Finish(Scheme.FrameKey, Materials.DefaultFrame));
-        var doorMat = Materials.IndexOf(Finish(Scheme.DoorKey, Materials.DefaultDoor));
-        var glassMat = Materials.IndexOf("glass");
 
         // Walls, cut around their openings.
         foreach (var w in project.Walls)
@@ -178,6 +181,7 @@ public static class SceneBuilder
             }
             var e = EntityOf(EntityKind.Wall, w.Id);
             cap = options.CutWalls.Contains(w.Id) ? options.CutHeight : double.MaxValue;
+            fabric.Cap = cap;
             Surface WallSurface() => new() { Kind = SurfaceKind.Wall, Uv = UvMode.WallAlong, WallOrigin = w.A, WallDir = w.Direction, Entity = e };
 
             var openings = plan.Openings.Where(o => o.Wall.Id == w.Id).OrderBy(o => o.Opening.Offset).ToList();
@@ -192,9 +196,11 @@ public static class SceneBuilder
                     Cut(WallFootprints.Slice(w, quad, cursor, s0), 0, w.Height, WallSurface());
                 }
                 var column = WallFootprints.Slice(w, quad, s0, s1);
-                if (o.Sill > 0.005)
+                // Under a window the wall stops at the stool, which runs through the wall's thickness.
+                var under = o.Kind == OpeningKind.Window && o.Sill > Fabric.StoolThickness + 0.01 ? o.Sill - Fabric.StoolThickness : o.Sill;
+                if (under > 0.005)
                 {
-                    Cut(column, 0, Math.Min(o.Sill, w.Height), WallSurface());
+                    Cut(column, 0, Math.Min(under, w.Height), WallSurface());
                 }
                 var head = o.Sill + o.Height;
                 if (head < w.Height - 0.005)
@@ -211,6 +217,13 @@ public static class SceneBuilder
         }
 
         cap = double.MaxValue;
+        fabric.Cap = cap;
+
+        // Skirting round every room, stopped at doorways, stairs and columns.
+        foreach (var r in plan.Rooms)
+        {
+            fabric.Skirting(r, w => EntityOf(EntityKind.Wall, w.Id));
+        }
 
         void Cut(Vec2[] polygon, double y0, double y1, Surface surface)
         {
@@ -229,53 +242,13 @@ public static class SceneBuilder
             var n = w.Normal;
             var top = Math.Min(w.Height, o.Sill + o.Height);
 
-            Vec2[] Rect(double a0, double a1, double n0, double n1) =>
-            [
-                w.A + d * a0 + n * n0,
-                w.A + d * a1 + n * n0,
-                w.A + d * a1 + n * n1,
-                w.A + d * a0 + n * n1,
-            ];
-
-            Surface Frame(int mat) => new() { Material = mat, Kind = SurfaceKind.Solid, Uv = UvMode.Box, Entity = e };
-
             if (o.Kind == OpeningKind.Window)
             {
-                const double ft = 0.05;
-                var depth = Math.Min(0.07, w.Thickness * 0.8) / 2;
-                Cut(Rect(s0, s1, -depth, depth), o.Sill, o.Sill + ft, Frame(frameMat));
-                Cut(Rect(s0, s1, -depth, depth), top - ft, top, Frame(frameMat));
-                Cut(Rect(s0, s0 + ft, -depth, depth), o.Sill + ft, top - ft, Frame(frameMat));
-                Cut(Rect(s1 - ft, s1, -depth, depth), o.Sill + ft, top - ft, Frame(frameMat));
-                if (s1 - s0 > 1.2)
-                {
-                    var m = (s0 + s1) / 2;
-                    Cut(Rect(m - 0.02, m + 0.02, -depth, depth), o.Sill + ft, top - ft, Frame(frameMat));
-                }
-                Cut(Rect(s0 + ft, s1 - ft, -0.005, 0.005), o.Sill + ft, top - ft,
-                    new Surface { Material = glassMat, Kind = SurfaceKind.Glass, Uv = UvMode.Box, Entity = e });
-                // A sill board on the room side(s).
-                Cut(Rect(s0 - 0.03, s1 + 0.03, -w.Thickness / 2 - 0.025, w.Thickness / 2 + 0.025), o.Sill - 0.02, o.Sill, Frame(doorMat));
+                fabric.Window(os, s0, s1, e);
             }
             else
             {
-                const double casing = 0.04;
-                var depth = w.Thickness / 2 + 0.01;
-                Cut(Rect(s0, s0 + casing, -depth, depth), 0, top, Frame(doorMat));
-                Cut(Rect(s1 - casing, s1, -depth, depth), 0, top, Frame(doorMat));
-                Cut(Rect(s0, s1, -depth, depth), top - casing, top, Frame(doorMat));
-                if (o.Kind == OpeningKind.Door)
-                {
-                    // Leaf standing open at 90° on the swing side.
-                    var side = o.SwingToNormalSide ? 1 : -1;
-                    var leafWidth = s1 - s0 - 2 * casing;
-                    var hinge = o.HingeAtEnd ? s1 - casing : s0 + casing;
-                    var a0 = o.HingeAtEnd ? hinge - 0.04 : hinge;
-                    var a1 = o.HingeAtEnd ? hinge : hinge + 0.04;
-                    var n0 = side * w.Thickness / 2;
-                    var n1 = side * (w.Thickness / 2 + leafWidth);
-                    Cut(Rect(a0, a1, Math.Min(n0, n1), Math.Max(n0, n1)), 0.01, top - casing - 0.005, Frame(doorMat));
-                }
+                fabric.Doorway(os, s0, s1, e);
             }
 
             if (os.IsExterior && plan.Rooms.Count > 0)
@@ -292,34 +265,21 @@ public static class SceneBuilder
             }
         }
 
-        // Structure: columns rise to the ceiling in the room's wall finish; a stair is a solid stepped
-        // flight in the room's floor finish, stopping at the ceiling (the floor above isn't modelled).
+        // Structure: columns rise to the ceiling in the room's wall finish on a painted plinth; a stair is
+        // a flight with painted risers and treads in the room's floor finish, stopping at the ceiling
+        // (the floor above isn't modelled).
         double CeilingAt(Vec2 p) => plan.RoomAt(p)?.Info.CeilingHeight ?? project.DefaultWallHeight;
         foreach (var col in project.Columns)
         {
             var room = plan.RoomAt(col.Position);
             var mat = Materials.IndexOf(room is null ? Materials.DefaultWalls : Finish(Scheme.RoomWallsKey(room.Info.Id), Materials.DefaultWalls));
-            AddPrism(prims, col.Footprint(), 0, CeilingAt(col.Position),
-                new Surface { Material = mat, Kind = SurfaceKind.Solid, Uv = UvMode.Box, Entity = EntityOf(EntityKind.Column, col.Id) });
+            fabric.Column(col, CeilingAt(col.Position), mat, EntityOf(EntityKind.Column, col.Id));
         }
         foreach (var st in project.Stairs)
         {
             var room = plan.RoomAt(st.Position);
             var mat = Materials.IndexOf(room is null ? Materials.DefaultFloor : Finish(Scheme.RoomFloorKey(room.Info.Id), Materials.DefaultFloor));
-            var e = EntityOf(EntityKind.Stair, st.Id);
-            var ceiling = CeilingAt(st.Position);
-            var hw = st.Width / 2;
-            for (var k = 0; k < st.Treads; k++)
-            {
-                var y0 = -st.Length / 2 + k * st.Going;
-                Vec2[] tread =
-                [
-                    st.LocalToPlan(new Vec2(-hw, y0)), st.LocalToPlan(new Vec2(hw, y0)),
-                    st.LocalToPlan(new Vec2(hw, y0 + st.Going)), st.LocalToPlan(new Vec2(-hw, y0 + st.Going)),
-                ];
-                AddPrism(prims, tread, 0, Math.Min((k + 1) * st.RiserHeight, ceiling - 0.002),
-                    new Surface { Material = mat, Kind = SurfaceKind.Solid, Uv = UvMode.Box, Entity = e });
-            }
+            fabric.Stair(st, CeilingAt(st.Position), mat, EntityOf(EntityKind.Stair, st.Id));
         }
 
         // Furniture.
@@ -470,7 +430,7 @@ public static class SceneBuilder
         return item.Elevation;
     }
 
-    private static PrismPrim? AddPrism(List<Prim> prims, Vec2[] polygon, double y0, double y1, Surface surface)
+    internal static PrismPrim? AddPrism(List<Prim> prims, Vec2[] polygon, double y0, double y1, Surface surface)
     {
         if (y1 - y0 < 1e-4)
         {

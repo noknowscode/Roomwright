@@ -29,6 +29,16 @@ public sealed class MeshFace
     public EdgeNeighbor[]? Neighbors { get; init; }
     /// <summary>Seams, joints and screws lying on this face, already clipped to it.</summary>
     public SurfaceMark[]? Marks { get; init; }
+    /// <summary>
+    /// Wall faces this face sits just in front of (skirting, architraves, a frame on the wall). The
+    /// painter draws it after them: centroid depth alone can put a tall wall tile over thin trim.
+    /// </summary>
+    public MeshFace[]? Hosts { get; set; }
+    /// <summary>
+    /// Wall faces this face lies wholly behind, close by (a window frame set back in its opening). Wherever
+    /// the two overlap on screen the wall is in front, so the painter draws this face before them.
+    /// </summary>
+    public MeshFace[]? Behind { get; set; }
 }
 
 /// <summary>Faces for the painter's-algorithm preview, built once per <see cref="RenderScene"/>.</summary>
@@ -97,6 +107,8 @@ public sealed class ModelMesh
                 Edges = kept.Edges,
                 Center = Average(kept.Points),
                 Marks = f.Marks?.Where(m => SectionCut.Side(s, m.A.ToPlan()) >= 0 && SectionCut.Side(s, m.B.ToPlan()) >= 0).ToArray(),
+                Hosts = f.Hosts,
+                Behind = f.Behind,
             });
         }
 
@@ -136,7 +148,145 @@ public sealed class ModelMesh
                 shadows.Add((kept, height));
             }
         }
+        FindHosts(faces);
         return new ModelMesh { Faces = faces, Shadows = shadows, Bounds = BoundsOf(faces) };
+    }
+
+    /// <summary>How far in front of a wall face a face may stand and still count as fixed to it, in metres.</summary>
+    private const double HostReach = 0.15;
+
+    /// <summary>How far behind a wall face, and how far to either side of it, a face is still sorted against it.</summary>
+    private const double BehindReach = 0.4;
+
+    /// <summary>
+    /// Sorts faces near a wall by which side of each wall tile's plane they lie on. A thin face standing on a wall
+    /// face (within <see cref="HostReach"/>) is linked to the tiles behind it, and a face wholly behind a tile's
+    /// plane (a frame set back in its opening) to that tile. Plane separation is exact where centroids are not.
+    /// </summary>
+    private static void FindHosts(List<MeshFace> faces)
+    {
+        const double cell = 1.0;
+        var grid = new Dictionary<(int, int), List<MeshFace>>();
+        static (int, int, int, int) Cells(IEnumerable<Vec3> pts, double pad)
+        {
+            double x0 = double.MaxValue, z0 = double.MaxValue, x1 = double.MinValue, z1 = double.MinValue;
+            foreach (var p in pts)
+            {
+                x0 = Math.Min(x0, p.X);
+                z0 = Math.Min(z0, p.Z);
+                x1 = Math.Max(x1, p.X);
+                z1 = Math.Max(z1, p.Z);
+            }
+            return ((int)Math.Floor((x0 - pad) / cell), (int)Math.Floor((z0 - pad) / cell), (int)Math.Floor((x1 + pad) / cell), (int)Math.Floor((z1 + pad) / cell));
+        }
+        foreach (var w in faces)
+        {
+            // Only upright wall faces host: a soffit has no along-the-wall axis to measure against.
+            if (w.Role != FaceRole.WallSide || Math.Abs(w.Normal.Y) > 0.5)
+            {
+                continue;
+            }
+            var (cx0, cz0, cx1, cz1) = Cells(w.Points, BehindReach);
+            for (var cx = cx0; cx <= cx1; cx++)
+            {
+                for (var cz = cz0; cz <= cz1; cz++)
+                {
+                    if (!grid.TryGetValue((cx, cz), out var list))
+                    {
+                        grid[(cx, cz)] = list = [];
+                    }
+                    list.Add(w);
+                }
+            }
+        }
+        if (grid.Count == 0)
+        {
+            return;
+        }
+        foreach (var f in faces)
+        {
+            if (f.Role is not (FaceRole.Solid or FaceRole.Glass or FaceRole.Glow))
+            {
+                continue;
+            }
+            List<MeshFace>? hosts = null;
+            List<MeshFace>? behind = null;
+            var (cx0, cz0, cx1, cz1) = Cells(f.Points, 0);
+            for (var cx = cx0; cx <= cx1; cx++)
+            {
+                for (var cz = cz0; cz <= cz1; cz++)
+                {
+                    if (!grid.TryGetValue((cx, cz), out var list))
+                    {
+                        continue;
+                    }
+                    foreach (var w in list)
+                    {
+                        switch (SideOf(f, w))
+                        {
+                            case 1 when hosts is null || !hosts.Contains(w):
+                                (hosts ??= []).Add(w);
+                                break;
+                            case -1 when behind is null || !behind.Contains(w):
+                                (behind ??= []).Add(w);
+                                break;
+                        }
+                    }
+                }
+            }
+            f.Hosts = hosts?.ToArray();
+            f.Behind = behind?.ToArray();
+        }
+
+        // 1: the face stands on the wall face; -1: it lies wholly behind it, close by; 0: neither.
+        static int SideOf(MeshFace f, MeshFace w)
+        {
+            var o = w.Points[0];
+            var n = w.Normal;
+            var u = new Vec3(-n.Z, 0, n.X);
+            double dMin = double.MaxValue, dMax = double.MinValue, fu0 = double.MaxValue, fu1 = double.MinValue, fy0 = double.MaxValue, fy1 = double.MinValue;
+            foreach (var p in f.Points)
+            {
+                var r = p - o;
+                var d = Vec3.Dot(r, n);
+                dMin = Math.Min(dMin, d);
+                dMax = Math.Max(dMax, d);
+                var pu = Vec3.Dot(r, u);
+                fu0 = Math.Min(fu0, pu);
+                fu1 = Math.Max(fu1, pu);
+                fy0 = Math.Min(fy0, p.Y);
+                fy1 = Math.Max(fy1, p.Y);
+            }
+            var front = dMax > 1e-4 && dMax <= HostReach && dMin >= -0.5;
+            var back = dMax <= 1e-4 && dMin < -1e-4 && dMin >= -BehindReach;
+            if (!front && !back)
+            {
+                return 0;
+            }
+            double wu0 = double.MaxValue, wu1 = double.MinValue, wy0 = double.MaxValue, wy1 = double.MinValue;
+            foreach (var p in w.Points)
+            {
+                var pu = Vec3.Dot(p - o, u);
+                wu0 = Math.Min(wu0, pu);
+                wu1 = Math.Max(wu1, pu);
+                wy0 = Math.Min(wy0, p.Y);
+                wy1 = Math.Max(wy1, p.Y);
+            }
+            if (back)
+            {
+                // Behind: close beside the tile is enough, since the opening's own frame sits off to its side.
+                return Math.Min(fu1, wu1 + BehindReach) - Math.Max(fu0, wu0 - BehindReach) > 0
+                    && Math.Min(fy1, wy1 + BehindReach) - Math.Max(fy0, wy0 - BehindReach) > 0 ? -1 : 0;
+            }
+            return Overlaps(fu0, fu1, wu0, wu1) && Overlaps(fy0, fy1, wy0, wy1) ? 1 : 0;
+        }
+
+        // A face seen edge-on along an axis (a jamb's front against its reveal, the top of a skirting)
+        // overlaps where it falls inside the wall face's span.
+        static bool Overlaps(double f0, double f1, double w0, double w1) =>
+            f1 - f0 < 1e-4
+                ? f0 > w0 + 1e-4 && f1 < w1 - 1e-4
+                : Math.Min(f1, w1) - Math.Max(f0, w0) > 1e-4;
     }
 
     private static Vec3 AlbedoOf(Surface s) =>
@@ -161,68 +311,291 @@ public sealed class ModelMesh
         return (min, max);
     }
 
-    /// <summary>
-    /// Sides of wall slices that another slice covers face to face (a wall split around its openings).
-    /// Such a side isn't drawn, nor are the lines along it; its top edge also goes when the two tops are flush.
-    /// </summary>
-    private static Dictionary<PrismPrim, (bool[] Covered, bool[] FlushTop)> CoveredWallSides(IReadOnlyList<Prim> prims)
+    /// <summary>How the sides of one prism meet other prisms face to face.</summary>
+    /// <param name="Covered">Side i is hidden whole by another prism's side.</param>
+    /// <param name="FlushTop">Side i is covered by a wall slice whose top is flush, so the top edge goes too.</param>
+    /// <param name="Base">The height up to which side i is covered from below; the side is drawn above it.</param>
+    /// <param name="Continues">The covering prism continues this one's sides (wall slices), so the edges between them go.</param>
+    /// <param name="StartFlush">Up to what height side i runs on flush into a coplanar side of the prism before it: no edge there.</param>
+    /// <param name="EndFlush">Up to what height side i runs on flush into a coplanar side of the prism after it.</param>
+    private sealed record SideCover(bool[] Covered, bool[] FlushTop, double[] Base, bool Continues, double[] StartFlush, double[] EndFlush)
     {
-        static (long, long, long, long) Key(Vec2 a, Vec2 b) =>
-            ((long)Math.Round(a.X * 1e4), (long)Math.Round(a.Y * 1e4), (long)Math.Round(b.X * 1e4), (long)Math.Round(b.Y * 1e4));
-        var sides = new Dictionary<(long, long, long, long), List<PrismPrim>>();
+        /// <summary>The top lies flat against the underside of another prism (a frame head under its lintel).</summary>
+        public bool TopHidden { get; set; }
+
+        /// <summary>The underside lies flat on the top of another prism (a tread on its block).</summary>
+        public bool BottomHidden { get; set; }
+
+        public SideCover(int n, bool wall) : this(new bool[n], new bool[n], new double[n], wall, new double[n], new double[n])
+        {
+        }
+    }
+
+    /// <summary>
+    /// Sides of prisms that another prism covers face to face: wall slices split around their openings,
+    /// or the stacked blocks under a stair. A side covered whole isn't drawn, nor are the lines along it;
+    /// a side covered from below is drawn only above the cover. Wall slices only cover wall slices,
+    /// and other prisms only other prisms.
+    /// </summary>
+    private static Dictionary<PrismPrim, SideCover> CoveredSides(IReadOnlyList<Prim> prims)
+    {
+        static (long, long, long, long, bool) Key(Vec2 a, Vec2 b, bool wall) =>
+            ((long)Math.Round(a.X * 1e4), (long)Math.Round(a.Y * 1e4), (long)Math.Round(b.X * 1e4), (long)Math.Round(b.Y * 1e4), wall);
+        static bool Takes(PrismPrim p) =>
+            p.Surface.Kind is not (SurfaceKind.Glass or SurfaceKind.Shade or SurfaceKind.Emitter or SurfaceKind.Ceiling);
+        var sides = new Dictionary<(long, long, long, long, bool), List<(PrismPrim Prim, int Side)>>();
         foreach (var prim in prims)
         {
-            if (prim is PrismPrim { Surface.Kind: SurfaceKind.Wall } w)
+            if (prim is PrismPrim w && Takes(w))
             {
+                var wall = w.Surface.Kind == SurfaceKind.Wall;
                 for (var i = 0; i < w.Polygon.Length; i++)
                 {
-                    var key = Key(w.Polygon[i], w.Polygon[(i + 1) % w.Polygon.Length]);
+                    var key = Key(w.Polygon[i], w.Polygon[(i + 1) % w.Polygon.Length], wall);
                     if (!sides.TryGetValue(key, out var list))
                     {
                         sides[key] = list = [];
                     }
-                    list.Add(w);
+                    list.Add((w, i));
                 }
             }
         }
-        var result = new Dictionary<PrismPrim, (bool[], bool[])>();
+        var result = new Dictionary<PrismPrim, SideCover>();
         foreach (var prim in prims)
         {
-            if (prim is not PrismPrim { Surface.Kind: SurfaceKind.Wall } w)
+            if (prim is not PrismPrim w || !Takes(w))
+            {
+                continue;
+            }
+            var wall = w.Surface.Kind == SurfaceKind.Wall;
+            var n = w.Polygon.Length;
+            SideCover? cover = null;
+            for (var i = 0; i < n; i++)
+            {
+                if (!sides.TryGetValue(Key(w.Polygon[(i + 1) % n], w.Polygon[i], wall), out var others))
+                {
+                    continue;
+                }
+                var reach = w.Y0;
+                foreach (var (o, j) in others.OrderBy(o => o.Prim.Y0))
+                {
+                    if (ReferenceEquals(o, w) || o.Y0 > reach + 1e-4)
+                    {
+                        continue;
+                    }
+                    reach = Math.Max(reach, o.Y1);
+                    if (o.Y1 >= w.Y1 - 1e-4)
+                    {
+                        cover ??= new SideCover(n, wall);
+                        cover.FlushTop[i] |= wall && Math.Abs(o.Y1 - w.Y1) < 1e-4 && o.Y0 <= w.Y0 + 1e-4;
+                    }
+                    if (wall || o.Y0 > w.Y0 + 1e-4)
+                    {
+                        continue;
+                    }
+                    // Stacked blocks side by side: where the other prism's sides carry on in line with this one's,
+                    // the two read as one face up to the lower top.
+                    var m = o.Polygon.Length;
+                    var flushTo = Math.Min(o.Y1, w.Y1);
+                    if (InLine(w.Polygon[(i + n - 1) % n], w.Polygon[i], o.Polygon[(j + 2) % m]))
+                    {
+                        cover ??= new SideCover(n, wall);
+                        var before = (i + n - 1) % n;
+                        cover.EndFlush[before] = Math.Max(cover.EndFlush[before], flushTo);
+                    }
+                    if (InLine(o.Polygon[(j + m - 1) % m], w.Polygon[(i + 1) % n], w.Polygon[(i + 2) % n]))
+                    {
+                        cover ??= new SideCover(n, wall);
+                        var after = (i + 1) % n;
+                        cover.StartFlush[after] = Math.Max(cover.StartFlush[after], flushTo);
+                    }
+                }
+                if (reach >= w.Y1 - 1e-4)
+                {
+                    cover ??= new SideCover(n, wall);
+                    cover.Covered[i] = true;
+                }
+                else if (!wall && reach > w.Y0 + 1e-4)
+                {
+                    cover ??= new SideCover(n, wall);
+                    cover.Base[i] = reach;
+                }
+            }
+            if (cover is not null)
+            {
+                result[w] = cover;
+            }
+        }
+        HideContacts(prims, result);
+        return result;
+    }
+
+    /// <summary>
+    /// Faces of trim and furniture that lie flat inside a face of another prism turned the other way: a window
+    /// jamb against its reveal, a frame head under its lintel, a tread on its block. They can never be seen,
+    /// and drawn in painter's order they would show through whatever covers them.
+    /// </summary>
+    private static void HideContacts(IReadOnlyList<Prim> prims, Dictionary<PrismPrim, SideCover> result)
+    {
+        const double tol = 1e-4;
+        static (int, int, long) Plane(Vec2 normal, double offset, long shift = 0) =>
+            ((int)Math.Round(normal.X * 1e3), (int)Math.Round(normal.Y * 1e3), (long)Math.Round(offset * 1e3) + shift);
+        var solids = prims.OfType<PrismPrim>()
+            .Where(p => p.Surface.Kind is not (SurfaceKind.Glass or SurfaceKind.Shade or SurfaceKind.Emitter or SurfaceKind.Ceiling))
+            .ToList();
+        var sides = new Dictionary<(int, int, long), List<(PrismPrim P, Vec2 A, Vec2 B)>>();
+        var bottoms = new Dictionary<long, List<PrismPrim>>();
+        var tops = new Dictionary<long, List<PrismPrim>>();
+        foreach (var p in solids)
+        {
+            var n = p.Polygon.Length;
+            for (var i = 0; i < n; i++)
+            {
+                var a = p.Polygon[i];
+                var b = p.Polygon[(i + 1) % n];
+                var e = b - a;
+                var len = e.Length;
+                if (len < 1e-5)
+                {
+                    continue;
+                }
+                var nrm = new Vec2(e.Y / len, -e.X / len);
+                var key = Plane(nrm, nrm.X * a.X + nrm.Y * a.Y);
+                if (!sides.TryGetValue(key, out var list))
+                {
+                    sides[key] = list = [];
+                }
+                list.Add((p, a, b));
+            }
+            Add(bottoms, (long)Math.Round(p.Y0 * 1e4), p);
+            Add(tops, (long)Math.Round(p.Y1 * 1e4), p);
+        }
+
+        static void Add(Dictionary<long, List<PrismPrim>> map, long key, PrismPrim p)
+        {
+            if (!map.TryGetValue(key, out var list))
+            {
+                map[key] = list = [];
+            }
+            list.Add(p);
+        }
+
+        static bool Inside(Vec2[] outer, Vec2[] inner)
+        {
+            var n = outer.Length;
+            foreach (var v in inner)
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    var a = outer[i];
+                    var e = outer[(i + 1) % n] - a;
+                    if (e.X * (v.Y - a.Y) - e.Y * (v.X - a.X) < -tol * e.Length)
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        bool Pressed(Dictionary<long, List<PrismPrim>> map, double y, PrismPrim w)
+        {
+            var k = (long)Math.Round(y * 1e4);
+            for (var d = -1; d <= 1; d++)
+            {
+                if (map.TryGetValue(k + d, out var list) && list.Any(o => !ReferenceEquals(o, w) && Inside(o.Polygon, w.Polygon)))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        foreach (var w in solids)
+        {
+            if (w.Surface.Kind == SurfaceKind.Wall)
             {
                 continue;
             }
             var n = w.Polygon.Length;
-            bool[]? covered = null, flush = null;
+            result.TryGetValue(w, out var cover);
+            SideCover Cover() => cover ??= result[w] = new SideCover(n, false);
             for (var i = 0; i < n; i++)
             {
-                if (!sides.TryGetValue(Key(w.Polygon[(i + 1) % n], w.Polygon[i]), out var others))
+                if (cover is { } c && c.Covered[i])
                 {
                     continue;
                 }
-                foreach (var o in others)
+                var a = w.Polygon[i];
+                var b = w.Polygon[(i + 1) % n];
+                var e = b - a;
+                var len = e.Length;
+                if (len < 1e-5)
                 {
-                    if (o.Y0 <= w.Y0 + 1e-4 && o.Y1 >= w.Y1 - 1e-4)
+                    continue;
+                }
+                var dir = e / len;
+                var nrm = new Vec2(dir.Y, -dir.X);
+                var offset = nrm.X * a.X + nrm.Y * a.Y;
+                var u0 = dir.X * a.X + dir.Y * a.Y;
+                var u1 = u0 + len;
+                var hidden = false;
+                for (var d = -1; d <= 1 && !hidden; d++)
+                {
+                    if (!sides.TryGetValue(Plane(-nrm, -offset, d), out var facing))
                     {
-                        covered ??= new bool[n];
-                        flush ??= new bool[n];
-                        covered[i] = true;
-                        flush[i] |= Math.Abs(o.Y1 - w.Y1) < 1e-4;
+                        continue;
+                    }
+                    foreach (var (o, oa, ob) in facing)
+                    {
+                        if (ReferenceEquals(o, w) || o.Y0 > w.Y0 + tol || o.Y1 < w.Y1 - tol
+                            || Math.Abs(nrm.X * oa.X + nrm.Y * oa.Y - offset) > 1e-3)
+                        {
+                            continue;
+                        }
+                        var ua = dir.X * oa.X + dir.Y * oa.Y;
+                        var ub = dir.X * ob.X + dir.Y * ob.Y;
+                        if (Math.Min(ua, ub) <= u0 + tol && Math.Max(ua, ub) >= u1 - tol)
+                        {
+                            hidden = true;
+                            break;
+                        }
                     }
                 }
+                if (hidden)
+                {
+                    Cover().Covered[i] = true;
+                }
             }
-            if (covered is not null)
+            if (Pressed(bottoms, w.Y1, w))
             {
-                result[w] = (covered, flush!);
+                Cover().TopHidden = true;
+            }
+            if (w.Y0 > 0.02 && Pressed(tops, w.Y0, w))
+            {
+                Cover().BottomHidden = true;
             }
         }
-        return result;
+    }
+
+    /// <summary>Whether b lies on the straight line from a, with c carrying on past it in the same direction.</summary>
+    private static bool InLine(Vec2 a, Vec2 b, Vec2 c)
+    {
+        var d0 = b - a;
+        var d1 = c - b;
+        var l0 = d0.Length;
+        var l1 = d1.Length;
+        if (l0 < 1e-6 || l1 < 1e-6)
+        {
+            return false;
+        }
+        return Math.Abs(d0.X * d1.Y - d0.Y * d1.X) < 1e-4 * l0 * l1 && d0.X * d1.X + d0.Y * d1.Y > 0;
     }
 
     private static ModelMesh Build(RenderScene scene)
     {
         var faces = new List<MeshFace>();
-        var covered = CoveredWallSides(scene.Prims);
+        var covered = CoveredSides(scene.Prims);
         foreach (var prim in scene.Prims)
         {
             var s = prim.Surface;
@@ -238,6 +611,9 @@ public sealed class ModelMesh
                     break;
                 case SpherePrim sp:
                     AddSphere(faces, sp, albedo, s);
+                    break;
+                case BoxPrim b:
+                    AddBox(faces, b, albedo);
                     break;
                 case FlatPolyPrim f when f.FacesUp:
                 {
@@ -258,6 +634,7 @@ public sealed class ModelMesh
             }
         }
 
+        FindHosts(faces);
         return new ModelMesh { Faces = faces, Shadows = shadows, Bounds = BoundsOf(faces) };
     }
 
@@ -276,7 +653,7 @@ public sealed class ModelMesh
     /// <summary>How far a mark may sit off a face and still lie on it, in metres.</summary>
     private const double MarkTolerance = 0.0015;
 
-    private static void AddPrism(RenderScene scene, List<MeshFace> faces, PrismPrim p, Vec3 albedo, (bool[] Covered, bool[] FlushTop)? joins = null)
+    private static void AddPrism(RenderScene scene, List<MeshFace> faces, PrismPrim p, Vec3 albedo, SideCover? joins = null)
     {
         var s = p.Surface;
         var poly = p.Polygon;
@@ -341,20 +718,23 @@ public sealed class ModelMesh
                 : joins is { } j && j.FlushTop[i] ? new EdgeNeighbor(Vec3.UnitY, true)
                 : new EdgeNeighbor(sideNormals[i], false);
         }
-        faces.Add(new MeshFace
+        if (joins is not { TopHidden: true })
         {
-            Points = top,
-            Normal = Vec3.UnitY,
-            Albedo = albedo,
-            Emission = emission,
-            Role = isWall ? FaceRole.WallTop : role,
-            Entity = s.Entity,
-            Material = isWall ? -1 : MaterialOf(s),
-            Center = Average(top),
-            Neighbors = topNeighbors,
-            Marks = topMarks?.ToArray(),
-        });
-        if (lifted)
+            faces.Add(new MeshFace
+            {
+                Points = top,
+                Normal = Vec3.UnitY,
+                Albedo = albedo,
+                Emission = emission,
+                Role = isWall ? FaceRole.WallTop : role,
+                Entity = s.Entity,
+                Material = isWall ? -1 : MaterialOf(s),
+                Center = Average(top),
+                Neighbors = topNeighbors,
+                Marks = topMarks?.ToArray(),
+            });
+        }
+        if (lifted && joins is not { BottomHidden: true })
         {
             var bottom = poly.Reverse().Select(v => new Vec3(v.X, p.Y0, v.Y)).ToArray();
             var bottomNeighbors = new EdgeNeighbor[n];
@@ -403,12 +783,40 @@ public sealed class ModelMesh
             var below = lifted ? new EdgeNeighbor(-Vec3.UnitY, false) : default;
             var above = new EdgeNeighbor(Vec3.UnitY, false);
             // A neighbouring side covered by the next slice continues this face: the edge between them goes.
-            var next = joins is { } jx && jx.Covered[(i + 1) % n] ? new EdgeNeighbor(nrm, true) : new EdgeNeighbor(sideNormals[(i + 1) % n], smooth);
-            var previous = joins is { } jp && jp.Covered[(i + n - 1) % n] ? new EdgeNeighbor(nrm, true) : new EdgeNeighbor(sideNormals[(i + n - 1) % n], smooth);
+            var next = joins is { Continues: true } jx && jx.Covered[(i + 1) % n] ? new EdgeNeighbor(nrm, true) : new EdgeNeighbor(sideNormals[(i + 1) % n], smooth);
+            var previous = joins is { Continues: true } jp && jp.Covered[(i + n - 1) % n] ? new EdgeNeighbor(nrm, true) : new EdgeNeighbor(sideNormals[(i + n - 1) % n], smooth);
+            // Covered from below by a stacked prism: the side starts where the cover ends, on the crease with its top.
+            var y0Side = joins is { } jb && jb.Base[i] > p.Y0 ? jb.Base[i] : p.Y0;
+            if (y0Side > p.Y0)
+            {
+                below = new EdgeNeighbor(Vec3.UnitY, false);
+            }
             var maxU = isWall ? 0.5 : 0.6;
             var maxV = isWall ? 0.9 : 0.6;
             var nu = Math.Max(1, (int)Math.Ceiling(len / maxU));
-            var nv = Math.Max(1, (int)Math.Ceiling((p.Y1 - p.Y0) / maxV));
+            // Rows of cells, broken where the side stops running flush into a neighbour, so the edge
+            // between them goes only as high as they are flush.
+            var startFlush = joins?.StartFlush[i] ?? 0;
+            var endFlush = joins?.EndFlush[i] ?? 0;
+            var breaks = new List<double> { y0Side };
+            foreach (var y in new[] { startFlush, endFlush }.Where(y => y > y0Side + 1e-4 && y < p.Y1 - 1e-4).Order())
+            {
+                if (y > breaks[^1] + 1e-4)
+                {
+                    breaks.Add(y);
+                }
+            }
+            breaks.Add(p.Y1);
+            var rows = new List<(double Y0, double Y1)>();
+            for (var r = 0; r + 1 < breaks.Count; r++)
+            {
+                var nb = Math.Max(1, (int)Math.Ceiling((breaks[r + 1] - breaks[r]) / maxV));
+                for (var iv = 0; iv < nb; iv++)
+                {
+                    rows.Add((breaks[r] + (breaks[r + 1] - breaks[r]) * iv / nb, breaks[r] + (breaks[r + 1] - breaks[r]) * (iv + 1) / nb));
+                }
+            }
+            var nv = rows.Count;
             var onSide = sideMarks?[i];
             for (var iu = 0; iu < nu; iu++)
             {
@@ -418,14 +826,13 @@ public sealed class ModelMesh
                 var p1 = a + dir * u1;
                 for (var iv = 0; iv < nv; iv++)
                 {
-                    var y0 = p.Y0 + (p.Y1 - p.Y0) * iv / nv;
-                    var y1 = p.Y0 + (p.Y1 - p.Y0) * (iv + 1) / nv;
+                    var (y0, y1) = rows[iv];
                     Vec3[] q = [new(p0.X, y0, p0.Y), new(p1.X, y0, p1.Y), new(p1.X, y1, p1.Y), new(p0.X, y1, p0.Y)];
                     byte edges = 0;
                     if (iv == 0) edges |= 1;
-                    if (iu == nu - 1) edges |= 2;
+                    if (iu == nu - 1 && y1 > endFlush + 1e-4) edges |= 2;
                     if (iv == nv - 1) edges |= 4;
-                    if (iu == 0) edges |= 8;
+                    if (iu == 0 && y1 > startFlush + 1e-4) edges |= 8;
                     faces.Add(new MeshFace
                     {
                         Points = q,
@@ -494,6 +901,111 @@ public sealed class ModelMesh
                 t1 = Math.Min(t1, t);
             }
             return t0 <= t1;
+        }
+    }
+
+    /// <summary>
+    /// An oriented box's six faces. Faces running along the box's long axis are cut into tiles no
+    /// longer than a prism side's, so a long sloped rail sorts piece by piece like everything else.
+    /// </summary>
+    /// <summary>The longest cell along a box's length, about one stair going.</summary>
+    private const double BoxCell = 0.25;
+
+    private static void AddBox(List<MeshFace> faces, BoxPrim b, Vec3 albedo)
+    {
+        var s = b.Surface;
+        var role = s.Kind switch
+        {
+            SurfaceKind.Glass => FaceRole.Glass,
+            SurfaceKind.Shade or SurfaceKind.Emitter => FaceRole.Glow,
+            _ => FaceRole.Solid,
+        };
+        var axes = b.Axes;
+        double[] half = [b.Half.X, b.Half.Y, b.Half.Z];
+        for (var k = 0; k < 3; k++)
+        {
+            foreach (var sign in new[] { -1.0, 1.0 })
+            {
+                var nrm = axes[k] * sign;
+                // The face's own axes: P runs along the box's length where the face has it.
+                var (pi, qi) = k == 0 ? (1, 2) : k == 1 ? (0, 2) : (0, 1);
+                var pAxis = axes[pi];
+                var qAxis = axes[qi];
+                var hp = half[pi];
+                var hq = half[qi];
+                var c = b.Center + nrm * half[k];
+                List<SurfaceMark>? onFace = null;
+                if (b.Marks is { } marks)
+                {
+                    foreach (var m in marks)
+                    {
+                        if (Math.Abs(Vec3.Dot(m.A - c, nrm)) < MarkTolerance && Math.Abs(Vec3.Dot(m.B - c, nrm)) < MarkTolerance)
+                        {
+                            (onFace ??= []).Add(m);
+                        }
+                    }
+                }
+                // Short cells along the length: a sloped string or rail sorts against each step it rides over.
+                var tiles = pi == 0 ? Math.Max(1, (int)Math.Ceiling(2 * hp / BoxCell)) : 1;
+                for (var t = 0; t < tiles; t++)
+                {
+                    var p0 = -hp + 2 * hp * t / tiles;
+                    var p1 = -hp + 2 * hp * (t + 1) / tiles;
+                    Vec3 At(double pp, double qq) => c + pAxis * pp + qAxis * qq;
+                    Vec3[] pts = [At(p0, -hq), At(p1, -hq), At(p1, hq), At(p0, hq)];
+                    byte edges = 1 | 4;
+                    if (t == tiles - 1) edges |= 2;
+                    if (t == 0) edges |= 8;
+                    EdgeNeighbor[] neighbors =
+                    [
+                        new(-qAxis, false),
+                        t == tiles - 1 ? new(pAxis, false) : new(nrm, true),
+                        new(qAxis, false),
+                        t == 0 ? new(-pAxis, false) : new(nrm, true),
+                    ];
+                    SurfaceMark[]? kept = null;
+                    if (onFace is not null)
+                    {
+                        var list = new List<SurfaceMark>();
+                        foreach (var m in onFace)
+                        {
+                            var pa = Vec3.Dot(m.A - c, pAxis);
+                            var pb = Vec3.Dot(m.B - c, pAxis);
+                            if (m.Kind == MarkKind.Dot || Math.Abs(pb - pa) < 1e-9)
+                            {
+                                if (pa >= p0 - 1e-9 && (pa < p1 || t == tiles - 1))
+                                {
+                                    list.Add(m);
+                                }
+                                continue;
+                            }
+                            var ta = (p0 - pa) / (pb - pa);
+                            var tb = (p1 - pa) / (pb - pa);
+                            var lo = Math.Max(0, Math.Min(ta, tb));
+                            var hi = Math.Min(1, Math.Max(ta, tb));
+                            if (hi - lo > 1e-9)
+                            {
+                                list.Add(lo <= 0 && hi >= 1 ? m : new SurfaceMark(Vec3.Lerp(m.A, m.B, lo), Vec3.Lerp(m.A, m.B, hi), m.Kind));
+                            }
+                        }
+                        kept = list.Count > 0 ? list.ToArray() : null;
+                    }
+                    faces.Add(new MeshFace
+                    {
+                        Points = pts,
+                        Normal = nrm,
+                        Albedo = albedo,
+                        Emission = s.Emission,
+                        Role = role,
+                        Entity = s.Entity,
+                        Material = MaterialOf(s),
+                        Edges = edges,
+                        Center = Average(pts),
+                        Neighbors = neighbors,
+                        Marks = kept,
+                    });
+                }
+            }
         }
     }
 
