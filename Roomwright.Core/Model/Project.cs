@@ -318,12 +318,17 @@ public sealed record Atmosphere(
 /// <summary>
 /// A finish scheme: material choices and atmosphere layered over the shared layout. Finish keys are
 /// <c>room:{id}:floor</c>, <c>room:{id}:walls</c>, <c>item:{id}:{slot}</c>, <c>openings:frame</c>, <c>openings:door</c>.
+/// A key the scheme doesn't set takes its <see cref="Style"/>'s material, then the catalogue default.
 /// </summary>
 public sealed record Scheme(string Id, string Name, ImmutableDictionary<string, string> Finishes, Atmosphere Atmosphere)
 {
     public static Scheme CreateDefault(string id, string name) =>
         new(id, name, ImmutableDictionary<string, string>.Empty, new Atmosphere());
 
+    /// <summary>The interior style the scheme follows, by id, or none. Files from before styles load without one.</summary>
+    public string? Style { get; init; }
+
+    /// <summary>The material set on the key in this scheme, ignoring its style. Read finishes through <c>InteriorStyles.Resolve</c>.</summary>
     public string? Finish(string key) => Finishes.TryGetValue(key, out var v) ? v : null;
 
     public Scheme WithFinish(string key, string materialId) => this with { Finishes = Finishes.SetItem(key, materialId) };

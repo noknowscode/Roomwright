@@ -267,10 +267,23 @@ public static class Edits
         return p with { Schemes = schemes, ActiveSchemeId = p.ActiveSchemeId == schemeId ? schemes[0].Id : p.ActiveSchemeId };
     }
 
-    /// <summary>Material currently on a finish key, falling back to the catalogue default.</summary>
-    public static string FinishOf(Project p, string key, string fallback)
+    /// <summary>Material currently on a finish key in the active scheme: its own choice, then its style's, then the catalogue default.</summary>
+    public static string FinishOf(Project p, string key, string fallback) => InteriorStyles.Resolve(p, p.ActiveScheme, key, fallback);
+
+    /// <summary>
+    /// Puts the active scheme on an interior style. The scheme's own finishes are cleared so the style shows
+    /// everywhere, and the scheme takes the style's name (numbered if another scheme has it). Light is left alone.
+    /// </summary>
+    public static Project ApplyStyle(Project p, string styleId)
     {
-        var id = p.ActiveScheme.Finish(key);
-        return id is not null && Materials.Exists(id) ? id : fallback;
+        var style = InteriorStyles.Find(styleId) ?? throw new ArgumentException($"Unknown interior style '{styleId}'.", nameof(styleId));
+        var scheme = p.ActiveScheme;
+        var taken = p.Schemes.Where(s => s.Id != scheme.Id).Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var name = style.Name;
+        for (var n = 2; taken.Contains(name); n++)
+        {
+            name = $"{style.Name} {n}";
+        }
+        return p.WithScheme(scheme with { Style = style.Id, Name = name, Finishes = ImmutableDictionary<string, string>.Empty });
     }
 }

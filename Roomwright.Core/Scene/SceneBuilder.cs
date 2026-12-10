@@ -142,11 +142,7 @@ public static class SceneBuilder
             return i;
         }
 
-        string Finish(string key, string fallback)
-        {
-            var id = scheme.Finish(key);
-            return id is not null && Materials.Exists(id) ? id : fallback;
-        }
+        string Finish(string key, string fallback) => InteriorStyles.Resolve(project, scheme, key, fallback);
 
         // Rooms: floors and ceilings.
         var rooms = new List<(string, Vec2[], int)>();
@@ -342,7 +338,7 @@ public static class SceneBuilder
             foreach (var part in parts)
             {
                 var slot = def.Slots.FirstOrDefault(s => s.Name == part.Slot);
-                var matId = slot is null ? "shade" : slot.Editable ? Finish(Scheme.ItemSlotKey(item.Id, slot.Name), slot.DefaultMaterial) : slot.DefaultMaterial;
+                var matId = slot is null ? "shade" : slot.Editable ? InteriorStyles.ResolveSlot(scheme, item, slot) : slot.DefaultMaterial;
                 var surface = new Surface
                 {
                     Material = Materials.IndexOf(matId),

@@ -78,6 +78,8 @@ public static class Materials
         M("marble-tile", "Carrara tile", MaterialGroup.Flooring, "#E9E7E3", 0.15, 0.6, 0, Pattern.Marble, "#9EA2A6"),
         M("slate-tile", "Slate tile", MaterialGroup.Flooring, "#4E5357", 0.55, 0.2, 0, Pattern.Tiles, "#2E3134"),
         M("wool-carpet", "Wool carpet", MaterialGroup.Flooring, "#9C968C", 0.95, 0, 0, Pattern.Boucle, "#857F75"),
+        M("whitewash-planks", "Whitewashed oak", MaterialGroup.Flooring, "#DCD3C4", 0.5, 0.3, 0, Pattern.Planks, "#C2B6A2"),
+        M("rustic-planks", "Rustic oak", MaterialGroup.Flooring, "#A27954", 0.55, 0.25, 0, Pattern.WidePlanks, "#775639"),
 
         // Walls
         M("warm-white", "Warm white", MaterialGroup.Walls, "#EFEBE3", 0.9, 0.02, 0, Pattern.Plaster, "#E3DED4"),
@@ -88,6 +90,9 @@ public static class Materials
         M("limewash", "Limewash stone", MaterialGroup.Walls, "#D8CEBE", 0.95, 0, 0, Pattern.Concrete, "#C7BBA8"),
         M("subway-tile", "White subway tile", MaterialGroup.Walls, "#F1F0EC", 0.15, 0.6, 0, Pattern.Subway, "#C9C6BF"),
         M("oak-slats", "Oak slats", MaterialGroup.Walls, "#B08657", 0.5, 0.2, 0, Pattern.Slats, "#3A2B1E"),
+        M("fog", "Fog", MaterialGroup.Walls, "#D3D5D2", 0.9, 0.02, 0, Pattern.Plaster, "#C6C8C4"),
+        M("sea-mist", "Sea mist", MaterialGroup.Walls, "#C3D2D5", 0.9, 0.02, 0, Pattern.Plaster, "#B4C4C7"),
+        M("beadboard", "White beadboard", MaterialGroup.Walls, "#EDEAE3", 0.6, 0.15, 0, Pattern.Slats, "#CDC7BC"),
 
         // Fabrics
         M("linen", "Natural linen", MaterialGroup.Fabric, "#CFC5B4", 0.95, 0, 0, Pattern.Weave, "#BDB29F"),
@@ -98,11 +103,17 @@ public static class Materials
         M("leather-cognac", "Cognac leather", MaterialGroup.Fabric, "#8F5532", 0.45, 0.25, 0, Pattern.None, "#6E3F24"),
         M("rug-ivory", "Ivory flatweave", MaterialGroup.Fabric, "#DCD3C2", 0.98, 0, 0, Pattern.Weave, "#B9AE99"),
         M("rug-indigo", "Indigo flatweave", MaterialGroup.Fabric, "#3B4A6B", 0.98, 0, 0, Pattern.Weave, "#C9C2B2"),
+        M("pebble", "Pebble wool", MaterialGroup.Fabric, "#B7B5AF", 0.95, 0, 0, Pattern.Weave, "#A4A29C"),
+        M("jute", "Jute", MaterialGroup.Fabric, "#B89F76", 0.98, 0, 0, Pattern.Weave, "#9C845E"),
+        M("chambray", "Chambray", MaterialGroup.Fabric, "#8DA2B4", 0.95, 0, 0, Pattern.Weave, "#7A8FA1"),
+        M("mustard", "Mustard wool", MaterialGroup.Fabric, "#C2973C", 0.95, 0, 0, Pattern.Weave, "#A47D2C"),
 
         // Wood
         M("oak", "Oak", MaterialGroup.Wood, "#B99063", 0.5, 0.25, 0, Pattern.WoodGrain, "#97714A"),
         M("walnut", "Walnut", MaterialGroup.Wood, "#6B4A32", 0.45, 0.3, 0, Pattern.WoodGrain, "#4D3423"),
         M("black-ash", "Black ash", MaterialGroup.Wood, "#2B2926", 0.5, 0.25, 0, Pattern.WoodGrain, "#1C1A18"),
+        M("ash", "Pale ash", MaterialGroup.Wood, "#D4BE9A", 0.5, 0.25, 0, Pattern.WoodGrain, "#B9A07B"),
+        M("reclaimed", "Reclaimed pine", MaterialGroup.Wood, "#9A7450", 0.6, 0.15, 0, Pattern.WoodGrain, "#6F5236"),
         M("white-lacquer", "White lacquer", MaterialGroup.Wood, "#EEECE7", 0.2, 0.55, 0, Pattern.None, "#E6E3DC"),
         M("sage-lacquer", "Sage lacquer", MaterialGroup.Wood, "#8E9C86", 0.25, 0.5, 0, Pattern.None, "#7F8D77"),
 
