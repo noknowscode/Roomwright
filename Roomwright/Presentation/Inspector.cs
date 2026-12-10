@@ -405,7 +405,9 @@ public static class Inspector
             new MaterialField("Doors", () => Edits.FinishOf(Doc(vm), Scheme.DoorKey, Materials.DefaultDoor), v => vm.Commit(Edits.SetFinish(Doc(vm), Scheme.DoorKey, v), "Set door finish"), [MaterialGroup.Wood, MaterialGroup.Metal]),
         };
         var board = new List<Field> { new SampleBoardField(() => SampleBoard.For(Doc(vm))) };
-        return new InspectorContent($"scheme:{Doc(vm).ActiveSchemeId}:{schemes.Length}", Doc(vm).ActiveScheme.Name, "Finish scheme",
+        // The name and style are in the key: a rename or a style rebuilds the header and the scheme picker.
+        var active = Doc(vm).ActiveScheme;
+        return new InspectorContent($"scheme:{active.Id}:{schemes.Length}:{active.Name}:{active.Style}", active.Name, "Finish scheme",
             [new("Sample board", board), new("Scheme", scheme), new("Daylight", light), new("Lamps and exposure", lamps), new("Doors and windows", openings)]);
     }
 }

@@ -615,6 +615,25 @@ public sealed partial class EditorViewModel : ObservableObject
         ShowToast($"{SchemeName} created from the previous scheme · layout is shared", null, null);
     }
 
+    /// <summary>
+    /// Puts the active scheme on an interior style. Picking the style it already follows resets the
+    /// finishes picked since; with none to reset, nothing changes.
+    /// </summary>
+    public void ApplyStyle(string styleId)
+    {
+        var style = InteriorStyles.Find(styleId);
+        var scheme = Committed.ActiveScheme;
+        if (style is null || (scheme.Style == style.Id && scheme.Finishes.IsEmpty))
+        {
+            return;
+        }
+        var reset = scheme.Style == style.Id;
+        var count = scheme.Finishes.Count;
+        Commit(Edits.ApplyStyle(Committed, style.Id), reset ? $"Reset to {style.Name}" : $"Apply {style.Name}");
+        ShowToast(reset ? $"Back to {style.Name}: {count} finish{(count == 1 ? "" : "es")} picked by hand cleared" : $"{style.Name} on this scheme",
+            "Undo", () => UndoCommand.Execute(null));
+    }
+
     // ── Toasts ──────────────────────────────────────────────────────────────
 
     public void ShowToast(string message, string? actionLabel, Action? action) =>

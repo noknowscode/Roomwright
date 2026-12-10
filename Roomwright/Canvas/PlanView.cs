@@ -939,7 +939,7 @@ public sealed partial class PlanView : UserControl
         var material = Materials.Get(materialId);
         if (Paint.Resolve(vm.Committed, target, material) is { } r)
         {
-            if (vm.Committed.ActiveScheme.Finish(r.Key) == materialId)
+            if (Edits.FinishOf(vm.Committed, r.Key, "") == materialId)
             {
                 return;
             }

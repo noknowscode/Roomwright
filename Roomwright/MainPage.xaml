@@ -132,18 +132,40 @@
           </Grid>
         </Grid>
 
-        <!-- Finish schemes: switch alternatives without touching the layout -->
+        <!-- Finish schemes: switch alternatives without touching the layout. The tab strip takes what room is
+             left and scrolls sideways when tight, so + and Style stay in reach; FitSchemeBar keeps the bar
+             clear of the camera bar. -->
         <Border x:Name="SchemeBar" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" CornerRadius="10" Padding="4"
                 Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1">
-          <StackPanel Orientation="Horizontal" Spacing="4">
+          <Grid ColumnSpacing="4">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <TextBlock Text="SCHEME" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center" Margin="8,0,4,0" />
-            <Border CornerRadius="7" Padding="2" Background="{ThemeResource SurfaceVariantBrush}">
-              <StackPanel x:Name="SchemeToggles" Orientation="Horizontal" Spacing="2" />
+            <Border Grid.Column="1" CornerRadius="7" Padding="2" Background="{ThemeResource SurfaceVariantBrush}">
+              <ScrollViewer x:Name="SchemeScroller" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden"
+                            VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="SchemeToggles" Orientation="Horizontal" Spacing="2" />
+              </ScrollViewer>
             </Border>
-            <Button x:Name="NewSchemeButton" Style="{StaticResource QuietIconButtonStyle}" AutomationProperties.Name="New scheme from this one" ToolTipService.ToolTip="New scheme from this one: same layout, its own finishes and light">
+            <Button x:Name="NewSchemeButton" Grid.Column="2" Style="{StaticResource QuietIconButtonStyle}" AutomationProperties.Name="New scheme from this one" ToolTipService.ToolTip="New scheme from this one: same layout, its own finishes and light">
               <FontIcon Glyph="&#xE710;" FontSize="14" />
             </Button>
-          </StackPanel>
+            <Rectangle Grid.Column="3" Width="1" Margin="2,6" Fill="{ThemeResource OutlineVariantBrush}" />
+            <!-- Interior style for the active scheme: the menu is built in code (ShowStyleMenu) -->
+            <Button x:Name="StyleButton" Grid.Column="4" Style="{StaticResource PlainButtonStyle}" Height="28" Padding="8,0,6,0" VerticalContentAlignment="Center"
+                    AutomationProperties.Name="Interior style" ToolTipService.ToolTip="Interior style for this scheme">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <Ellipse x:Name="StyleDot" Width="12" Height="12" VerticalAlignment="Center" Stroke="{ThemeResource OutlineVariantBrush}" StrokeThickness="1" />
+                <TextBlock Text="Style" FontSize="12" VerticalAlignment="Center" />
+                <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+              </StackPanel>
+            </Button>
+          </Grid>
         </Border>
 
         <!-- Study layers: which analysis the plan draws -->

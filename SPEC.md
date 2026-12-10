@@ -735,7 +735,7 @@ The brief for this pass: let a scheme start from a named interior style (Scandin
 
 - **A scheme is a list of single finishes.** Every floor, wall and furniture slot is picked one at a time, and anything not picked shows the catalogue default.
 - **New furniture ignores the scheme.** A sofa dropped into the "Terrazzo & ink" scheme arrives in natural linen and walnut.
-- **The catalogue can't make some styles.** It has no pale wood for furniture, no jute, no blue fabric or paint, no rustic or whitewashed floor and no painted boarding.
+- **The catalogue can't make some styles.** It has no pale wood for furniture, no jute, no blue fabric or paint, no rustic or limed floor and no painted boarding.
 
 ## Point of view
 
@@ -752,7 +752,7 @@ The brief for this pass: let a scheme start from a named interior style (Scandin
     - Openings: `Frame` and `Door`.
     - `Remap`: catalogue default material → style material, for every furniture slot.
     - `Pieces`: `catalogId:slot` → material. These come ahead of `Remap`, for pieces that break the rule, such as a black island in a white farmhouse kitchen.
-    - `Accent`: the material the menu's dot shows beside the floor.
+    - `Dot`: the two materials the menu's dot shows.
 - **Resolution:**
   - Every finish lookup reads in this order: the scheme's own finish, then the scheme's style, then the catalogue default.
   - Room keys read the room's uses: bathing → `WetFloor` and `WetWalls`, sleeping without living → `BedroomWalls`, otherwise `Floor` and `Walls`.
@@ -762,9 +762,9 @@ The brief for this pass: let a scheme start from a named interior style (Scandin
   - `Edits.ApplyStyle(project, styleId)` sets the active scheme's style, clears its own finishes and renames the scheme to the style. It is one undoable commit and leaves the light alone.
   - Duplicating a scheme copies its style.
 - **New materials** (procedural, existing patterns):
-  - Floors: whitewashed oak and rustic oak.
+  - Floors: limed oak and rustic oak.
   - Wood: pale ash and reclaimed pine.
-  - Walls: fog, sea mist and white beadboard.
+  - Walls: fog, sea mist and beadboard.
   - Fabric: pebble wool, jute, chambray and mustard wool.
 - **Testing:**
   - Unit tests:
@@ -786,8 +786,8 @@ The brief for this pass: let a scheme start from a named interior style (Scandin
 | Scandinavian | Pale ash / Carrara tile | Chalk white / Fog / Subway tile | Pale ash; lacquer white | Pebble wool sofa, bouclé, charcoal | Marble; matte black | Fog |
 | Japandi | Natural oak / Travertine | Limewash throughout | Oak with black ash for walnut; lacquer to oak | Linen, charcoal armchair, jute rug and pouf | Travertine; matte black | Black ash |
 | Mid-century Modern | Oak herringbone / Terrazzo | Warm white / Clay / Subway tile | Walnut throughout | Mustard sofa, cognac leather, rust pouf | Marble; brass | Mustard wool |
-| Coastal | Whitewashed oak / Carrara tile | Chalk white / Sea mist / Subway tile | Pale ash; lacquer white | Linen, chambray armchair and pouf, jute rug | Marble; brushed steel | Chambray |
-| Modern Farmhouse | Rustic oak / Slate tile | Warm white / White beadboard / Subway tile | Reclaimed pine; black ash island | Linen, cognac armchair, indigo rug | Soapstone; matte black | Matte black |
+| Coastal | Limed oak / Carrara tile | Chalk white / Sea mist / Subway tile | Pale ash; lacquer white | Linen, chambray armchair and pouf, jute rug | Marble; brushed steel | Chambray |
+| Modern Farmhouse | Rustic oak / Slate tile | Warm white / Beadboard / Subway tile | Reclaimed pine; black ash island | Linen, cognac armchair, indigo rug | Soapstone; matte black | Matte black |
 
 - **Placement:**
   - The menu opens from a **Style** button in the scheme bar (Refine and Render), after the scheme tabs and the new-scheme button, behind a hairline divider.
@@ -833,6 +833,15 @@ The brief for this pass: let a scheme start from a named interior style (Scandin
 1. Core: materials, `Scheme.Style`, the catalogue, resolution, `ApplyStyle`, tests. Commit.
 2. App: the lookups use the resolver, then the Style button and menu. Commit.
 3. Verify at 1440 and 1024, update the README and this addendum, commit and push.
+
+## As built
+
+- **The dot is an explicit pair.** Each style names its dot's two materials (`Dot`), chosen so the five read apart at 12 px: floor and accent for Scandinavian, Japandi and Coastal, walnut and mustard for Mid-century Modern, beadboard and matte black for Modern Farmhouse.
+- **The Style button shows its dot and "Style", never the style's name.** The active tab already carries the name, and "Mid-century Modern" twice pushed the bar under the camera bar.
+- **Names that fit a tile.** Library tiles cut labels at about eight characters, so the new floor is "Limed oak" (`limed-planks`) and the boarding is "Beadboard". "White beadboard" read "White", the same as the subway tile.
+- **The scheme bar fits its room.** The tabs sit in a strip that scrolls sideways and keeps the active tab in view, so + and Style stay visible. The bar stops 8 px short of the camera bar, and when that leaves under 300 px, as at 1024 wide, it drops below the camera bar and takes the full width. A tab's name trims at 140 px.
+- **The inspector follows a restyle.** Its scheme panel rebuilds when the scheme's name or style changes, so the header reads "Coastal" straight after applying Coastal.
+- **Verified** at 1440×900 and 1024×768 on Xvfb: the menu, all five styles, Apply then Undo (the scheme's name and finishes come back), three schemes beside the camera bar. A piece added after the style is covered by a scene test rather than a screenshot.
 
 ## Unresolved Questions
 

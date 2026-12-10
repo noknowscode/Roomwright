@@ -319,7 +319,7 @@ public sealed partial class PlanPainter : IDisposable
             else
             {
                 var slot = def.Slots.FirstOrDefault(s => s.Name == part.Slot);
-                var mat = slot is null ? "shade" : scheme is not null && slot.Editable ? scheme.Finish(Scheme.ItemSlotKey(item.Id, slot.Name)) ?? slot.DefaultMaterial : slot.DefaultMaterial;
+                var mat = slot is null ? "shade" : scheme is not null && slot.Editable ? InteriorStyles.ResolveSlot(scheme, item, slot) : slot.DefaultMaterial;
                 var tint = part.Tint is { } tv ? new SKColor(ToByte(tv.X), ToByte(tv.Y), ToByte(tv.Z)) : CanvasTheme.MaterialColor(Materials.Exists(mat) ? mat : "warm-white");
                 var amount = scheme is null && part.Tint is null ? 0.0 : def.Id == "rug" ? 0.75 : t.IsDark ? 0.45 : 0.55;
                 fill = CanvasTheme.Mix(t.Surface, tint, amount);

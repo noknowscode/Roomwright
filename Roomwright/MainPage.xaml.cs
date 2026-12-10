@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Shapes;
 using Roomwright.Canvas;
 using Roomwright.Core.Analysis;
+using Roomwright.Core.Catalog;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
 using Roomwright.Core.Plan;
@@ -117,6 +119,12 @@ public sealed partial class MainPage : Page
         };
         EmptyRoomButton.Click += (_, _) => _vm.Tool = Tool.Room;
         NewSchemeButton.Click += (_, _) => _vm.DuplicateSchemeCommand.Execute(null);
+        StyleButton.Click += (_, _) => ShowStyleMenu();
+        // The scheme bar and the camera bar share the top edge: refit whenever either side changes size.
+        Workspace.SizeChanged += (_, _) => FitSchemeBar();
+        ModelHost.SizeChanged += (_, _) => FitSchemeBar();
+        CameraBar.SizeChanged += (_, _) => FitSchemeBar();
+        SchemeScroller.SizeChanged += (_, _) => RevealActiveTab();
         EmptySampleButton.Click += (_, _) =>
         {
             _vm.Commit(SampleProject.Create(), "Load sample");
@@ -282,6 +290,23 @@ public sealed partial class MainPage : Page
 
     private string? _schemeKey;
 
+    /// <summary>Keeps the scheme bar left of the camera bar. When the gap is too narrow for a usable tab strip,
+    /// the bar drops below the camera bar and takes the full width.</summary>
+    private void FitSchemeBar()
+    {
+        const double margin = 12, gap = 8, minimum = 300;
+        var full = Math.Max(0, Workspace.ActualWidth - 2 * margin);
+        var room = full;
+        if (ModelHost.ActualWidth > 0 && CameraBar.ActualWidth > 0)
+        {
+            var cameraLeft = CameraBar.TransformToVisual(Workspace).TransformPoint(new Point(0, 0)).X;
+            room = Math.Min(full, cameraLeft - margin - gap);
+        }
+        var below = room < minimum;
+        SchemeBar.Margin = below ? new Thickness(margin, margin + CameraBar.ActualHeight + gap, margin, margin) : new Thickness(margin);
+        SchemeBar.MaxWidth = below ? full : room;
+    }
+
     private void UpdateSchemeBar()
     {
         var show = _vm.Stage is Stage.Refine or Stage.Render;
@@ -291,12 +316,17 @@ public sealed partial class MainPage : Page
             return;
         }
         var doc = _vm.Document;
-        var key = string.Join("|", doc.Schemes.Select(x => x.Id + ":" + x.Name)) + "#" + doc.ActiveSchemeId;
+        var key = string.Join("|", doc.Schemes.Select(x => x.Id + ":" + x.Name + ":" + x.Style)) + "#" + doc.ActiveSchemeId;
         if (key == _schemeKey)
         {
             return;
         }
         _schemeKey = key;
+        var style = InteriorStyles.Find(doc.ActiveScheme.Style);
+        // The active tab already reads the style's name: the button keeps to its dot and "Style".
+        StyleDot.Fill = style is null ? null : StyleDotFill(style);
+        ToolTipService.SetToolTip(StyleButton, style is null ? "Interior style for this scheme" : $"Interior style: {style.Name} · {style.Description}");
+        AutomationProperties.SetName(StyleButton, style is null ? "Interior style: none" : $"Interior style: {style.Name}");
         SchemeToggles.Children.Clear();
         for (var i = 0; i < doc.Schemes.Length; i++)
         {
@@ -318,7 +348,100 @@ public sealed partial class MainPage : Page
                 }
             };
             SchemeToggles.Children.Add(t);
+            if (scheme.Id == doc.ActiveSchemeId)
+            {
+                _activeTab = t;
+                t.SizeChanged += (_, _) => RevealActiveTab();
+            }
         }
+    }
+
+    private ToggleButton? _activeTab;
+
+    /// <summary>Scrolls the tab strip just enough to show the active scheme's tab whole.</summary>
+    private void RevealActiveTab()
+    {
+        if (_activeTab is not { ActualWidth: > 0 } tab || SchemeScroller.ViewportWidth <= 0)
+        {
+            return;
+        }
+        var x = tab.TransformToVisual(SchemeToggles).TransformPoint(new Point(0, 0)).X;
+        var offset = SchemeScroller.HorizontalOffset;
+        var view = SchemeScroller.ViewportWidth;
+        var target = x < offset ? x : x + tab.ActualWidth > offset + view ? x + tab.ActualWidth - view : offset;
+        if (Math.Abs(target - offset) > 0.5)
+        {
+            SchemeScroller.ChangeView(target, null, null, true);
+        }
+    }
+
+    /// <summary>The style menu: a row per style with its dot, its name and a check on the current one.</summary>
+    private void ShowStyleMenu()
+    {
+        var current = _vm.Document.ActiveScheme.Style;
+        var flyout = new Flyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft, FlyoutPresenterStyle = StyleOf("CompactFlyoutPresenterStyle") };
+        var list = new StackPanel { Spacing = 2, Width = 252 };
+        var ring = (Brush)Application.Current.Resources["OutlineVariantBrush"];
+        Button? focus = null;
+        foreach (var style in InteriorStyles.All)
+        {
+            var selected = style.Id == current;
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(new Ellipse { Width = 12, Height = 12, Fill = StyleDotFill(style), Stroke = ring, StrokeThickness = 1, VerticalAlignment = VerticalAlignment.Center });
+            var name = new TextBlock { Text = style.Name, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(name, 1);
+            row.Children.Add(name);
+            if (selected)
+            {
+                var check = new FontIcon { Glyph = "\uE73E", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(check, 2);
+                row.Children.Add(check);
+            }
+            var button = new Button { Style = StyleOf("MenuRowButtonStyle"), Content = row };
+            if (selected)
+            {
+                button.Background = (Brush)Application.Current.Resources["SurfaceVariantBrush"];
+                focus = button;
+            }
+            AutomationProperties.SetName(button, selected ? $"{style.Name}, current style" : style.Name);
+            ToolTipService.SetToolTip(button, style.Description);
+            var id = style.Id;
+            button.Click += (_, _) =>
+            {
+                flyout.Hide();
+                _vm.ApplyStyle(id);
+            };
+            list.Children.Add(button);
+        }
+        list.Children.Add(new Rectangle { Height = 1, Fill = ring, Margin = new Thickness(6, 4, 6, 2) });
+        list.Children.Add(new TextBlock
+        {
+            Text = "Sets this scheme's floors, walls and furniture finishes. Finishes you pick afterwards stay on top.",
+            Style = StyleOf("CaptionTextStyle"), FontSize = 12, LineHeight = 17, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 2, 10, 6),
+        });
+        flyout.Content = list;
+        flyout.Opened += (_, _) => (focus ?? (Button)list.Children[0]).Focus(FocusState.Programmatic);
+        flyout.ShowAt(StyleButton);
+    }
+
+    /// <summary>A style's dot: its two materials split on the diagonal, as the sample board shows them.</summary>
+    private static Brush StyleDotFill(InteriorStyle style)
+    {
+        static Windows.UI.Color C(string materialId)
+        {
+            var c = CanvasTheme.MaterialColor(materialId);
+            return Windows.UI.Color.FromArgb(255, c.Red, c.Green, c.Blue);
+        }
+        var (a, b) = (C(style.Dot.First), C(style.Dot.Second));
+        var brush = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 1) };
+        brush.GradientStops.Add(new GradientStop { Color = a, Offset = 0 });
+        brush.GradientStops.Add(new GradientStop { Color = a, Offset = 0.5 });
+        brush.GradientStops.Add(new GradientStop { Color = b, Offset = 0.5 });
+        brush.GradientStops.Add(new GradientStop { Color = b, Offset = 1 });
+        return brush;
     }
 
     // ── Rail ───────────────────────────────────────────────────────────────
