@@ -8,7 +8,7 @@ namespace Roomwright.Core.Analysis;
 
 /// <summary>
 /// One generated layout: the whole project with its furniture rearranged, its figures, and the pieces
-/// that moved. <see cref="Letter"/> names it on its card ("Test fit B").
+/// that moved (a nudge of a centimetre or two leaves a piece off the list). <see cref="Letter"/> names it on its card ("Test fit B").
 /// </summary>
 public sealed record TestFitOption(
     string Letter,
@@ -31,7 +31,9 @@ public readonly record struct TestFitFigures(int Fix, int Review, double UsableF
 /// <para>
 /// Guarantees: an option never overlaps two pieces, never puts a piece in a doorway, a door's swing,
 /// a stair or its landing, never stands a tall piece in front of a window, never moves a fixed piece,
-/// and never has more to fix than the current layout. The same project and seed give the same options.
+/// and never has more to fix than the current layout. Options read as different plans: each moves some piece
+/// at least <see cref="VisibleMove"/> from where it stands in the others, and from yours unless it checks better.
+/// The same project and seed give the same options.
 /// </para>
 /// </summary>
 public static class TestFit
@@ -154,14 +156,25 @@ public static class TestFit
             {
                 layout = WithItems(layout, perRoom[r][combo[r]].Items);
             }
-            if (SameLayout(layout.Items, project.Items) || options.Any(o => SameLayout(o.Project.Items, layout.Items)))
+            if (SameLayout(layout.Items, project.Items))
             {
                 continue;
             }
             var grade = Grade.Of(layout);
-            if (grade.ViableAgainst(baseline))
+            // A layout that reads as yours earns a card only by checking better than yours.
+            if (!grade.ViableAgainst(baseline) || (LooksAlike(layout.Items, project.Items) && !grade.ChecksBetterThan(baseline)))
+            {
+                continue;
+            }
+            // Two that read as one plan share a card: the better one keeps it.
+            var twin = options.FindIndex(o => LooksAlike(o.Project.Items, layout.Items));
+            if (twin < 0)
             {
                 options.Add((layout, grade));
+            }
+            else if (grade.Score < options[twin].Grade.Score)
+            {
+                options[twin] = (layout, grade);
             }
         }
 
@@ -175,7 +188,7 @@ public static class TestFit
                 o.Grade.Review,
                 o.Grade.Usable,
                 Measure(o.Project).LongestRoute,
-                o.Project.Items.Where(it => project.FindItem(it.Id) is { } before && (before.Position != it.Position || before.Rotation != it.Rotation)).Select(it => it.Id).ToList()))
+                o.Project.Items.Where(it => project.FindItem(it.Id) is { } before && !Stayed(before, it, Nudge, NudgeTurn)).Select(it => it.Id).ToList()))
             .ToList();
     }
 
@@ -198,6 +211,9 @@ public static class TestFit
 
         /// <summary>No room cut off that was reachable, and nothing new to fix.</summary>
         public bool ViableAgainst(Grade baseline) => Unreachable <= baseline.Unreachable && Fix <= baseline.Fix;
+
+        /// <summary>Less to fix, or as much to fix and less to review.</summary>
+        public bool ChecksBetterThan(Grade other) => Fix < other.Fix || (Fix == other.Fix && Review < other.Review);
     }
 
     /// <summary>A walking route widened to a 900 mm corridor, one convex piece per leg.</summary>
@@ -234,15 +250,35 @@ public static class TestFit
         return p with { Items = p.Items.Select(i => byId.TryGetValue(i.Id, out var moved) ? moved : i).ToImmutableArray() };
     }
 
-    private static bool SameLayout(IReadOnlyList<Item> a, IReadOnlyList<Item> b)
+    /// <summary>A piece that moved less than this and turned less than <see cref="NudgeTurn"/> stayed put.</summary>
+    private const double Nudge = 0.02;
+    private const double NudgeTurn = 1;
+
+    /// <summary>
+    /// Two layouts look different only when some piece moved at least this far, or turned at least
+    /// <see cref="VisibleTurn"/>: cards a few centimetres apart read as the same plan.
+    /// </summary>
+    internal const double VisibleMove = 0.15;
+    private const double VisibleTurn = 5;
+
+    private static bool Stayed(Item a, Item b, double move, double turn) =>
+        a.Position.DistanceTo(b.Position) < move && Math.Abs(Snapper.NormalizeDegrees(a.Rotation - b.Rotation)) < turn;
+
+    /// <summary>Every piece of one layout within <paramref name="move"/> and <paramref name="turn"/> of itself in the other.</summary>
+    private static bool Alike(IReadOnlyList<Item> a, IReadOnlyList<Item> b, double move, double turn)
     {
         if (a.Count != b.Count)
         {
             return false;
         }
         var byId = b.ToDictionary(i => i.Id);
-        return a.All(i => byId.TryGetValue(i.Id, out var o) && o.Position.DistanceTo(i.Position) < 0.02 && Math.Abs(Snapper.NormalizeDegrees(o.Rotation - i.Rotation)) < 1);
+        return a.All(i => byId.TryGetValue(i.Id, out var o) && Stayed(i, o, move, turn));
     }
+
+    private static bool SameLayout(IReadOnlyList<Item> a, IReadOnlyList<Item> b) => Alike(a, b, Nudge, NudgeTurn);
+
+    /// <summary>Whether two layouts read as the same plan: nothing moved <see cref="VisibleMove"/> or turned.</summary>
+    internal static bool LooksAlike(IReadOnlyList<Item> a, IReadOnlyList<Item> b) => Alike(a, b, VisibleMove, VisibleTurn);
 
     private static int StableHash(string s)
     {

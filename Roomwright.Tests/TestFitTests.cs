@@ -1,6 +1,8 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using Roomwright.Core.Analysis;
 using Roomwright.Core.Catalog;
+using Roomwright.Core.Editing;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
 using Roomwright.Core.Samples;
@@ -14,6 +16,25 @@ public class TestFitTests
         var p = SampleProject.Create();
         return (p, TestFit.Generate(p, seed: 1));
     });
+
+    /// <summary>
+    /// The sample loft with a column beside a shorter sofa and a stair along the living room's south wall,
+    /// its dining set, side table and lounge chair cleared away. Its bedroom has room only for small shifts.
+    /// </summary>
+    private static Project StairLoft()
+    {
+        string[] gone = ["i-armchair", "i-side", "i-vase", "i-art", "i-table", "i-chair-1", "i-chair-2", "i-chair-3", "i-chair-4", "i-pendant"];
+        var p = SampleProject.Create();
+        p = p with
+        {
+            Items = p.Items
+                .Where(i => !gone.Contains(i.Id))
+                .Select(i => i.Id == "i-sofa" ? i with { Width = 1.9, Position = new Vec2(2.6, 2.65) } : i)
+                .ToImmutableArray(),
+        };
+        p = Edits.AddColumn(p, new Column("c-1", new Vec2(2.9, 1.6), 0.3, 0.3));
+        return Edits.AddStair(p, new Stair("s-1", new Vec2(4.0, 4.65), 90, 0.9, 3.75, 16, 2.8));
+    }
 
     [Test]
     public void The_sample_gets_options_that_move_furniture()
@@ -92,6 +113,46 @@ public class TestFitTests
             var c2 = o.Project.FindItem("i-chair-1")!;
             var local2 = (c2.Position - t2.Position).Rotate(-t2.RotationRadians);
             Assert.That(local2.DistanceTo(local), Is.LessThan(1e-6), o.Letter);
+        }
+    }
+
+    [Test]
+    public void Options_read_as_different_plans_from_each_other_and_from_yours()
+    {
+        foreach (var (name, p) in new[] { ("sample", SampleProject.Create()), ("stair loft", StairLoft()) })
+        {
+            var issues = Checks.For(p);
+            var fix = issues.Count(i => i.Severity == Severity.Fix);
+            var review = issues.Count(i => i.Severity == Severity.Review);
+            var options = TestFit.Generate(p, seed: 1);
+            Assert.That(options, Is.Not.Empty, name);
+            foreach (var o in options.Where(o => TestFit.LooksAlike(o.Project.Items, p.Items)))
+            {
+                // A card that looks like your plan is there because it checks better.
+                Assert.That(o.Fix < fix || (o.Fix == fix && o.Review < review), $"{name} {o.Letter} looks like the current layout");
+            }
+            for (var i = 0; i < options.Count; i++)
+            {
+                for (var j = i + 1; j < options.Count; j++)
+                {
+                    Assert.That(TestFit.LooksAlike(options[i].Project.Items, options[j].Project.Items), Is.False, $"{name} {options[i].Letter}-{options[j].Letter}");
+                }
+            }
+        }
+    }
+
+    [Test]
+    public void A_nudge_does_not_count_as_a_move()
+    {
+        var p = StairLoft();
+        foreach (var o in TestFit.Generate(p, seed: 1))
+        {
+            foreach (var id in o.Moved)
+            {
+                var before = p.FindItem(id)!;
+                var after = o.Project.FindItem(id)!;
+                Assert.That(after.Position.DistanceTo(before.Position) >= 0.02 || after.Rotation != before.Rotation, $"{o.Letter}: {id}");
+            }
         }
     }
 }
