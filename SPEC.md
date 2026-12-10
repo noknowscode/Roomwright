@@ -848,3 +848,122 @@ The brief for this pass: let a scheme start from a named interior style (Scandin
 - Styles change materials only. Should a style also swap furniture forms (tapered legs for Mid-century, a slipcovered sofa for Coastal) once the catalogue has variants?
 - Should a style set the lamps' warmth and the scheme's time of day as well, so its light matches its palette?
 - Applying a style renames the scheme to the style's name. Is that right for a scheme you named yourself?
+
+# Addendum: anatomy redraw
+
+The brief for this pass: redraw every piece of geometry, wall, floor, opening, column, stair and piece of furniture, in the anatomy look (the isometric drawing craft of crafted technical figures): paper solids in four tones, ink lines that end on something, and many small, true parts. Scope chosen: the full version. Every catalogue piece is rebuilt at anatomy density, the architecture is detailed, the plan follows the model, and the path tracer keeps its pace.
+
+## Where it stands
+
+- **Parts are few and plain.** A sofa is 14 boxes, a wardrobe 7, a door leaf one slab. Nothing has a seam, a gap, a screw or a foot.
+- **The 3D look has no ink.** The blueprint look draws light tops with white edges, faint side edges, ambient occlusion near the floor, and a blue wash over the selection with its hidden edges dashed.
+- **Measured baseline** (sample project, Furnish and Refine, Xvfb software backend, 1440×900): about 2,000 faces drawn, 5 ms paint per frame.
+
+## Point of view
+
+**The room is a machine on a bench.** Every piece reads as a made object: a sofa is a frame on glides with cushions, piping and buttons; a cabinet has a plinth, a carcass, doors with a gap, hinges and pulls; a window has a frame, sashes, beads, a stool and a handle. The detail comes from real parts, so it is rich at 1× and still rewarding at 4×, and every line ends on an edge.
+
+## Architecture Brief
+
+- **Module structure:**
+  - `Roomwright.Core.Catalog.Furniture`: every builder rewritten, with a small set of part helpers (bevelled slab, plinth, glide, pull, hinge, screw, seam).
+  - `Roomwright.Core.Scene.SceneBuilder`: walls with skirting, openings and structure rebuilt from detailed helpers; floors carry seam lines from their material's pattern.
+  - `Roomwright.Canvas.ModelMesh` and `ModelPainter`: the anatomy look.
+  - `Roomwright.Canvas.PlanPainter`: furniture parts and floor seams in the same ink.
+- **Data model:**
+  - `PartKind` gains `Line` and `Dot`: marks drawn on the surface of the solid part just before them in the list (a seam, a door gap, a groove, a screw). `Line` runs from `Min` to `Max`; `Dot` sits at `Center`.
+  - `PartFlags.Detail` marks small solids (glides, screws, hinges, beads) that only the preview draws.
+  - `Prim` gains `Marks`: world-space segments and dots on its surface, and `PreviewOnly`.
+  - Nothing persisted changes: parts are rebuilt from the catalogue on load.
+- **Decision:** marks ride their host surface and are drawn with it.
+  - **Reason:** density costs nothing in the tracer, and a mark drawn right after its face's fill is hidden by exactly what hides the face, with no extra depth sorting.
+  - **Tradeoff:** a seam doesn't show in a path-traced render. Gaps that matter in a render (door reveals, drawer gaps) stay real geometry.
+- **Decision:** silhouettes and creases come from neighbour normals.
+  - Each mesh face keeps, per edge, the normal of the face across it on the same solid, and whether that edge is smooth (a facet of a cylinder or a sphere).
+  - Per frame: a neighbour facing away, or none, makes a silhouette (strong ink); a neighbour facing the camera makes a crease (faint ink); a smooth edge draws only as a silhouette.
+  - **Reason:** this is the kit's rule (outline, crease), computed in 3D, so it holds at every camera angle and under the section cut.
+  - **Tradeoff:** a few bytes per face, and clipped faces (section) fall back to outlining every edge.
+- **Decision:** four tones by facing.
+  - Sides bucket into four tones by how they face a light direction on the plan, and tops are lightest.
+  - In clay the light is camera-relative, as in the kit (−sin A, cos A for azimuth A), so the model reads the same from every side.
+  - Once finished, the light is the sun's azimuth, so tones follow the time of day.
+  - **Reason:** the kit's shading, with the one change Refine's subject (daylight) needs.
+  - **Tradeoff:** flat tones replace the continuous lamp shading in the preview. The path tracer keeps the real light.
+- **Decision:** the tracer skips `PreviewOnly` prims, and its BVH stays as built. Measure render time on the sample before and after, and tune the BVH split only if the measurement says so.
+- **Performance budget** (same machine as the baseline): at most 15,000 faces and 25 ms paint per frame in Furnish. Faces under a quarter pixel are skipped with their marks.
+- **Platform constraints:** Skia painter's algorithm only, with no GPU 3D API. Every head draws the same way.
+- **Testing:**
+  - Unit tests:
+    - Every catalogue piece builds 40 or more parts at its default size and at its minimum and maximum sizes.
+    - Every `Line` and `Dot` lies on the solid it follows, within 1.5 mm.
+    - No part has negative size.
+    - Prisms carry their marks.
+    - The tracer's scene excludes `PreviewOnly` prims.
+    - A render of the sample still converges, with a time measured against the baseline.
+  - Runtime: Xvfb captures in Furnish, Refine and Construct, light and dark, at 1× and 4× crops over a sofa, a kitchen run, a window, a door and a stair. Frame log within budget.
+
+## Design Brief
+
+- **Tones** (anatomy tokens, derived from the canvas theme so both themes work):
+  - Paper is the canvas background.
+  - Top: light theme, paper mixed 60% toward white; dark theme, paper lifted 5%.
+  - Four shades from paper: light theme 3%, 6%, 9% and 12% darker; dark theme 2%, 4%, 6% and 8% darker.
+  - Clay faces use these exactly.
+  - Finished faces multiply the material's colour by the tone's ratio: top 1.00, then 0.94, 0.88, 0.82 and 0.76, a little wider than paper so colour keeps its volume.
+- **Ink:**
+  - The theme's `OnSurface` (graphite in light, near-white in dark).
+  - Silhouette ("hi") 0.9 px at 0.85 alpha.
+  - Crease ("faint") 0.6 px at 0.28 alpha.
+  - Marks ("lo") 0.6 px at 0.45 alpha.
+  - Screws and rivets are dots of 0.5–0.9 px radius at 0.6 alpha.
+  - Finished faces take the same ink at 0.8× alpha, so colour stays the subject.
+- **Halo:** the soft shadow under every floor-standing piece stays, tuned to the kit's halo (light 0.32, dark 0.9 opacity, offset 3 px down). Wall-hung pieces get a halo on the wall.
+- **The one lit accent:** the selection. Its faces lift toward white (dark theme: toward `OnSurface`), and its silhouette is drawn in `Primary` at 1.4 px. Hover is the same silhouette at 0.6 alpha. No hidden edges are drawn: the kit has no wireframes.
+- **Unchanged:** ground, sweep and light. The dot grid stays as the "faint" floor grid; the clay-to-finish sweep, sun patches, sun-path diagram, gizmo, pills and section poché are unchanged.
+- **Density** (examples; every piece follows the same vocabulary):
+  - Sofa: plinth rail, 4 glides with feet, frame, seat deck, cushions with piping marks and 2 buttons each, back cushions, arm boxes with caps, stitch lines. 40+ parts.
+  - Cabinets (sideboard, TV console, kitchen run, vanity, wardrobe, nightstand): plinth or legs with feet, carcass sides, top with an overhang, doors or drawers as separate fronts with a 3 mm gap, hinges, pulls (2 posts + a bar), a back panel, screws on the hinge plates.
+  - Tables: top with a bevel, apron rails, legs with feet, corner blocks, screws.
+  - Lighting: base disc, stem collars, knurl lines, shade rings.
+- **Architecture:**
+  - Walls: skirting on every room face (8 cm × 1.5 cm) and a top cap seam.
+  - Floors: plank seams with staggered butt joints, tile grout grids, herringbone zig-zags and terrazzo expansion joints, from the floor material's pattern. Marks only.
+  - Windows: frame, two sashes with glazing beads, a mullion, a handle, a stool and an apron.
+  - Doors: architrave, leaf with four panel grooves, a lever handle on a rosette both sides, three hinges, a threshold.
+  - Columns: plinth, shaft, capital band.
+  - Stairs: treads with nosings, risers, two stringers, a handrail on newel posts with balusters on the open side.
+- **Plan view:** furniture parts drawn top-down in paper with graphite ink, sorted by height, lower parts in lighter ink. Top-face marks (cushion seams, drawer lines) show on the tops they lie on. Floor seams in faint ink. Walls keep their poché.
+
+## Interaction Brief
+
+- **Flows:** unchanged. Every stage, tool and gesture works as before. The look changes and the parts multiply.
+- **Picking:** unchanged: any part of a piece picks the piece. A mark picks nothing.
+- **Selection feedback:** the lit accent replaces the blue wash. A ghost while placing keeps its wash (`Primary`, or `Error` on a conflict), because it isn't a real object yet.
+- **States:** an empty project draws only the dot grid. A section cut clips faces and their marks the same way.
+- **Motion:** the clay-to-finish sweep crosses the inks as well as the fills. No new motion.
+- **Accessibility:**
+  - Silhouette ink keeps at least 3:1 against both tones of every face in both themes.
+  - Reduced motion: unchanged.
+- **Runtime verification:**
+  1. Furnish, Refine and Construct at 1440, light and dark.
+  2. 4× crops of a sofa, a kitchen run, a window, a door and a stair.
+  3. Select a piece, then place a ghost.
+  4. Cut a section.
+  5. Frame log within budget.
+  6. Render the sample and compare the time with the baseline.
+
+## Implementation Plan
+
+1. Core: `Line`, `Dot`, `Detail`, prim marks, the scene builder carrying them, `PreviewOnly` skipped by the tracer, tests. Commit.
+2. Painter: mesh edge neighbours, marks on faces, tones, ink, the lit selection, the halo. Verify on today's parts. Commit.
+3. Furniture: the helpers, then each category rebuilt (seating, tables, storage, beds, lighting, kitchen and bath, décor), with density tests. Commit per two categories.
+4. Architecture: skirting, floors, windows, doors, columns, stairs. Commit.
+5. Plan view to match. Commit.
+6. Tracer: measure, tune if needed. Commit.
+7. Verify both themes and the budget, update this addendum's As built and the README, push.
+
+## Unresolved Questions
+
+- Should the Render stage's camera preview (`Shaded` look) also take the anatomy ink, or stay a soft lit model as a lead-in to the path tracer? Assumed: it takes the same tones and ink, so every preview reads as one drawing.
+- Marks don't reach the path tracer. Is a render without seams acceptable, or should floor seams become a texture in the tracer later?
+- Ink weight at small zoom: hold 0.6–0.9 px always, or fade marks below a pixel density threshold so a far view doesn't go grey? Assumed: marks fade out between 40 and 20 pixels per metre.

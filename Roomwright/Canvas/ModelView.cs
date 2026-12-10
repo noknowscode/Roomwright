@@ -26,11 +26,30 @@ public sealed class ModelSurface : SKCanvasElement
         Invalidate();
     }
 
+    // ROOMWRIGHT_FRAME_LOG=1 prints the mean paint time and the faces drawn every 30 frames, to measure the look's cost.
+    private static readonly bool FrameLog = Environment.GetEnvironmentVariable("ROOMWRIGHT_FRAME_LOG") is not null;
+    private readonly System.Diagnostics.Stopwatch _clock = new();
+    private int _frames;
+
     protected override void RenderOverride(SKCanvas canvas, Size area)
     {
         if (Volatile.Read(ref _frame) is { } f)
         {
+            if (FrameLog)
+            {
+                _clock.Start();
+            }
             _painter.Paint(canvas, f, (float)area.Width, (float)area.Height);
+            if (FrameLog)
+            {
+                _clock.Stop();
+                if (++_frames == 30)
+                {
+                    Console.Error.WriteLine($"frame: {_clock.Elapsed.TotalMilliseconds / _frames:0.0} ms, {_painter.LastFaceCount} faces, {_painter.LastMarkCount} marks");
+                    _frames = 0;
+                    _clock.Reset();
+                }
+            }
         }
     }
 }

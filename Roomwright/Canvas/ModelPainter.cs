@@ -50,6 +50,12 @@ public sealed class ModelPainter : IDisposable
     private readonly SKPaint _shadow = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
     private readonly SKPaint _dots = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, StrokeWidth = 2.2f };
     private readonly SKPath _path = new();
+
+    /// <summary>Faces drawn in the last frame, for the frame log.</summary>
+    public int LastFaceCount { get; private set; }
+
+    /// <summary>Surface marks (seams, joints, screws) drawn in the last frame, for the frame log.</summary>
+    public int LastMarkCount { get; private set; }
     private readonly List<Projected> _list = [];
     private readonly List<Projected> _hidden = [];
     private readonly SKPathEffect _dash = SKPathEffect.CreateDash([4, 3], 0);
@@ -148,6 +154,7 @@ public sealed class ModelPainter : IDisposable
             });
         }
         _list.Sort((a, b) => a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer) : b.Depth.CompareTo(a.Depth));
+        LastFaceCount = _list.Count;
 
         var shadowsDrawn = false;
         foreach (var p in _list)
