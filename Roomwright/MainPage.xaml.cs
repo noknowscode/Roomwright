@@ -308,11 +308,13 @@ public sealed partial class MainPage : Page
         SchemeBar.MaxWidth = below ? full : room;
 
         // The lettered tabs already say what they are: give the caption's width to the tabs before one is cut.
+        // xaml-lint: allow codebehind - layout fit measured from the live tab strip, so the caption is in the measure.
         SchemeLabel.Visibility = Visibility.Visible;
         SchemeBar.Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var chrome = SchemeBar.Padding.Left + SchemeBar.Padding.Right + SchemeBar.BorderThickness.Left + SchemeBar.BorderThickness.Right;
-        // xaml-lint: allow codebehind - layout fit, measured from the live tab strip; not view state.
-        SchemeLabel.Visibility = SchemeBar.Child.DesiredSize.Width + chrome > SchemeBar.MaxWidth ? Visibility.Collapsed : Visibility.Visible;
+        var fits = SchemeBar.Child.DesiredSize.Width + chrome <= SchemeBar.MaxWidth;
+        // xaml-lint: allow codebehind - same layout fit: not view state.
+        SchemeLabel.Visibility = fits ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateSchemeBar()
