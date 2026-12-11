@@ -331,6 +331,7 @@ public sealed partial class RenderPanel : UserControl
 /// Progress drawn as a dimension line: end ticks, a tick every tenth, a filled run and its value
 /// set above the line the way a drawing labels a measurement.
 /// </summary>
+// xaml-lint: allow builtin - the drafting signature: a dimension line with tenth ticks and its value set above; ProgressBar has neither part.
 public sealed partial class DimensionProgress : UserControl
 {
     private readonly Microsoft.UI.Xaml.Controls.Canvas _canvas = new() { Height = 30 };
@@ -344,11 +345,10 @@ public sealed partial class DimensionProgress : UserControl
     public DimensionProgress()
     {
         Content = _canvas;
-        _line.Fill = (Brush)Application.Current.Resources["OutlineBrush"];
         _canvas.Children.Add(_line);
         for (var i = 0; i <= 10; i++)
         {
-            var tick = new Rectangle { Width = 1, Height = i is 0 or 10 ? 11 : 5, Fill = (Brush)Application.Current.Resources["OutlineBrush"] };
+            var tick = new Rectangle { Width = 1, Height = i is 0 or 10 ? 11 : 5 };
             _ticks.Add(tick);
             _canvas.Children.Add(tick);
         }
@@ -357,6 +357,7 @@ public sealed partial class DimensionProgress : UserControl
         _label.FontSize = 11;
         _canvas.Children.Add(_label);
         SizeChanged += (_, _) => Layout();
+        ActualThemeChanged += (_, _) => UpdateFill();
         UpdateFill();
     }
 
@@ -386,12 +387,21 @@ public sealed partial class DimensionProgress : UserControl
         set
         {
             _label.Text = value;
+            AutomationProperties.SetItemStatus(this, value);
             Layout();
         }
     }
 
-    private void UpdateFill() =>
+    private void UpdateFill()
+    {
+        var outline = (Brush)Application.Current.Resources["OutlineBrush"];
+        _line.Fill = outline;
+        foreach (var tick in _ticks)
+        {
+            tick.Fill = outline;
+        }
         _fill.Fill = (Brush)Application.Current.Resources[_failed ? "ErrorBrush" : "PrimaryBrush"];
+    }
 
     private void Layout()
     {
@@ -416,6 +426,5 @@ public sealed partial class DimensionProgress : UserControl
         var lw = _label.DesiredSize.Width;
         Microsoft.UI.Xaml.Controls.Canvas.SetLeft(_label, Math.Clamp(_fraction * w - lw / 2, 0, Math.Max(0, w - lw)));
         Microsoft.UI.Xaml.Controls.Canvas.SetTop(_label, 0);
-        UpdateFill();
     }
 }

@@ -297,6 +297,7 @@ public sealed partial class MainPage : Page
         const double margin = 12, gap = 8, minimum = 300;
         var full = Math.Max(0, Workspace.ActualWidth - 2 * margin);
         var room = full;
+        // xaml-lint: allow responsive - not a breakpoint: fits the scheme bar into the space left of the camera bar, measured from the live layout.
         if (ModelHost.ActualWidth > 0 && CameraBar.ActualWidth > 0)
         {
             var cameraLeft = CameraBar.TransformToVisual(Workspace).TransformPoint(new Point(0, 0)).X;
@@ -368,6 +369,7 @@ public sealed partial class MainPage : Page
         var x = tab.TransformToVisual(SchemeToggles).TransformPoint(new Point(0, 0)).X;
         var offset = SchemeScroller.HorizontalOffset;
         var view = SchemeScroller.ViewportWidth;
+        // xaml-lint: allow responsive - not a breakpoint: scrolls the chosen scheme tab into view.
         var target = x < offset ? x : x + tab.ActualWidth > offset + view ? x + tab.ActualWidth - view : offset;
         if (Math.Abs(target - offset) > 0.5)
         {
@@ -1017,6 +1019,7 @@ public sealed partial class MainPage : Page
         canvas.Focus(FocusState.Programmatic);
     }
 
+    // xaml-lint: allow codebehind - global shortcuts: walk mode takes the movement keys first, text fields keep theirs, and handledEventsToo catches keys the canvases saw.
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (XamlRoot is { } root && FocusManager.GetFocusedElement(root) is TextBox or PasswordBox or ComboBox)
