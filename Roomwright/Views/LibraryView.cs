@@ -363,7 +363,7 @@ public sealed partial class LibraryView : UserControl
             }
             var section = new StackPanel { Spacing = 8 };
             section.Children.Add(Section(title));
-            var wrap = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 60, ItemHeight = 76 };
+            var wrap = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 60, ItemHeight = 88 };
             foreach (var m in mats)
             {
                 var tile = MaterialTile(m);
@@ -386,8 +386,19 @@ public sealed partial class LibraryView : UserControl
             CornerRadius = new CornerRadius(6),
             Child = new Image { Source = Thumbnails.Material(m.Id, 96), Stretch = Stretch.UniformToFill },
         });
-        panel.Children.Add(new TextBlock { Text = m.Name, FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 54 });
-        var button = new Button { Style = StyleOf("TileButtonStyle"), Content = panel, Width = 56, Height = 72, Padding = new Thickness(3) };
+        // Two lines at the tile's full width: one line cut half the catalogue names to their first word.
+        panel.Children.Add(new TextBlock
+        {
+            Text = m.Name,
+            FontSize = 10,
+            TextWrapping = TextWrapping.WrapWholeWords,
+            MaxLines = 2,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextAlignment = TextAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            MaxWidth = 54,
+        });
+        var button = new Button { Style = StyleOf("TileButtonStyle"), Content = panel, Width = 56, Height = 84, Padding = new Thickness(0, 3, 0, 3) };
         AutomationProperties.SetName(button, m.Name);
         ToolTipService.SetToolTip(button, m.Name);
         button.Click += (_, _) =>

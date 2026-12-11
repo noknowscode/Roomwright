@@ -145,7 +145,7 @@
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock Text="SCHEME" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center" Margin="8,0,4,0" />
+            <TextBlock x:Name="SchemeLabel" Text="SCHEME" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center" Margin="8,0,4,0" />
             <Border Grid.Column="1" CornerRadius="7" Padding="2" Background="{ThemeResource SurfaceVariantBrush}">
               <ScrollViewer x:Name="SchemeScroller" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden"
                             VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">

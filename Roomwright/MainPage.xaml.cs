@@ -306,6 +306,13 @@ public sealed partial class MainPage : Page
         var below = room < minimum;
         SchemeBar.Margin = below ? new Thickness(margin, margin + CameraBar.ActualHeight + gap, margin, margin) : new Thickness(margin);
         SchemeBar.MaxWidth = below ? full : room;
+
+        // The lettered tabs already say what they are: give the caption's width to the tabs before one is cut.
+        SchemeLabel.Visibility = Visibility.Visible;
+        SchemeBar.Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var chrome = SchemeBar.Padding.Left + SchemeBar.Padding.Right + SchemeBar.BorderThickness.Left + SchemeBar.BorderThickness.Right;
+        // xaml-lint: allow codebehind - layout fit, measured from the live tab strip; not view state.
+        SchemeLabel.Visibility = SchemeBar.Child.DesiredSize.Width + chrome > SchemeBar.MaxWidth ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void UpdateSchemeBar()
@@ -355,6 +362,7 @@ public sealed partial class MainPage : Page
                 t.SizeChanged += (_, _) => RevealActiveTab();
             }
         }
+        FitSchemeBar();
     }
 
     private ToggleButton? _activeTab;
