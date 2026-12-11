@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Microsoft.UI.Input;
 using Roomwright.Core.Analysis;
 using Roomwright.Core.Catalog;

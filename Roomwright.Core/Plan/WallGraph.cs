@@ -23,7 +23,7 @@ public static class WallGraph
         var (deduped, aliases) = RemoveDuplicates(split);
         deduped = MergeEndpoints(deduped);
 
-        var openings = ReassignOpenings(project.Openings, walls, pieces, aliases, deduped);
+        var openings = ReassignOpenings(project.Openings, pieces, aliases, deduped);
         var result = project with { Walls = deduped, Openings = openings };
         return SyncRooms(result);
     }
@@ -145,7 +145,6 @@ public static class WallGraph
 
     private static ImmutableArray<Opening> ReassignOpenings(
         ImmutableArray<Opening> openings,
-        ImmutableArray<Wall> originalWalls,
         Dictionary<string, List<Piece>> pieces,
         Dictionary<string, (string Id, bool Reversed)> aliases,
         ImmutableArray<Wall> finalWalls)

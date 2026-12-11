@@ -31,7 +31,6 @@ public sealed partial class RenderPanel : UserControl
     private readonly ToggleButton _noisy = new() { Content = "Before denoising", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _compareHint = new() { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
     private RenderViewModel? _vm;
-    private EditorViewModel? _editor;
 
     public event Action? RenderRequested;
     public event Action? ExportRequested;
@@ -48,7 +47,6 @@ public sealed partial class RenderPanel : UserControl
     public void Attach(RenderViewModel vm, EditorViewModel editor)
     {
         _vm = vm;
-        _editor = editor;
         Build();
         vm.PropertyChanged += OnChanged;
         editor.PropertyChanged += (_, e) =>

@@ -44,7 +44,7 @@ public sealed class Rig
     /// <summary>A small solid only the preview draws: glides, posts, hinges, beads.</summary>
     public Rig Detail(double x0, double x1, double y0, double y1, double z0, double z1, string slot) => Box(x0, x1, y0, y1, z0, z1, slot, PartFlags.Detail);
 
-    /// <summary>A box of length <paramref name="length"/> and section <paramref name="w"/> × <paramref name="h"/>
+    /// <summary>A box of length <paramref name="length"/> and section <paramref name="w"/> wide, between heights <paramref name="y0"/> and <paramref name="y1"/>,
     /// whose near end sits at (<paramref name="x"/>, <paramref name="z"/>), pointing along <paramref name="angle"/> on the plan.</summary>
     public Rig Arm(double x, double z, double angle, double length, double w, double y0, double y1, string slot, PartFlags flags = PartFlags.None)
     {
@@ -112,15 +112,6 @@ public sealed class Rig
             .Line(new(b.X, y, b.Z), new(b.X, y, a.Z), faint)
             .Line(new(b.X, y, a.Z), new(a.X, y, a.Z), faint)
             .Line(new(a.X, y, a.Z), new(a.X, y, b.Z), faint);
-    }
-
-    /// <summary>A seam over the last box at <paramref name="x"/>: up the front, across the top and down the back.</summary>
-    public Rig GirthX(double x, bool faint = false)
-    {
-        var (a, b) = (_last.Min, _last.Max);
-        return Line(new(x, a.Y, b.Z), new(x, b.Y, b.Z), faint)
-            .Line(new(x, b.Y, b.Z), new(x, b.Y, a.Z), faint)
-            .Line(new(x, b.Y, a.Z), new(x, a.Y, a.Z), faint);
     }
 
     /// <summary>A seam over the last box at depth <paramref name="z"/>: up one side, across the top and down the other.</summary>

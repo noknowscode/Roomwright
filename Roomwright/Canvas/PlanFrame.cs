@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Roomwright.Core.Analysis;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;

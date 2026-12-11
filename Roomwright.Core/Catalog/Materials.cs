@@ -50,16 +50,7 @@ public sealed record MaterialDef(
     Pattern Pattern,
     Vec3 Accent,
     double Scale = 1.0,
-    bool IsGlass = false)
-{
-    public string Swatch => "#" + Hex(BaseColor);
-
-    private static string Hex(Vec3 c)
-    {
-        static int B(double v) => (int)Math.Round(Math.Clamp(Vec3.LinearToSrgb(Math.Clamp(v, 0, 1)), 0, 1) * 255);
-        return $"{B(c.X):X2}{B(c.Y):X2}{B(c.Z):X2}";
-    }
-}
+    bool IsGlass = false);
 
 public static class Materials
 {

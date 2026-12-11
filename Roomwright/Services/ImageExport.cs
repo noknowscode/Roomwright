@@ -1,6 +1,5 @@
 using Roomwright.Core.Rendering;
 using SkiaSharp;
-using Windows.Storage;
 using Windows.Storage.Pickers;
 
 namespace Roomwright.Services;

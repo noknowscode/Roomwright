@@ -1,5 +1,4 @@
 using System.Numerics;
-using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml.Hosting;
 
 namespace Roomwright.Views;

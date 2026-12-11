@@ -74,7 +74,7 @@ public sealed partial class ModelPainter
     private SKColor FinishTone(MeshFace face, Camera cam, Lighting light)
     {
         // The light level where the face is (sky, sun height, nearby lamps), as an upward face would see it.
-        var level = light.Shade(Vec3.One, Vec3.UnitY, face.Center, cam.Eye);
+        var level = light.Shade(Vec3.One, Vec3.UnitY, face.Center);
         var ratio = face.Normal.Y > 0.7 ? 1.0
             : face.Normal.Y < -0.7 ? 0.7
             : FinishShadeLo + (FinishShadeHi - FinishShadeLo) * Lit(face.Normal, _finishLight);

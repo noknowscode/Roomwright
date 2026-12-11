@@ -1205,7 +1205,7 @@ public sealed partial class ModelPainter : IDisposable
             return l;
         }
 
-        public Vec3 Shade(Vec3 albedo, Vec3 n, Vec3 p, Vec3 eye)
+        public Vec3 Shade(Vec3 albedo, Vec3 n, Vec3 p)
         {
             var hemi = Vec3.Lerp(_groundColor, _skyColor, n.Y * 0.5 + 0.5);
             var key = _keyColor * Math.Max(0, Vec3.Dot(n, _keyDir));

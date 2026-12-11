@@ -1,11 +1,9 @@
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Roomwright.Canvas;
 using Roomwright.Core.Catalog;
 using Roomwright.Core.Editing;
 using Roomwright.Core.Model;
 using Roomwright.Core.Samples;
 using Roomwright.Presentation;
-using Uno.Toolkit.UI;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace Roomwright.Views;
