@@ -80,12 +80,11 @@ public sealed partial class PlanPainter
             var head = new SKPoint(tip.X + lx * 16, tip.Y + ly * 16);
             _stroke.StrokeWidth = 1.4f;
             c.DrawLine(tip, head, _stroke);
-            _scratch.Reset();
-            _scratch.MoveTo(head.X + lx * 6, head.Y + ly * 6);
-            _scratch.LineTo(head.X - dy * 4.5f, head.Y + dx * 4.5f);
-            _scratch.LineTo(head.X + dy * 4.5f, head.Y - dx * 4.5f);
-            _scratch.Close();
-            Fill(c, _scratch, ink);
+            _builder.MoveTo(head.X + lx * 6, head.Y + ly * 6);
+            _builder.LineTo(head.X - dy * 4.5f, head.Y + dx * 4.5f);
+            _builder.LineTo(head.X + dy * 4.5f, head.Y - dx * 4.5f);
+            _builder.Close();
+            Fill(c, Rebuilt(), ink);
             var label = new SKPoint(tip.X + dx * outward * 10 + lx * 8, tip.Y + dy * outward * 10 + ly * 8);
             Text(c, "A", label.X, label.Y + 4, ui, ink, SKTextAlign.Center, t.Background);
         }
@@ -168,14 +167,11 @@ public sealed partial class PlanPainter
         var dir = new SKPoint(tip.X - back.X, tip.Y - back.Y);
         var len = MathF.Max(1e-3f, MathF.Sqrt(dir.X * dir.X + dir.Y * dir.Y));
         var n = new SKPoint(-dir.Y / len * 4, dir.X / len * 4);
-        using (var head = new SKPath())
-        {
-            head.MoveTo(tip);
-            head.LineTo(back.X + n.X, back.Y + n.Y);
-            head.LineTo(back.X - n.X, back.Y - n.Y);
-            head.Close();
-            Fill(c, head, CanvasTheme.WithAlpha(walk, 0.8));
-        }
+        _builder.MoveTo(tip);
+        _builder.LineTo(back.X + n.X, back.Y + n.Y);
+        _builder.LineTo(back.X - n.X, back.Y - n.Y);
+        _builder.Close();
+        Fill(c, Rebuilt(), CanvasTheme.WithAlpha(walk, 0.8));
 
         // "UP" beside the foot, when the flight is wide enough on screen to hold it.
         if (stair.Width * cam.Scale > 34)

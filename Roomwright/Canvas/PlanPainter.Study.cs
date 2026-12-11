@@ -76,10 +76,10 @@ public sealed partial class PlanPainter
     /// <summary>Free floor nobody can reach or stand on: behind furniture, in pinched corners. Built once per study, in metres.</summary>
     private static SKPath DeadSpace(Study study) => DeadSpaceCache.GetValue(study, s =>
     {
-        var path = new SKPath();
+        using var path = new SKPathBuilder();
         if (s.Grid is not { } g || s.UsableCells.Length != g.Count)
         {
-            return path;
+            return path.Detach();
         }
         for (var y = 0; y < g.Height; y++)
         {
@@ -99,7 +99,7 @@ public sealed partial class PlanPainter
                     (float)(g.OriginX + x * g.Size), (float)(g.OriginY + (y + 1) * g.Size)));
             }
         }
-        return path;
+        return path.Detach();
     });
 
     private void DrawDeadSpace(SKCanvas c, PlanFrame f, PlanCamera cam, CanvasTheme t)
@@ -163,9 +163,8 @@ public sealed partial class PlanPainter
                 }
                 // The part of the envelope something stands in.
                 Vec2[] intruded = [z.FaceA + z.Normal * z.Available, z.FaceB + z.Normal * z.Available, z.FaceB + z.Normal * z.Required, z.FaceA + z.Normal * z.Required];
-                using (var lost = new SKPath())
+                using (var lost = PolyPath(intruded, cam))
                 {
-                    AddPoly(lost, intruded, cam);
                     Hatch(c, lost, CanvasTheme.WithAlpha(ink, 0.75));
                 }
                 var mid = Vec2.Lerp(z.FaceA, z.FaceB, 0.5);
@@ -180,8 +179,7 @@ public sealed partial class PlanPainter
         // Door leaves sweeping through furniture.
         foreach (var d in study.Doors.Where(d => d.InSwing.Count > 0 && d.Swing.Length > 2))
         {
-            using var swing = new SKPath();
-            AddPoly(swing, d.Swing, cam);
+            using var swing = PolyPath(d.Swing, cam);
             Hatch(c, swing, CanvasTheme.WithAlpha(t.Error, 0.75));
             Stroke(c, swing, t.Error, 1.25f);
         }
@@ -189,10 +187,8 @@ public sealed partial class PlanPainter
         // Pieces standing in each other: the shared floor, hatched.
         foreach (var (a, b) in study.Overlaps)
         {
-            using var pa = new SKPath();
-            using var pb = new SKPath();
-            AddPoly(pa, a.Shape, cam);
-            AddPoly(pb, b.Shape, cam);
+            using var pa = PolyPath(a.Shape, cam);
+            using var pb = PolyPath(b.Shape, cam);
             using var shared = pa.Op(pb, SKPathOp.Intersect);
             if (shared is not null)
             {
@@ -232,13 +228,12 @@ public sealed partial class PlanPainter
         {
             foreach (var room in study.Rooms.Where(r => r.Route.Count >= 2))
             {
-                _scratch.Rewind();
                 for (var i = 0; i < room.Route.Count; i++)
                 {
                     var p = cam.ToScreen(room.Route[i]);
-                    if (i == 0) _scratch.MoveTo(p); else _scratch.LineTo(p);
+                    if (i == 0) _builder.MoveTo(p); else _builder.LineTo(p);
                 }
-                Dashed(c, _scratch, CanvasTheme.WithAlpha(t.Primary, 0.85), 1.5f, _routeDash);
+                Dashed(c, Rebuilt(), CanvasTheme.WithAlpha(t.Primary, 0.85), 1.5f, _routeDash);
                 Arrowhead(c, cam.ToScreen(room.Route[^2]), cam.ToScreen(room.Route[^1]), t.Primary);
             }
             // Where a room can't be walked to, the gap that stops it, as a dimension string.
@@ -281,13 +276,13 @@ public sealed partial class PlanPainter
         {
             return;
         }
-        _scratch.Rewind();
-        _scratch.AddCircle(centre.X, centre.Y, radius);
+        _builder.AddCircle(centre.X, centre.Y, radius);
+        var circle = Rebuilt();
         SKColor ink;
         if (fits)
         {
             ink = t.Primary;
-            Dashed(c, _scratch, CanvasTheme.WithAlpha(ink, 0.8), 1, _circleDash);
+            Dashed(c, circle, CanvasTheme.WithAlpha(ink, 0.8), 1, _circleDash);
         }
         else
         {
@@ -296,9 +291,9 @@ public sealed partial class PlanPainter
             ink = issue is null ? CanvasTheme.WithAlpha(t.OnSurfaceVariant, 0.8) : Ink(t, issue.Severity);
             if (issue is not null)
             {
-                Hatch(c, _scratch, CanvasTheme.WithAlpha(ink, 0.55));
+                Hatch(c, circle, CanvasTheme.WithAlpha(ink, 0.55));
             }
-            Dashed(c, _scratch, ink, 1.25f, issue is null ? _circleDash : _dash);
+            Dashed(c, circle, ink, 1.25f, issue is null ? _circleDash : _dash);
         }
         if (cam.Scale < FineScale)
         {
@@ -319,12 +314,11 @@ public sealed partial class PlanPainter
         var ux = dx / len;
         var uy = dy / len;
         const float size = 7;
-        _scratch.Rewind();
-        _scratch.MoveTo(to);
-        _scratch.LineTo(to.X - ux * size - uy * size * 0.55f, to.Y - uy * size + ux * size * 0.55f);
-        _scratch.LineTo(to.X - ux * size + uy * size * 0.55f, to.Y - uy * size - ux * size * 0.55f);
-        _scratch.Close();
-        Fill(c, _scratch, color);
+        _builder.MoveTo(to);
+        _builder.LineTo(to.X - ux * size - uy * size * 0.55f, to.Y - uy * size + ux * size * 0.55f);
+        _builder.LineTo(to.X - ux * size + uy * size * 0.55f, to.Y - uy * size - ux * size * 0.55f);
+        _builder.Close();
+        Fill(c, Rebuilt(), color);
     }
 
     // ── The located issue ──────────────────────────────────────────────────

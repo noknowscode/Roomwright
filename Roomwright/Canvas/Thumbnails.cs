@@ -110,7 +110,7 @@ public static class Thumbnails
             var oy = (ph - (maxY - minY) * k) / 2 - minY * k;
             SKPath Path(IEnumerable<Vec2> poly)
             {
-                var path = new SKPath();
+                using var path = new SKPathBuilder();
                 var first = true;
                 foreach (var v in poly)
                 {
@@ -126,7 +126,7 @@ public static class Thumbnails
                     }
                 }
                 path.Close();
-                return path;
+                return path.Detach();
             }
 
             using var fill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };

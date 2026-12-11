@@ -240,13 +240,12 @@ public sealed partial class PlanPainter
             var xr = s * (hw - post / 2);
             var r0 = y0 + post;
             var r1 = -y0 - post;
-            using (var rail = new SKPath())
-            {
-                AddPoly(rail, new[]
+            using (var rail = PolyPath(new[]
                 {
                     stair.LocalToPlan(new Vec2(xr - railW / 2, r0)), stair.LocalToPlan(new Vec2(xr + railW / 2, r0)),
                     stair.LocalToPlan(new Vec2(xr + railW / 2, r1)), stair.LocalToPlan(new Vec2(xr - railW / 2, r1)),
-                }, cam);
+                }, cam))
+            {
                 Fill(c, rail, TopPaper(t));
                 Stroke(c, rail, CanvasTheme.WithAlpha(ink, 0.8), 0.85f);
             }
@@ -269,8 +268,7 @@ public sealed partial class PlanPainter
             // Newels at the foot and the head.
             foreach (var yc in new[] { y0 + post / 2, -y0 - post / 2 })
             {
-                using var newel = new SKPath();
-                AddPoly(newel, new[]
+                using var newel = PolyPath(new[]
                 {
                     stair.LocalToPlan(new Vec2(xr - post / 2, yc - post / 2)), stair.LocalToPlan(new Vec2(xr + post / 2, yc - post / 2)),
                     stair.LocalToPlan(new Vec2(xr + post / 2, yc + post / 2)), stair.LocalToPlan(new Vec2(xr - post / 2, yc + post / 2)),
@@ -314,8 +312,7 @@ public sealed partial class PlanPainter
         Vec2 At(double along, double across) => w.A + d * along + n * across;
         void Box(double a0, double a1, double n0, double n1, double alpha)
         {
-            using var path = new SKPath();
-            AddPoly(path, new[] { At(a0, n0), At(a1, n0), At(a1, n1), At(a0, n1) }, cam);
+            using var path = PolyPath(new[] { At(a0, n0), At(a1, n0), At(a1, n1), At(a0, n1) }, cam);
             Fill(c, path, TopPaper(t));
             Stroke(c, path, CanvasTheme.WithAlpha(ink, alpha), 0.8f);
         }
@@ -362,9 +359,8 @@ public sealed partial class PlanPainter
 
         // The leaf: open at 90°, its thickness toward the opening's middle.
         var toMiddle = Vec2.Dot(At((s0 + s1) / 2, 0) - hinge, d) > 0 ? d : -d;
-        using (var leaf = new SKPath())
+        using (var leaf = PolyPath(new[] { hinge, leafEnd, leafEnd + toMiddle * 0.04, hinge + toMiddle * 0.04 }, cam))
         {
-            AddPoly(leaf, new[] { hinge, leafEnd, leafEnd + toMiddle * 0.04, hinge + toMiddle * 0.04 }, cam);
             Fill(c, leaf, TopPaper(t));
             Stroke(c, leaf, CanvasTheme.WithAlpha(ink, 0.9), 0.9f);
         }
@@ -380,9 +376,8 @@ public sealed partial class PlanPainter
             }
             foreach (var (a0, a1) in new[] { (s0 - width, s0), (s1, s1 + width) })
             {
-                using var arch = new SKPath();
                 var face = side * half;
-                AddPoly(arch, new[] { At(a0, face), At(a1, face), At(a1, face + side * proud), At(a0, face + side * proud) }, cam);
+                using var arch = PolyPath(new[] { At(a0, face), At(a1, face), At(a1, face + side * proud), At(a0, face + side * proud) }, cam);
                 Fill(c, arch, TopPaper(t));
                 Stroke(c, arch, CanvasTheme.WithAlpha(ink, 0.75), 0.8f);
             }

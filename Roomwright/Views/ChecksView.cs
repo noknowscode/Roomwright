@@ -361,7 +361,7 @@ public sealed partial class ChecksView : UserControl
         card.PointerEntered += (_, _) => _vm?.PreviewTestFit(option);
         card.PointerExited += (_, _) =>
         {
-            if (_vm?.PreviewedFit == option && FocusManager.GetFocusedElement(XamlRoot) != use)
+            if (_vm?.PreviewedFit == option && (XamlRoot is null || FocusManager.GetFocusedElement(XamlRoot) != use))
             {
                 _vm.PreviewTestFit(null);
             }

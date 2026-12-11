@@ -1206,14 +1206,15 @@ public sealed partial class PlanView : UserControl
 
     private sealed class VertexGesture(PlanView view, Vec2 from) : Gesture(view)
     {
+        private readonly Vec2 _from = from;
         private Vec2 _to = from;
 
         public override void Move(Point screen, Vec2 world, bool alt, bool shift)
         {
-            var others = Vm.Committed.Walls.Where(w => w.A.DistanceTo(from) > 0.004 && w.B.DistanceTo(from) > 0.004).ToList();
+            var others = Vm.Committed.Walls.Where(w => w.A.DistanceTo(_from) > 0.004 && w.B.DistanceTo(_from) > 0.004).ToList();
             var snap = alt ? SnapResult.Free(world) : Snapper.SnapPoint(world, null, others, [], Vm.Snap, View.Tolerance * 1.4, View.GridStep, shift);
             _to = snap.Point;
-            var doc = Edits.MovePoints(Vm.Committed, [(from, _to)]);
+            var doc = Edits.MovePoints(Vm.Committed, [(_from, _to)]);
             Vm.Preview(doc);
             var dims = doc.Walls.Where(w => w.A.DistanceTo(_to) < 1e-6 || w.B.DistanceTo(_to) < 1e-6)
                 .Select(w => new Dim(w.A, w.B, w.Thickness / 2 + 0.3, Units.Dimension(w.Length), DimStyle.Live))
@@ -1223,9 +1224,9 @@ public sealed partial class PlanView : UserControl
 
         public override void Complete()
         {
-            if (_to.DistanceTo(from) > 1e-4)
+            if (_to.DistanceTo(_from) > 1e-4)
             {
-                Vm.Commit(Edits.MoveVertex(Vm.Committed, from, _to), "Move corner");
+                Vm.Commit(Edits.MoveVertex(Vm.Committed, _from, _to), "Move corner");
             }
             else
             {
@@ -1277,30 +1278,31 @@ public sealed partial class PlanView : UserControl
     private sealed class SectionGesture(PlanView view, Vec2 start) : Gesture(view)
     {
         private const double MinLength = 0.5;
+        private readonly Vec2 _start = start;
         private Vec2 _end = start;
 
         public override void Move(Point screen, Vec2 world, bool alt, bool shift)
         {
-            var snap = View.SnapCorner(world, start, shift, alt);
+            var snap = View.SnapCorner(world, _start, shift, alt);
             _end = snap.Point;
-            var line = start.DistanceTo(_end) >= MinLength ? new SectionLine(start, _end) : null;
+            var line = _start.DistanceTo(_end) >= MinLength ? new SectionLine(_start, _end) : null;
             View._overlay = new PlanOverlay
             {
                 GhostSection = line,
                 Snap = Marker(snap),
                 Guides = snap.Guides,
-                Dims = line is null ? [] : [new Dim(start, _end, 0.35, Units.Dimension(start.DistanceTo(_end)), DimStyle.Live)],
+                Dims = line is null ? [] : [new Dim(_start, _end, 0.35, Units.Dimension(_start.DistanceTo(_end)), DimStyle.Live)],
             };
         }
 
         public override void Complete()
         {
-            if (start.DistanceTo(_end) < MinLength)
+            if (_start.DistanceTo(_end) < MinLength)
             {
                 return;
             }
             var had = Vm.Committed.Section is not null;
-            Vm.Commit(Vm.Committed with { Section = new SectionLine(start, _end) }, had ? "Redraw section" : "Draw section");
+            Vm.Commit(Vm.Committed with { Section = new SectionLine(_start, _end) }, had ? "Redraw section" : "Draw section");
             Vm.Tool = Tool.Select;
             Vm.ShowToast("Section A–A drawn", "View section", Vm.RequestSection);
         }
@@ -1308,13 +1310,14 @@ public sealed partial class PlanView : UserControl
 
     private sealed class RoomGesture(PlanView view, Vec2 start) : Gesture(view)
     {
+        private readonly Vec2 _start = start;
         private Vec2 _end = start;
 
         public override void Move(Point screen, Vec2 world, bool alt, bool shift)
         {
             var snap = View.SnapCorner(world, null, false, alt);
             _end = snap.Point;
-            var a = start;
+            var a = _start;
             var b = _end;
             var walls = ImmutableArray.Create(
                 new Wall("g1", new Vec2(a.X, a.Y), new Vec2(b.X, a.Y), Vm.Document.DefaultWallThickness, 2.7),
@@ -1340,11 +1343,11 @@ public sealed partial class PlanView : UserControl
 
         public override void Complete()
         {
-            var doc = Edits.AddRoomRectangle(Vm.Committed, start, _end);
+            var doc = Edits.AddRoomRectangle(Vm.Committed, _start, _end);
             if (!ReferenceEquals(doc, Vm.Committed))
             {
                 Vm.Commit(doc, "Draw room");
-                var room = PlanModel.For(Vm.Committed).RoomAt((start + _end) / 2);
+                var room = PlanModel.For(Vm.Committed).RoomAt((_start + _end) / 2);
                 if (room is not null)
                 {
                     Vm.Selection = new Selection(EntityKind.Room, room.Info.Id);

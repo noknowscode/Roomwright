@@ -21,7 +21,8 @@ public sealed partial class PlanPainter : IDisposable
     private readonly SKPaint _halo = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 4, StrokeJoin = SKStrokeJoin.Round };
     private readonly SKPathEffect _dash = SKPathEffect.CreateDash([5, 4], 0);
     private readonly SKPathEffect _dot = SKPathEffect.CreateDash([2, 3], 0);
-    private readonly SKPath _scratch = new();
+    private readonly SKPathBuilder _builder = new();
+    private SKPath _scratch = new();
 
     public void Paint(SKCanvas c, PlanFrame f)
     {
@@ -260,10 +261,9 @@ public sealed partial class PlanPainter : IDisposable
                 var sweep = a1 - a0;
                 while (sweep > 180) sweep -= 360;
                 while (sweep < -180) sweep += 360;
-                using var arc = new SKPath();
-                arc.ArcTo(new SKRect(hs.X - r, hs.Y - r, hs.X + r, hs.Y + r), a0, sweep, true);
+                _builder.ArcTo(new SKRect(hs.X - r, hs.Y - r, hs.X + r, hs.Y + r), a0, sweep, true);
                 _stroke.PathEffect = null;
-                Stroke(c, arc, CanvasTheme.WithAlpha(t.OnSurfaceVariant, 0.9), 1);
+                Stroke(c, Rebuilt(), CanvasTheme.WithAlpha(t.OnSurfaceVariant, 0.9), 1);
                 DrawDoorJoinery(c, cam, t, os, s0, s1, hinge, leafEnd, f);
             }
         }
@@ -295,13 +295,11 @@ public sealed partial class PlanPainter : IDisposable
 
     private static SKPath? PartOutline(Part part, Item item, PlanCamera cam)
     {
-        var path = new SKPath();
         switch (part.Kind)
         {
             case PartKind.Box:
             {
-                AddPoly(path, part.PlanCorners().Select(item.LocalToPlan).ToArray(), cam);
-                return path;
+                return PolyPath(part.PlanCorners().Select(item.LocalToPlan).ToArray(), cam);
             }
             case PartKind.Cylinder:
             {
@@ -315,14 +313,14 @@ public sealed partial class PlanPainter : IDisposable
                     var a = i * 2 * Math.PI / pts.Length;
                     pts[i] = item.LocalToPlan(new Vec2(cx + Math.Cos(a) * rx, cz + Math.Sin(a) * rz));
                 }
-                AddPoly(path, pts, cam);
-                return path;
+                return PolyPath(pts, cam);
             }
             default:
             {
                 var center = cam.ToScreen(item.LocalToPlan(new Vec2(part.Center.X, part.Center.Z)));
-                path.AddCircle(center.X, center.Y, (float)(part.Radius * cam.Scale));
-                return path;
+                using var b = new SKPathBuilder();
+                b.AddCircle(center.X, center.Y, (float)(part.Radius * cam.Scale));
+                return b.Detach();
             }
         }
     }
@@ -422,11 +420,11 @@ public sealed partial class PlanPainter : IDisposable
                 break;
             case SnapKind.Midpoint:
             {
-                using var tri = new SKPath();
-                tri.MoveTo(p.X, p.Y - 6);
-                tri.LineTo(p.X + 6, p.Y + 4.5f);
-                tri.LineTo(p.X - 6, p.Y + 4.5f);
-                tri.Close();
+                _builder.MoveTo(p.X, p.Y - 6);
+                _builder.LineTo(p.X + 6, p.Y + 4.5f);
+                _builder.LineTo(p.X - 6, p.Y + 4.5f);
+                _builder.Close();
+                var tri = Rebuilt();
                 c.DrawPath(tri, _fill);
                 c.DrawPath(tri, _stroke);
                 break;
@@ -605,14 +603,13 @@ public sealed partial class PlanPainter : IDisposable
         c.Save();
         c.Translate(cx, cy);
         c.RotateDegrees((float)northDegrees);
-        using var arrow = new SKPath();
-        arrow.MoveTo(0, -12);
-        arrow.LineTo(5, 6);
-        arrow.LineTo(0, 3);
-        arrow.LineTo(-5, 6);
-        arrow.Close();
+        _builder.MoveTo(0, -12);
+        _builder.LineTo(5, 6);
+        _builder.LineTo(0, 3);
+        _builder.LineTo(-5, 6);
+        _builder.Close();
         _fill.Color = t.OnSurface;
-        c.DrawPath(arrow, _fill);
+        c.DrawPath(Rebuilt(), _fill);
         using var font = new SKFont(CanvasTheme.UiMedium, 10);
         Text(c, "N", 0, -18, font, t.OnSurfaceVariant, SKTextAlign.Center);
         c.Restore();
@@ -620,14 +617,29 @@ public sealed partial class PlanPainter : IDisposable
 
     // ── Primitives ─────────────────────────────────────────────────────────
 
+    /// <summary>The polygon as a screen path, valid until the next <see cref="Scratch"/> or <see cref="Rebuilt"/>.</summary>
     private SKPath Scratch(IReadOnlyList<Vec2> pts, PlanCamera cam)
     {
-        _scratch.Rewind();
-        AddPoly(_scratch, pts, cam);
-        return _scratch;
+        AddPoly(_builder, pts, cam);
+        return Rebuilt();
     }
 
-    private static void AddPoly(SKPath p, IReadOnlyList<Vec2> pts, PlanCamera cam)
+    /// <summary>Takes what <see cref="_builder"/> holds as the scratch path and releases the previous one.</summary>
+    private SKPath Rebuilt()
+    {
+        _scratch.Dispose();
+        return _scratch = _builder.Detach();
+    }
+
+    /// <summary>The polygon as a path the caller owns.</summary>
+    private static SKPath PolyPath(IReadOnlyList<Vec2> pts, PlanCamera cam)
+    {
+        using var b = new SKPathBuilder();
+        AddPoly(b, pts, cam);
+        return b.Detach();
+    }
+
+    private static void AddPoly(SKPathBuilder p, IReadOnlyList<Vec2> pts, PlanCamera cam)
     {
         for (var i = 0; i < pts.Count; i++)
         {
@@ -701,5 +713,6 @@ public sealed partial class PlanPainter : IDisposable
         _routeDash.Dispose();
         _circleDash.Dispose();
         _scratch.Dispose();
+        _builder.Dispose();
     }
 }

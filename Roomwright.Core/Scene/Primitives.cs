@@ -495,6 +495,8 @@ public sealed class Bvh
         var bestAxis = -1;
         var bestSplit = 0.0;
         var bestCost = Area(box) * count; // cost of keeping a leaf
+        Span<int> binCount = stackalloc int[Bins];
+        Span<Aabb> binBox = stackalloc Aabb[Bins];
         for (var axis = 0; axis < 3; axis++)
         {
             var lo = Axis(centroids.Min, axis);
@@ -503,12 +505,8 @@ public sealed class Bvh
             {
                 continue;
             }
-            Span<int> binCount = stackalloc int[Bins];
-            var binBox = new Aabb[Bins];
-            for (var b = 0; b < Bins; b++)
-            {
-                binBox[b] = Aabb.Empty;
-            }
+            binCount.Clear();
+            binBox.Fill(Aabb.Empty);
             for (var i = start; i < start + count; i++)
             {
                 var b = Math.Min(Bins - 1, (int)((Axis(_prims[i].Bounds.Center, axis) - lo) / (hi - lo) * Bins));

@@ -49,7 +49,8 @@ public sealed partial class ModelPainter : IDisposable
     private readonly SKPaint _edge = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.8f };
     private readonly SKPaint _shadow = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
     private readonly SKPaint _dots = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, StrokeWidth = 2.2f };
-    private readonly SKPath _path = new();
+    private readonly SKPathBuilder _builder = new();
+    private SKPath _path = new();
 
     /// <summary>Faces drawn in the last frame, for the frame log.</summary>
     public int LastFaceCount { get; private set; }
@@ -1071,15 +1072,12 @@ public sealed partial class ModelPainter : IDisposable
         return u * u * (3 - 2 * u);
     }
 
+    /// <summary>Sets <see cref="_path"/> to the closed polygon; the previous path is released.</summary>
     private void Polygon(SKPoint[] pts)
     {
-        _path.Rewind();
-        _path.MoveTo(pts[0]);
-        for (var i = 1; i < pts.Length; i++)
-        {
-            _path.LineTo(pts[i]);
-        }
-        _path.Close();
+        _builder.AddPoly(pts, close: true);
+        _path.Dispose();
+        _path = _builder.Detach();
     }
 
     /// <summary>Clips a world polygon against the near plane and projects it; null when fully behind.</summary>
@@ -1145,6 +1143,7 @@ public sealed partial class ModelPainter : IDisposable
         _dots.Dispose();
         _dash.Dispose();
         _path.Dispose();
+        _builder.Dispose();
         _shadedBlur.Dispose();
         _sun.Dispose();
         _sunBlur?.Dispose();

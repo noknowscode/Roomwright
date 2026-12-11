@@ -1019,7 +1019,7 @@ public sealed partial class MainPage : Page
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (FocusManager.GetFocusedElement(XamlRoot) is TextBox or PasswordBox or ComboBox)
+        if (XamlRoot is { } root && FocusManager.GetFocusedElement(root) is TextBox or PasswordBox or ComboBox)
         {
             return;
         }
