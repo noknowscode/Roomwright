@@ -692,6 +692,8 @@ What shipped differs from the briefs above in these places:
 - **Stages and panes:**
   - The Checks and Test fits pages share the right pane behind a segmented switch, so each gets the full height.
   - At 1024 wide the layer bar keeps its text labels: four short words fit, and icons would need tooltips to read.
+  - The layers are filter chips with a leading check, since any mix can be on; so are the status bar's snaps. Below the widest breakpoint (1080) the layer bar drops its SHOW caption, as the scheme bar drops its own, so the four chips fit at 1024.
+  - The floating bars (camera, scheme, layers, selection) and the toast are one Toolkit card shape, 50 px tall, so bars that meet line up.
 - **Shell drawing:** partitions are drawn lighter than structural walls in Construct and Study only. Furnish and Refine keep one wall fill, so the clay model reads first.
 - **Test fits:**
   - Generation runs on a background task on desktop, with "Testing layouts…" on the button. The browser has one thread, so there it holds the page until it finishes.

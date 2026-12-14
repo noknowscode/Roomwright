@@ -12,6 +12,7 @@ using Roomwright.Core.Scene;
 using Roomwright.Presentation;
 using Roomwright.Services;
 using Roomwright.Views;
+using Uno.Toolkit.UI;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI.Core;
@@ -310,9 +311,10 @@ public sealed partial class MainPage : Page
         // The lettered tabs already say what they are: give the caption's width to the tabs before one is cut.
         // xaml-lint: allow codebehind - layout fit measured from the live tab strip, so the caption is in the measure.
         SchemeLabel.Visibility = Visibility.Visible;
-        SchemeBar.Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var content = (UIElement)SchemeBar.Content;
+        content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var chrome = SchemeBar.Padding.Left + SchemeBar.Padding.Right + SchemeBar.BorderThickness.Left + SchemeBar.BorderThickness.Right;
-        var fits = SchemeBar.Child.DesiredSize.Width + chrome <= SchemeBar.MaxWidth;
+        var fits = content.DesiredSize.Width + chrome <= SchemeBar.MaxWidth;
         // xaml-lint: allow codebehind - same layout fit: not view state.
         SchemeLabel.Visibility = fits ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -650,7 +652,7 @@ public sealed partial class MainPage : Page
 
     // ── Study ──────────────────────────────────────────────────────────────
 
-    private readonly List<(ToggleButton Button, StudyLayers Layer)> _layerToggles = [];
+    private readonly List<(Chip Button, StudyLayers Layer)> _layerToggles = [];
 
     /// <summary>Study swaps the library for the brief and the properties for the checks, and shows the layer bar over the plan.</summary>
     private void UpdateStudyWorkspace()
@@ -667,7 +669,7 @@ public sealed partial class MainPage : Page
     {
         void Add(string label, StudyLayers layer, string tip)
         {
-            var t = new ToggleButton { Style = StyleOf("SegmentToggleStyle"), Content = label, Height = 28, Padding = new Thickness(10, 0, 10, 0), FontSize = 12 };
+            var t = FilterChips.Create(label, _vm.Layers.HasFlag(layer), fontSize: 12, checkSize: 14);
             AutomationProperties.SetName(t, $"Show {label.ToLowerInvariant()}");
             ToolTipService.SetToolTip(t, tip);
             t.Click += (_, _) => _vm.Layers = t.IsChecked == true ? _vm.Layers | layer : _vm.Layers & ~layer;
@@ -1002,7 +1004,7 @@ public sealed partial class MainPage : Page
     {
         void Add(string label, Func<SnapSettings, bool> get, Func<SnapSettings, bool, SnapSettings> set)
         {
-            var t = new ToggleButton { Style = StyleOf("SegmentToggleStyle"), Content = label, Height = 20, Padding = new Thickness(8, 0, 8, 0), FontSize = 11, IsChecked = get(_vm.Snap) };
+            var t = FilterChips.Create(label, get(_vm.Snap), fontSize: 11, checkSize: 11);
             AutomationProperties.SetName(t, $"Snap to {label.ToLowerInvariant()}");
             t.Click += (_, _) => _vm.Snap = set(_vm.Snap, t.IsChecked == true);
             SnapToggles.Children.Add(t);

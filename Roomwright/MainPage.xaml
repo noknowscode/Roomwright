@@ -3,6 +3,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:canvas="using:Roomwright.Canvas"
       xmlns:views="using:Roomwright.Views"
+      xmlns:utu="using:Uno.Toolkit.UI"
       Background="{ThemeResource BackgroundBrush}">
 
   <Grid x:Name="Root">
@@ -44,7 +45,7 @@
           <FontIcon Glyph="&#xE7A6;" FontSize="16" />
         </Button>
         <Rectangle Width="1" Height="22" Fill="{ThemeResource OutlineVariantBrush}" Margin="8,0" VerticalAlignment="Center" />
-        <Border CornerRadius="8" Padding="3" Background="{ThemeResource SurfaceVariantBrush}">
+        <utu:CardContentControl Style="{StaticResource SegmentTrackStyle}">
           <StackPanel Orientation="Horizontal" Spacing="2">
             <ToggleButton x:Name="PlanModeButton" Style="{StaticResource SegmentToggleStyle}" AutomationProperties.Name="Plan view" ToolTipService.ToolTip="Plan (Tab cycles views)">
               <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE80A;" FontSize="13" /><TextBlock Text="Plan" /></StackPanel>
@@ -56,7 +57,7 @@
               <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xF158;" FontSize="13" /><TextBlock Text="3D" /></StackPanel>
             </ToggleButton>
           </StackPanel>
-        </Border>
+        </utu:CardContentControl>
         <Button x:Name="SettingsButton" Style="{StaticResource QuietIconButtonStyle}" AutomationProperties.Name="Settings and about" ToolTipService.ToolTip="Settings and about this prototype" Margin="6,0,0,0">
           <FontIcon Glyph="&#xE713;" FontSize="16" />
         </Button>
@@ -106,9 +107,8 @@
               </ScrollViewer>
             </Border>
             <!-- Camera presets -->
-            <Border x:Name="CameraBar" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12" CornerRadius="10" Padding="4"
-                    Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1">
-              <StackPanel Orientation="Horizontal" Spacing="2">
+            <utu:CardContentControl x:Name="CameraBar" Style="{StaticResource FloatingBarStyle}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12">
+              <StackPanel Orientation="Horizontal" Spacing="2" MinHeight="{StaticResource FloatingBarContentHeight}">
                 <Button x:Name="OverviewButton" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Overview of the whole plan">
                   <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xF158;" FontSize="13" /><TextBlock Text="Overview" FontSize="12" /></StackPanel>
                 </Button>
@@ -128,16 +128,15 @@
                   <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE722;" FontSize="13" /><TextBlock Text="Back to camera" FontSize="12" /></StackPanel>
                 </Button>
               </StackPanel>
-            </Border>
+            </utu:CardContentControl>
           </Grid>
         </Grid>
 
         <!-- Finish schemes: switch alternatives without touching the layout. The tab strip takes what room is
              left and scrolls sideways when tight, so + and Style stay in reach; FitSchemeBar keeps the bar
              clear of the camera bar. -->
-        <Border x:Name="SchemeBar" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" CornerRadius="10" Padding="4"
-                Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1">
-          <Grid ColumnSpacing="4">
+        <utu:CardContentControl x:Name="SchemeBar" Style="{StaticResource FloatingBarStyle}" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12">
+          <Grid ColumnSpacing="4" MinHeight="{StaticResource FloatingBarContentHeight}">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="*" />
@@ -146,12 +145,12 @@
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock x:Name="SchemeLabel" Text="SCHEME" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center" Margin="8,0,4,0" />
-            <Border Grid.Column="1" CornerRadius="7" Padding="2" Background="{ThemeResource SurfaceVariantBrush}">
+            <utu:CardContentControl Grid.Column="1" Style="{StaticResource SegmentTrackStyle}">
               <ScrollViewer x:Name="SchemeScroller" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden"
                             VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="SchemeToggles" Orientation="Horizontal" Spacing="2" />
               </ScrollViewer>
-            </Border>
+            </utu:CardContentControl>
             <Button x:Name="NewSchemeButton" Grid.Column="2" Style="{StaticResource QuietIconButtonStyle}" AutomationProperties.Name="New scheme from this one" ToolTipService.ToolTip="New scheme from this one: same layout, its own finishes and light">
               <FontIcon Glyph="&#xE710;" FontSize="14" />
             </Button>
@@ -166,18 +165,25 @@
               </StackPanel>
             </Button>
           </Grid>
-        </Border>
+        </utu:CardContentControl>
 
-        <!-- Study layers: which analysis the plan draws -->
-        <Border x:Name="LayerBar" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" CornerRadius="10" Padding="4"
-                Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1">
-          <StackPanel Orientation="Horizontal" Spacing="4">
-            <TextBlock x:Name="LayerBarLabel" Text="SHOW" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center" Margin="8,0,4,0" />
-            <Border CornerRadius="7" Padding="2" Background="{ThemeResource SurfaceVariantBrush}">
-              <StackPanel x:Name="LayerToggles" Orientation="Horizontal" Spacing="2" />
-            </Border>
+        <!-- Study layers: which analysis the plan draws. Any mix can be on, so they are filter chips with a check. -->
+        <utu:CardContentControl x:Name="LayerBar" Style="{StaticResource FloatingBarStyle}" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12">
+          <StackPanel Orientation="Horizontal" Spacing="4" MinHeight="{StaticResource FloatingBarContentHeight}">
+            <!-- Like the scheme caption, the caption goes before a chip is cut: below the widest breakpoint the chips say it. -->
+            <TextBlock x:Name="LayerBarLabel" Text="SHOW" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center" Margin="8,0,4,0"
+                       Visibility="{utu:Responsive Wide=Collapsed, Widest=Visible}" />
+            <!-- Compact chips through their lightweight keys, so the four labels still fit a 1024-wide window. -->
+            <StackPanel x:Name="LayerToggles" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,4,0">
+              <StackPanel.Resources>
+                <Thickness x:Key="ChipElevationMargin">0</Thickness>
+                <Thickness x:Key="ChipPadding">4,0</Thickness>
+                <Thickness x:Key="ChipContentMargin">4,0</Thickness>
+                <x:Double x:Key="ChipIconSize">14</x:Double>
+              </StackPanel.Resources>
+            </StackPanel>
           </StackPanel>
-        </Border>
+        </utu:CardContentControl>
 
         <!-- Empty state -->
         <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Visibility="Collapsed" MaxWidth="380">
@@ -192,23 +198,22 @@
 
         <!-- Floating contextual toolbar for the selection -->
         <Canvas x:Name="OverlayCanvas" IsHitTestVisible="True">
-          <Border x:Name="ContextBar" Visibility="Collapsed" CornerRadius="10" Padding="4"
-                  Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1">
-            <StackPanel x:Name="ContextBarItems" Orientation="Horizontal" Spacing="2" />
-          </Border>
+          <utu:CardContentControl x:Name="ContextBar" Style="{StaticResource FloatingBarStyle}" Visibility="Collapsed">
+            <StackPanel x:Name="ContextBarItems" Orientation="Horizontal" Spacing="2" MinHeight="{StaticResource FloatingBarContentHeight}" />
+          </utu:CardContentControl>
         </Canvas>
 
         <!-- Toasts -->
-        <Border x:Name="ToastHost" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,24"
-                CornerRadius="10" Padding="16,8,8,8" Background="{ThemeResource SurfaceInverseBrush}">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <TextBlock x:Name="ToastText" Foreground="{ThemeResource OnSurfaceInverseBrush}" VerticalAlignment="Center" FontSize="13" MaxWidth="460" TextWrapping="Wrap" />
+        <utu:CardContentControl x:Name="ToastHost" Style="{StaticResource ToastCardStyle}" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,24">
+          <StackPanel Orientation="Horizontal" Spacing="12" MinHeight="{StaticResource FloatingBarContentHeight}">
+            <!-- The filled card's presenter sets a heavier weight; the message stays in the regular face. -->
+            <TextBlock x:Name="ToastText" FontWeight="Normal" Foreground="{ThemeResource OnSurfaceInverseBrush}" VerticalAlignment="Center" FontSize="13" MaxWidth="460" TextWrapping="Wrap" />
             <Button x:Name="ToastAction" Style="{StaticResource TextButtonStyle}" Foreground="{ThemeResource PrimaryInverseBrush}" Padding="10,4" />
             <Button x:Name="ToastClose" Style="{StaticResource QuietIconButtonStyle}" Foreground="{ThemeResource OnSurfaceInverseBrush}" AutomationProperties.Name="Dismiss">
               <FontIcon Glyph="&#xE711;" FontSize="12" />
             </Button>
           </StackPanel>
-        </Border>
+        </utu:CardContentControl>
       </Grid>
 
       <Grid x:Name="PropertiesHost" Grid.Column="3" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1,0,0,0">
@@ -230,9 +235,17 @@
       <TextBlock x:Name="CursorText" Style="{StaticResource MonoTextStyle}" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
         <TextBlock Text="SNAP" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center" />
-        <Border CornerRadius="6" Padding="2" Background="{ThemeResource SurfaceVariantBrush}">
-          <StackPanel x:Name="SnapToggles" Orientation="Horizontal" Spacing="2" />
-        </Border>
+        <!-- Snaps are independent switches: filter chips, shrunk to the 30 px status bar through their lightweight keys. -->
+        <StackPanel x:Name="SnapToggles" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <StackPanel.Resources>
+            <x:Double x:Key="ChipHeight">22</x:Double>
+            <x:Double x:Key="ChipContentMinHeight">16</x:Double>
+            <x:Double x:Key="ChipIconSize">12</x:Double>
+            <Thickness x:Key="ChipElevationMargin">0</Thickness>
+            <Thickness x:Key="ChipPadding">4,0</Thickness>
+            <Thickness x:Key="ChipContentMargin">3,0</Thickness>
+          </StackPanel.Resources>
+        </StackPanel>
       </StackPanel>
       <TextBlock x:Name="HintText" Grid.Column="2" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
       <!-- Outside Study: how many checks fail, a way back to them -->
