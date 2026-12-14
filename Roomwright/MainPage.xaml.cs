@@ -32,6 +32,16 @@ public sealed partial class MainPage : Page
     private readonly List<(ToggleButton Button, Tool Tool)> _railTools = [];
     private Stage? _railStage;
     private ViewMode? _shownMode;
+    // The bindings show and hide; these remember what was on screen, so an entrance plays only when something appears.
+    private bool _emptyShown;
+    private bool _toastShown;
+    private bool _resultShown;
+
+    /// <summary>The editor state the page binds to (x:Bind).</summary>
+    public EditorViewModel ViewModel => _vm;
+
+    /// <summary>The render state the page binds to (x:Bind).</summary>
+    public RenderViewModel RenderModel => _render;
 
     public MainPage()
     {
@@ -170,9 +180,10 @@ public sealed partial class MainPage : Page
         UpdateStatus();
         UpdateEmptyState();
         UpdateRenderWorkspace();
-        UpdateStudyWorkspace();
+        UpdateChecksStatus();
     }
 
+    // xaml-lint: allow codebehind - bridges view-model changes to the Skia canvases and the bars built in code (rail, scheme tabs, chips); panel visibility is bound in XAML.
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
         switch (e.PropertyName)
@@ -180,10 +191,9 @@ public sealed partial class MainPage : Page
             case nameof(EditorViewModel.Stage):
                 UpdateSchemeBar();
                 BuildRail();
-                UpdateEmptyState();
                 UpdateStatus();
                 UpdateRenderWorkspace();
-                UpdateStudyWorkspace();
+                UpdateChecksStatus();
                 break;
             case nameof(EditorViewModel.Layers):
                 SyncLayerToggles();
@@ -194,8 +204,9 @@ public sealed partial class MainPage : Page
                 break;
             case nameof(EditorViewModel.ViewMode):
                 ApplyViewMode();
+                break;
+            case nameof(EditorViewModel.ShowsEmptyState):
                 UpdateEmptyState();
-                UpdateStudyWorkspace();
                 break;
             case nameof(EditorViewModel.Selection):
                 if (_vm.Selection is null)
@@ -227,7 +238,6 @@ public sealed partial class MainPage : Page
     {
         UpdateSectionButton();
         UpdateSchemeBar();
-        UpdateEmptyState();
         UpdateStatus();
         UpdateChecksStatus();
     }
@@ -321,9 +331,7 @@ public sealed partial class MainPage : Page
 
     private void UpdateSchemeBar()
     {
-        var show = _vm.Stage is Stage.Refine or Stage.Render;
-        SchemeBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (!show)
+        if (!_vm.ShowsSchemeBar)
         {
             return;
         }
@@ -564,22 +572,22 @@ public sealed partial class MainPage : Page
         var previous = _shownMode;
         _shownMode = mode;
 
-        var showPlan = mode != ViewMode.Model;
-        var showModel = mode != ViewMode.Plan;
+        // The hosts' visibility is bound (ShowsPlan, ShowsModel); the columns and the split line follow here.
+        var showPlan = _vm.ShowsPlan;
+        var showModel = _vm.ShowsModel;
         var focused = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
         PlanColumn.Width = showPlan ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         ModelColumn.Width = showModel ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        PlanHost.Visibility = showPlan ? Visibility.Visible : Visibility.Collapsed;
-        ModelHost.Visibility = showModel ? Visibility.Visible : Visibility.Collapsed;
         ModelHost.BorderThickness = new Thickness(mode == ViewMode.Split ? 1 : 0, 0, 0, 0);
-        // A view that collapses takes the keyboard focus with it; hand it to the view that stays.
+        // A view that collapses takes the keyboard focus with it; hand it to the view that stays, once
+        // the binding has shown it (bindings update after this handler).
         if (!showPlan && ReferenceEquals(focused, Plan))
         {
-            Model.Focus(FocusState.Programmatic);
+            DispatcherQueue.TryEnqueue(() => Model.Focus(FocusState.Programmatic));
         }
         else if (!showModel && ReferenceEquals(focused, Model))
         {
-            Plan.Focus(FocusState.Programmatic);
+            DispatcherQueue.TryEnqueue(() => Plan.Focus(FocusState.Programmatic));
         }
 
         if (previous is null)
@@ -603,11 +611,9 @@ public sealed partial class MainPage : Page
         }
     }
 
-    /// <summary>The camera bar's Section button: shown while the project has a section line, and a way back while it is in view.</summary>
+    /// <summary>The camera bar's Section button (shown by <see cref="RenderViewModel.ShowsSectionButton"/>): to the section, and a way back while it is in view.</summary>
     private void UpdateSectionButton()
     {
-        var showResult = _vm.Stage == Stage.Render && _render.ShowingResult;
-        SectionButton.Visibility = _vm.Document.Section is not null && !showResult ? Visibility.Visible : Visibility.Collapsed;
         SectionButtonText.Text = Model.SectionView ? "Whole model" : "Section";
         ToolTipService.SetToolTip(SectionButton, Model.SectionView ? "Back to the whole model" : "Look square-on at section A–A, cut through the model");
     }
@@ -654,17 +660,6 @@ public sealed partial class MainPage : Page
 
     private readonly List<(Chip Button, StudyLayers Layer)> _layerToggles = [];
 
-    /// <summary>Study swaps the library for the brief and the properties for the checks, and shows the layer bar over the plan.</summary>
-    private void UpdateStudyWorkspace()
-    {
-        var study = _vm.Stage == Stage.Study;
-        Library.Visibility = study ? Visibility.Collapsed : Visibility.Visible;
-        BriefPanel.Visibility = study ? Visibility.Visible : Visibility.Collapsed;
-        ChecksPanel.Visibility = study ? Visibility.Visible : Visibility.Collapsed;
-        LayerBar.Visibility = study && _vm.ViewMode != ViewMode.Model ? Visibility.Visible : Visibility.Collapsed;
-        UpdateChecksStatus();
-    }
-
     private void BuildLayerToggles()
     {
         void Add(string label, StudyLayers layer, string tip)
@@ -694,15 +689,13 @@ public sealed partial class MainPage : Page
     /// <summary>Outside Study, the status bar keeps count of what fails, and opens Study on a click.</summary>
     private void UpdateChecksStatus()
     {
-        var issues = _vm.Issues;
-        var fix = issues.Count(i => i.Severity == Severity.Fix);
-        var review = issues.Count(i => i.Severity == Severity.Review);
-        var show = _vm.Stage != Stage.Study && fix + review > 0;
-        ChecksStatusButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (!show)
+        if (!_vm.ShowsChecksStatus)
         {
             return;
         }
+        var issues = _vm.Issues;
+        var fix = issues.Count(i => i.Severity == Severity.Fix);
+        var review = issues.Count(i => i.Severity == Severity.Review);
         var parts = new List<string>();
         if (fix > 0) parts.Add($"{fix} to fix");
         if (review > 0) parts.Add($"{review} to review");
@@ -715,10 +708,14 @@ public sealed partial class MainPage : Page
 
     // ── Render stage ───────────────────────────────────────────────────────
 
+    // xaml-lint: allow codebehind - bridges render state to the 3D canvas (frame, style, redraw) and the code-built results strip.
     private void OnRenderChanged(object? sender, PropertyChangedEventArgs e)
     {
         switch (e.PropertyName)
         {
+            case nameof(RenderViewModel.ShowsResult):
+                UpdateResultShown();
+                break;
             case nameof(RenderViewModel.ShowingResult):
             case nameof(RenderViewModel.State):
                 UpdateRenderWorkspace();
@@ -737,12 +734,13 @@ public sealed partial class MainPage : Page
         }
     }
 
-    /// <summary>Panels, overlays and frame guides for the Render stage, or back to editing.</summary>
+    /// <summary>
+    /// Frame guides, model style and insets for the Render stage, or back to editing. Which panels,
+    /// results and camera buttons show is bound in XAML (EditorViewModel and RenderViewModel Shows*).
+    /// </summary>
     private void UpdateRenderWorkspace()
     {
-        var render = _vm.Stage == Stage.Render;
-        Inspector.Visibility = render || _vm.Stage == Stage.Study ? Visibility.Collapsed : Visibility.Visible;
-        RenderPanel.Visibility = render ? Visibility.Visible : Visibility.Collapsed;
+        var render = _vm.IsRender;
         if (render)
         {
             Model.StraightVerticals = _render.StraightVerticals;
@@ -752,30 +750,35 @@ public sealed partial class MainPage : Page
         Model.SetStyle(_vm.Stage is Stage.Study or Stage.Furnish or Stage.Refine ? ModelStyle.Blueprint : ModelStyle.Shaded, clay: _vm.Stage is Stage.Study or Stage.Furnish,
             sunlight: _vm.Stage is Stage.Refine or Stage.Render);
 
-        var showResult = render && _render.ShowingResult;
-        var wasShown = RenderResult.Visibility == Visibility.Visible;
-        RenderResult.Visibility = showResult ? Visibility.Visible : Visibility.Collapsed;
-        var strip = render && _render.Shots.Count > 0;
-        ResultsStrip.Visibility = strip ? Visibility.Visible : Visibility.Collapsed;
+        var strip = _render.ShowsResultsStrip;
         RenderResult.BottomInset = strip ? 112 : 0;
-        OverviewButton.Visibility = showResult ? Visibility.Collapsed : Visibility.Visible;
-        EyeLevelButton.Visibility = showResult ? Visibility.Collapsed : Visibility.Visible;
-        WalkButton.Visibility = showResult ? Visibility.Collapsed : Visibility.Visible;
         UpdateSectionButton();
-        BackToCameraButton.Visibility = showResult ? Visibility.Visible : Visibility.Collapsed;
-        LastRenderButton.Visibility = render && !showResult && _render.Shots.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ToastHost.Margin = new Thickness(0, 0, 0, strip ? 136 : 24);
+        Model.Redraw();
+    }
+
+    /// <summary>The result view comes in with the house entrance, and hands the keyboard back when it goes.</summary>
+    private void UpdateResultShown()
+    {
+        var showResult = _render.ShowsResult;
+        var wasShown = _resultShown;
+        _resultShown = showResult;
         if (showResult && !wasShown && !_vm.ReduceMotion)
         {
             Entrance.Play(RenderResult);
         }
         // A collapsed result view takes the keyboard focus with it, so Esc and Ctrl+Enter would go
-        // nowhere. Hand the focus to the 3D view that replaces it.
-        if (wasShown && !showResult && XamlRoot is { } root && FocusManager.GetFocusedElement(root) is null or RenderView)
+        // nowhere. Hand the focus to the 3D view that replaces it, once the binding has collapsed it.
+        if (wasShown && !showResult)
         {
-            Model.Focus(FocusState.Programmatic);
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (XamlRoot is { } root && FocusManager.GetFocusedElement(root) is null or RenderView)
+                {
+                    Model.Focus(FocusState.Programmatic);
+                }
+            });
         }
-        Model.Redraw();
     }
 
     private readonly Dictionary<RenderShot, Border> _shotTiles = [];
@@ -881,6 +884,7 @@ public sealed partial class MainPage : Page
     {
         if (bounds is not { } r || _vm.Selection is not { } s || _vm.Tool != Tool.Select || _vm.ViewMode == ViewMode.Model)
         {
+            // xaml-lint: allow codebehind - the bar rides on a selection rectangle only the plan canvas knows, and is measured and placed here.
             ContextBar.Visibility = Visibility.Collapsed;
             ContextBar.Tag = null;
             return;
@@ -890,6 +894,7 @@ public sealed partial class MainPage : Page
         {
             ContextBar.Tag = key;
             BuildContextItems(s);
+            // xaml-lint: allow codebehind - shown before it is measured, so it can be placed over the selection.
             ContextBar.Visibility = Visibility.Visible;
             ContextBar.UpdateLayout();
             Entrance.Play(ContextBar);
@@ -956,38 +961,32 @@ public sealed partial class MainPage : Page
 
     // ── Toasts, empty state, status ────────────────────────────────────────
 
+    /// <summary>The toast's text and visibility are bound; here it enters, and its dismiss timer restarts.</summary>
     private void ShowToast(Toast? toast)
     {
         _toastTimer.Stop();
+        var wasShown = _toastShown;
+        _toastShown = toast is not null;
         if (toast is null)
         {
-            ToastHost.Visibility = Visibility.Collapsed;
             return;
         }
-        ToastText.Text = toast.Message;
-        ToastAction.Content = toast.ActionLabel;
-        ToastAction.Visibility = toast.ActionLabel is null ? Visibility.Collapsed : Visibility.Visible;
-        var wasHidden = ToastHost.Visibility == Visibility.Collapsed;
-        ToastHost.Visibility = Visibility.Visible;
-        if (wasHidden)
+        if (!wasShown)
         {
             Entrance.Play(ToastHost);
         }
         _toastTimer.Start();
     }
 
+    /// <summary>The empty state is bound to <see cref="EditorViewModel.ShowsEmptyState"/>; here it enters when it appears.</summary>
     private void UpdateEmptyState()
     {
-        var empty = _vm.Committed.Walls.Length == 0 && _vm.Stage == Stage.Construct && _vm.ViewMode != ViewMode.Model && _vm.Tool == Tool.Select;
-        var visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        if (EmptyState.Visibility != visibility)
+        var empty = _vm.ShowsEmptyState;
+        if (empty && !_emptyShown)
         {
-            EmptyState.Visibility = visibility;
-            if (empty)
-            {
-                Entrance.Play(EmptyState);
-            }
+            Entrance.Play(EmptyState);
         }
+        _emptyShown = empty;
     }
 
     private void UpdateStatus()

@@ -694,6 +694,10 @@ What shipped differs from the briefs above in these places:
   - At 1024 wide the layer bar keeps its text labels: four short words fit, and icons would need tooltips to read.
   - The layers are filter chips with a leading check, since any mix can be on; so are the status bar's snaps. Below the widest breakpoint (1080) the layer bar drops its SHOW caption, as the scheme bar drops its own, so the four chips fit at 1024.
   - The floating bars (camera, scheme, layers, selection) and the toast are one Toolkit card shape, 50 px tall, so bars that meet line up.
+- **Page wiring:**
+  - What shows is bound in MainPage.xaml with `x:Bind` to view-model state: the stage panel swaps, the scheme and layer bars, the camera-bar buttons, the render result and strip, the toast and the empty state (`EditorViewModel` and `RenderViewModel` `Is*`, `Shows*` and `Has*` properties).
+  - The code-behind keeps what the bindings can't do: entrances, focus hand-offs once a view collapses, the scheme bar's fit, and the context bar, which rides on a selection rectangle only the plan canvas knows.
+  - The empty state now also hides while a drawing tool is picked, as its rule already said.
 - **Shell drawing:** partitions are drawn lighter than structural walls in Construct and Study only. Furnish and Refine keep one wall fill, so the clay model reads first.
 - **Test fits:**
   - Generation runs on a background task on desktop, with "Testing layouts…" on the button. The browser has one thread, so there it holds the page until it finishes.

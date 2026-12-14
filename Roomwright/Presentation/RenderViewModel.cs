@@ -37,6 +37,15 @@ public sealed partial class RenderViewModel : ObservableObject
     public RenderViewModel(EditorViewModel editor)
     {
         _editor = editor;
+        // Both live as long as the page, so the subscriptions need no teardown.
+        _editor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(EditorViewModel.Stage) or nameof(EditorViewModel.HasSection))
+            {
+                NotifyWorkspace();
+            }
+        };
+        Shots.CollectionChanged += (_, _) => NotifyWorkspace();
     }
 
     // The browser traces on one interpreted thread, about 40 times slower: start it at Draft.
@@ -59,12 +68,37 @@ public sealed partial class RenderViewModel : ObservableObject
     /// <summary>True while the workspace shows a render; false while composing in the 3D view.</summary>
     [ObservableProperty] public partial bool ShowingResult { get; set; }
 
+    partial void OnShowingResultChanged(bool value) => NotifyWorkspace();
+
     /// <summary>Shows the image before denoising, so the denoiser's work is visible.</summary>
     [ObservableProperty] public partial bool ShowNoisy { get; set; }
 
     public ObservableCollection<RenderShot> Shots { get; } = [];
 
     public bool IsBusy => State is RenderState.Preparing or RenderState.Tracing or RenderState.Denoising;
+
+    // ── Workspace: the result over the 3D view, the strip and the camera bar ─
+
+    /// <summary>The render on screen, over the camera it was framed from; only in the Render stage.</summary>
+    public bool ShowsResult => _editor.IsRender && ShowingResult;
+
+    /// <summary>Overview, eye level and walk frame the 3D view, so they step aside while a render is on screen.</summary>
+    public bool ShowsCameraPresets => !ShowsResult;
+
+    public bool ShowsResultsStrip => _editor.IsRender && Shots.Count > 0;
+
+    public bool ShowsLastRender => ShowsResultsStrip && !ShowsResult;
+
+    public bool ShowsSectionButton => _editor.HasSection && !ShowsResult;
+
+    private void NotifyWorkspace()
+    {
+        OnPropertyChanged(nameof(ShowsResult));
+        OnPropertyChanged(nameof(ShowsCameraPresets));
+        OnPropertyChanged(nameof(ShowsResultsStrip));
+        OnPropertyChanged(nameof(ShowsLastRender));
+        OnPropertyChanged(nameof(ShowsSectionButton));
+    }
 
     public double AspectRatio => Ratio(Aspect);
 

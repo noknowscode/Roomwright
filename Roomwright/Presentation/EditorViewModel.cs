@@ -55,9 +55,18 @@ public sealed partial class EditorViewModel : ObservableObject
     /// <summary>Raised whenever <see cref="Document"/> changes (preview or commit).</summary>
     public event Action? DocumentChanged;
 
-    [ObservableProperty] public partial Stage Stage { get; set; }
-    [ObservableProperty] public partial Tool Tool { get; set; }
-    [ObservableProperty] public partial ViewMode ViewMode { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsStudy), nameof(IsRender), nameof(ShowsLibrary), nameof(ShowsInspector), nameof(ShowsSchemeBar),
+        nameof(ShowsLayerBar), nameof(ShowsChecksStatus), nameof(ShowsEmptyState))]
+    public partial Stage Stage { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsEmptyState))]
+    public partial Tool Tool { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsPlan), nameof(ShowsModel), nameof(ShowsLayerBar), nameof(ShowsEmptyState))]
+    public partial ViewMode ViewMode { get; set; }
     [ObservableProperty] public partial Selection? Selection { get; set; }
     [ObservableProperty] public partial SnapSettings Snap { get; set; } = new();
     [ObservableProperty] public partial string? PlacingCatalogId { get; set; }
@@ -68,7 +77,9 @@ public sealed partial class EditorViewModel : ObservableObject
     [ObservableProperty] public partial SaveState SaveState { get; set; } = SaveState.Saved;
     [ObservableProperty] public partial string Hint { get; set; }
     [ObservableProperty] public partial string CursorText { get; set; } = "";
-    [ObservableProperty] public partial Toast? Toast { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasToast), nameof(HasToastAction))]
+    public partial Toast? Toast { get; set; }
     [ObservableProperty] public partial bool ReduceMotion { get; set; }
     [ObservableProperty] public partial StudyLayers Layers { get; set; } = StudyLayers.All;
 
@@ -98,6 +109,39 @@ public sealed partial class EditorViewModel : ObservableObject
 
     public string SchemeName => Document.ActiveScheme.Name;
 
+    // ── Workspace: what each stage and view shows ───────────────────────────
+
+    /// <summary>Study swaps the library for the brief and the properties for the checks.</summary>
+    public bool IsStudy => Stage == Stage.Study;
+
+    /// <summary>Render swaps the properties for the render settings.</summary>
+    public bool IsRender => Stage == Stage.Render;
+
+    public bool ShowsLibrary => !IsStudy;
+
+    public bool ShowsInspector => Stage is not (Stage.Study or Stage.Render);
+
+    public bool ShowsSchemeBar => Stage is Stage.Refine or Stage.Render;
+
+    /// <summary>The study layers draw on the plan, so their bar goes with it.</summary>
+    public bool ShowsLayerBar => IsStudy && ShowsPlan;
+
+    public bool ShowsPlan => ViewMode != ViewMode.Model;
+
+    public bool ShowsModel => ViewMode != ViewMode.Plan;
+
+    /// <summary>Outside Study, the status bar counts the checks to fix or review, as a way back to them.</summary>
+    public bool ShowsChecksStatus => !IsStudy && Issues.Any(i => i.Severity is Severity.Fix or Severity.Review);
+
+    /// <summary>An empty site invites the first room, until a tool or another stage takes over.</summary>
+    public bool ShowsEmptyState => Committed.Walls.Length == 0 && Stage == Stage.Construct && ShowsPlan && Tool == Tool.Select;
+
+    public bool HasSection => Document.Section is not null;
+
+    public bool HasToast => Toast is not null;
+
+    public bool HasToastAction => Toast?.ActionLabel is not null;
+
     // ── Document ────────────────────────────────────────────────────────────
 
     public void Preview(Project doc)
@@ -108,6 +152,7 @@ public sealed partial class EditorViewModel : ObservableObject
         }
         Document = doc;
         DocumentChanged?.Invoke();
+        OnPropertyChanged(nameof(HasSection));
     }
 
     public void CancelPreview() => Preview(_history.Current);
@@ -170,6 +215,9 @@ public sealed partial class EditorViewModel : ObservableObject
         OnPropertyChanged(nameof(RedoTip));
         OnPropertyChanged(nameof(SchemeName));
         OnPropertyChanged(nameof(ProjectName));
+        OnPropertyChanged(nameof(HasSection));
+        OnPropertyChanged(nameof(ShowsChecksStatus));
+        OnPropertyChanged(nameof(ShowsEmptyState));
         SyncTestFits();
         if (Tool == Tool.Select)
         {

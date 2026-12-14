@@ -82,9 +82,9 @@
         <StackPanel x:Name="RailFooter" Grid.Row="1" Spacing="4" Padding="6,10,6,12" HorizontalAlignment="Center" />
       </Grid>
 
-      <views:LibraryView x:Name="Library" Grid.Column="1" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,0,1,0" />
+      <views:LibraryView x:Name="Library" Grid.Column="1" Visibility="{x:Bind ViewModel.ShowsLibrary, Mode=OneWay}" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,0,1,0" />
       <!-- Study: the brief takes the library's place -->
-      <views:InspectorView x:Name="BriefPanel" Grid.Column="1" Visibility="Collapsed" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,0,1,0" />
+      <views:InspectorView x:Name="BriefPanel" Grid.Column="1" Visibility="{x:Bind ViewModel.IsStudy, Mode=OneWay}" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,0,1,0" />
 
       <!-- Workspace -->
       <Grid x:Name="Workspace" Grid.Column="2">
@@ -93,14 +93,14 @@
             <ColumnDefinition x:Name="PlanColumn" Width="*" />
             <ColumnDefinition x:Name="ModelColumn" Width="0" />
           </Grid.ColumnDefinitions>
-          <Grid x:Name="PlanHost">
+          <Grid x:Name="PlanHost" Visibility="{x:Bind ViewModel.ShowsPlan, Mode=OneWay}">
             <canvas:PlanView x:Name="Plan" />
           </Grid>
-          <Grid x:Name="ModelHost" Grid.Column="1" BorderBrush="{ThemeResource OutlineVariantBrush}">
+          <Grid x:Name="ModelHost" Grid.Column="1" Visibility="{x:Bind ViewModel.ShowsModel, Mode=OneWay}" BorderBrush="{ThemeResource OutlineVariantBrush}">
             <canvas:ModelView x:Name="Model" />
             <!-- Render stage: the result over the camera it was framed from -->
-            <canvas:RenderView x:Name="RenderResult" Visibility="Collapsed" />
-            <Border x:Name="ResultsStrip" Visibility="Collapsed" VerticalAlignment="Bottom" Height="112"
+            <canvas:RenderView x:Name="RenderResult" Visibility="{x:Bind RenderModel.ShowsResult, Mode=OneWay}" />
+            <Border x:Name="ResultsStrip" Visibility="{x:Bind RenderModel.ShowsResultsStrip, Mode=OneWay}" VerticalAlignment="Bottom" Height="112"
                     Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,1,0,0">
               <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="ResultsItems" Orientation="Horizontal" Spacing="8" Padding="12,10,12,10" />
@@ -109,22 +109,22 @@
             <!-- Camera presets -->
             <utu:CardContentControl x:Name="CameraBar" Style="{StaticResource FloatingBarStyle}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12">
               <StackPanel Orientation="Horizontal" Spacing="2" MinHeight="{StaticResource FloatingBarContentHeight}">
-                <Button x:Name="OverviewButton" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Overview of the whole plan">
+                <Button x:Name="OverviewButton" Visibility="{x:Bind RenderModel.ShowsCameraPresets, Mode=OneWay}" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Overview of the whole plan">
                   <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xF158;" FontSize="13" /><TextBlock Text="Overview" FontSize="12" /></StackPanel>
                 </Button>
-                <Button x:Name="EyeLevelButton" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Stand in the selected room (or the largest)">
+                <Button x:Name="EyeLevelButton" Visibility="{x:Bind RenderModel.ShowsCameraPresets, Mode=OneWay}" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Stand in the selected room (or the largest)">
                   <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE7B3;" FontSize="13" /><TextBlock Text="Eye level" FontSize="12" /></StackPanel>
                 </Button>
-                <Button x:Name="WalkButton" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Walk through at eye height (G)">
+                <Button x:Name="WalkButton" Visibility="{x:Bind RenderModel.ShowsCameraPresets, Mode=OneWay}" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Walk through at eye height (G)">
                   <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE805;" FontSize="13" /><TextBlock x:Name="WalkButtonText" Text="Walk" FontSize="12" /></StackPanel>
                 </Button>
-                <Button x:Name="SectionButton" Visibility="Collapsed" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Look square-on at section A–A, cut through the model">
+                <Button x:Name="SectionButton" Visibility="{x:Bind RenderModel.ShowsSectionButton, Mode=OneWay}" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Look square-on at section A–A, cut through the model">
                   <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8C6;" FontSize="13" /><TextBlock x:Name="SectionButtonText" Text="Section" FontSize="12" /></StackPanel>
                 </Button>
-                <Button x:Name="LastRenderButton" Visibility="Collapsed" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Show the latest render">
+                <Button x:Name="LastRenderButton" Visibility="{x:Bind RenderModel.ShowsLastRender, Mode=OneWay}" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Show the latest render">
                   <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE7C3;" FontSize="13" /><TextBlock Text="Latest render" FontSize="12" /></StackPanel>
                 </Button>
-                <Button x:Name="BackToCameraButton" Visibility="Collapsed" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Back to the 3D view to frame another shot (Esc)">
+                <Button x:Name="BackToCameraButton" Visibility="{x:Bind RenderModel.ShowsResult, Mode=OneWay}" Style="{StaticResource TextButtonStyle}" Padding="10,4" ToolTipService.ToolTip="Back to the 3D view to frame another shot (Esc)">
                   <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE722;" FontSize="13" /><TextBlock Text="Back to camera" FontSize="12" /></StackPanel>
                 </Button>
               </StackPanel>
@@ -135,7 +135,7 @@
         <!-- Finish schemes: switch alternatives without touching the layout. The tab strip takes what room is
              left and scrolls sideways when tight, so + and Style stay in reach; FitSchemeBar keeps the bar
              clear of the camera bar. -->
-        <utu:CardContentControl x:Name="SchemeBar" Style="{StaticResource FloatingBarStyle}" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12">
+        <utu:CardContentControl x:Name="SchemeBar" Style="{StaticResource FloatingBarStyle}" Visibility="{x:Bind ViewModel.ShowsSchemeBar, Mode=OneWay}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12">
           <Grid ColumnSpacing="4" MinHeight="{StaticResource FloatingBarContentHeight}">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto" />
@@ -168,7 +168,7 @@
         </utu:CardContentControl>
 
         <!-- Study layers: which analysis the plan draws. Any mix can be on, so they are filter chips with a check. -->
-        <utu:CardContentControl x:Name="LayerBar" Style="{StaticResource FloatingBarStyle}" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12">
+        <utu:CardContentControl x:Name="LayerBar" Style="{StaticResource FloatingBarStyle}" Visibility="{x:Bind ViewModel.ShowsLayerBar, Mode=OneWay}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12">
           <StackPanel Orientation="Horizontal" Spacing="4" MinHeight="{StaticResource FloatingBarContentHeight}">
             <!-- Like the scheme caption, the caption goes before a chip is cut: below the widest breakpoint the chips say it. -->
             <TextBlock x:Name="LayerBarLabel" Text="SHOW" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center" Margin="8,0,4,0"
@@ -186,7 +186,7 @@
         </utu:CardContentControl>
 
         <!-- Empty state -->
-        <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Visibility="Collapsed" MaxWidth="380">
+        <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Visibility="{x:Bind ViewModel.ShowsEmptyState, Mode=OneWay}" MaxWidth="380">
           <TextBlock Text="An empty site." FontFamily="{StaticResource DisplayFontFamily}" FontSize="40" HorizontalAlignment="Center" />
           <TextBlock Style="{StaticResource BodyTextStyle}" TextAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource OnSurfaceVariantBrush}"
                      Text="Drag out a room, or click corner to corner to draw walls. Type exact lengths as you go." />
@@ -204,11 +204,11 @@
         </Canvas>
 
         <!-- Toasts -->
-        <utu:CardContentControl x:Name="ToastHost" Style="{StaticResource ToastCardStyle}" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,24">
+        <utu:CardContentControl x:Name="ToastHost" Style="{StaticResource ToastCardStyle}" Visibility="{x:Bind ViewModel.HasToast, Mode=OneWay}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,24">
           <StackPanel Orientation="Horizontal" Spacing="12" MinHeight="{StaticResource FloatingBarContentHeight}">
             <!-- The filled card's presenter sets a heavier weight; the message stays in the regular face. -->
-            <TextBlock x:Name="ToastText" FontWeight="Normal" Foreground="{ThemeResource OnSurfaceInverseBrush}" VerticalAlignment="Center" FontSize="13" MaxWidth="460" TextWrapping="Wrap" />
-            <Button x:Name="ToastAction" Style="{StaticResource TextButtonStyle}" Foreground="{ThemeResource PrimaryInverseBrush}" Padding="10,4" />
+            <TextBlock x:Name="ToastText" Text="{x:Bind ViewModel.Toast.Message, Mode=OneWay}" FontWeight="Normal" Foreground="{ThemeResource OnSurfaceInverseBrush}" VerticalAlignment="Center" FontSize="13" MaxWidth="460" TextWrapping="Wrap" />
+            <Button x:Name="ToastAction" Content="{x:Bind ViewModel.Toast.ActionLabel, Mode=OneWay}" Visibility="{x:Bind ViewModel.HasToastAction, Mode=OneWay}" Style="{StaticResource TextButtonStyle}" Foreground="{ThemeResource PrimaryInverseBrush}" Padding="10,4" />
             <Button x:Name="ToastClose" Style="{StaticResource QuietIconButtonStyle}" Foreground="{ThemeResource OnSurfaceInverseBrush}" AutomationProperties.Name="Dismiss">
               <FontIcon Glyph="&#xE711;" FontSize="12" />
             </Button>
@@ -217,9 +217,9 @@
       </Grid>
 
       <Grid x:Name="PropertiesHost" Grid.Column="3" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="1,0,0,0">
-        <views:InspectorView x:Name="Inspector" />
-        <views:RenderPanel x:Name="RenderPanel" Visibility="Collapsed" />
-        <views:ChecksView x:Name="ChecksPanel" Visibility="Collapsed" />
+        <views:InspectorView x:Name="Inspector" Visibility="{x:Bind ViewModel.ShowsInspector, Mode=OneWay}" />
+        <views:RenderPanel x:Name="RenderPanel" Visibility="{x:Bind ViewModel.IsRender, Mode=OneWay}" />
+        <views:ChecksView x:Name="ChecksPanel" Visibility="{x:Bind ViewModel.IsStudy, Mode=OneWay}" />
       </Grid>
     </Grid>
 
@@ -249,7 +249,7 @@
       </StackPanel>
       <TextBlock x:Name="HintText" Grid.Column="2" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
       <!-- Outside Study: how many checks fail, a way back to them -->
-      <Button x:Name="ChecksStatusButton" Grid.Column="3" Visibility="Collapsed" Style="{StaticResource PlainButtonStyle}" VerticalAlignment="Center"
+      <Button x:Name="ChecksStatusButton" Grid.Column="3" Visibility="{x:Bind ViewModel.ShowsChecksStatus, Mode=OneWay}" Style="{StaticResource PlainButtonStyle}" VerticalAlignment="Center"
               ToolTipService.ToolTip="Open the checks in Study (2)">
         <StackPanel Orientation="Horizontal" Spacing="6">
           <FontIcon x:Name="ChecksStatusIcon" FontSize="12" Glyph="&#xE783;" />
