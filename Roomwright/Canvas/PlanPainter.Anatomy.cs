@@ -347,8 +347,8 @@ public sealed partial class PlanPainter
         }
     }
 
-    /// <summary>A door's leaf as a 40 mm board, and its architraves either side of the opening on each room face.</summary>
-    private void DrawDoorJoinery(SKCanvas c, PlanCamera cam, CanvasTheme t, OpeningShape os, double s0, double s1, Vec2 hinge, Vec2 leafEnd, PlanFrame? f)
+    /// <summary>A door's leaves or panels as boards, and its architraves either side of the opening on each room face.</summary>
+    private void DrawDoorJoinery(SKCanvas c, PlanCamera cam, CanvasTheme t, OpeningShape os, double s0, double s1, DoorPlan door, PlanFrame? f)
     {
         var w = os.Wall;
         var d = w.Direction;
@@ -357,10 +357,9 @@ public sealed partial class PlanPainter
         var ink = Graphite(t);
         Vec2 At(double along, double across) => w.A + d * along + n * across;
 
-        // The leaf: open at 90°, its thickness toward the opening's middle.
-        var toMiddle = Vec2.Dot(At((s0 + s1) / 2, 0) - hinge, d) > 0 ? d : -d;
-        using (var leaf = PolyPath(new[] { hinge, leafEnd, leafEnd + toMiddle * 0.04, hinge + toMiddle * 0.04 }, cam))
+        foreach (var quad in door.Leaves)
         {
+            using var leaf = PolyPath(quad, cam);
             Fill(c, leaf, TopPaper(t));
             Stroke(c, leaf, CanvasTheme.WithAlpha(ink, 0.9), 0.9f);
         }

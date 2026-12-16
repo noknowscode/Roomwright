@@ -238,11 +238,7 @@ public static class Inspector
         var sections = new List<InspectorSection> { new("Size and position", fields) };
         if (opening.Kind == OpeningKind.Door)
         {
-            sections.Add(new("Swing",
-            [
-                new ToggleField("Swings to the other side", () => O().SwingToNormalSide, v => Set(o => o with { SwingToNormalSide = v }, "Flip door swing")),
-                new ToggleField("Hinge at the far jamb", () => O().HingeAtEnd, v => Set(o => o with { HingeAtEnd = v }, "Flip door hinge")),
-            ]));
+            sections.Add(new("Door", DoorFields()));
         }
         if (vm.Stage == Stage.Refine)
         {
@@ -254,8 +250,36 @@ public static class Inspector
         }
         sections.Add(new("", [new ActionsField([new InspectorAction($"Delete {opening.DisplayName.ToLowerInvariant()}", "", () => vm.DeleteSelectionCommand.Execute(null), true)])]));
         var wall = Doc(vm).FindWall(opening.WallId);
-        return new InspectorContent($"opening:{id}:{vm.Stage}", opening.DisplayName, wall is null ? "" : $"In a {Units.Dimension(wall.Length)} m wall", sections);
+        // The door's type and hand decide which fields show, so a change of either rebuilds the panel.
+        var shape = opening.Kind == OpeningKind.Door ? $":{opening.DoorType}:{DoorGeometry.HasHand(opening)}" : "";
+        return new InspectorContent($"opening:{id}:{vm.Stage}{shape}", opening.DisplayName, wall is null ? "" : $"In a {Units.Dimension(wall.Length)} m wall", sections);
+
+        List<Field> DoorFields()
+        {
+            var o = O();
+            var fields = new List<Field>
+            {
+                new ChoiceField("Type", ["Hinged", "French pair", "Sliding", "Bifold"], () => Array.IndexOf(DoorTypes, O().DoorType),
+                    i => Set(x => x with { DoorType = DoorTypes[i] }, DoorTypeLabels[i])),
+            };
+            var (flip, hand) = o.DoorType switch
+            {
+                DoorType.French => ("Opens to the other side", null),
+                DoorType.Sliding => ("Runs on the other face", "Parks past the far jamb"),
+                DoorType.Bifold => ("Folds to the other side", "Folds to the far jamb"),
+                _ => ("Opens to the other side", (string?)"Hinge at the far jamb"),
+            };
+            fields.Add(new ToggleField(flip, () => O().SwingToNormalSide, v => Set(x => x with { SwingToNormalSide = v }, "Flip door side")));
+            if (hand is not null && DoorGeometry.HasHand(o))
+            {
+                fields.Add(new ToggleField(hand, () => O().HingeAtEnd, v => Set(x => x with { HingeAtEnd = v }, "Flip door hand")));
+            }
+            return fields;
+        }
     }
+
+    private static readonly DoorType[] DoorTypes = [DoorType.Hinged, DoorType.French, DoorType.Sliding, DoorType.Bifold];
+    private static readonly string[] DoorTypeLabels = ["Make it a hinged door", "Make it French doors", "Make it a sliding door", "Make it a bifold door"];
 
     private static InspectorContent ForRoom(EditorViewModel vm, RoomInfo room)
     {

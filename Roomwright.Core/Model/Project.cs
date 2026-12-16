@@ -93,6 +93,15 @@ public enum OpeningKind
     Passage,
 }
 
+/// <summary>How a door opens: one hinged leaf, a hinged pair (French), a panel sliding along the wall face, or folding panels.</summary>
+public enum DoorType
+{
+    Hinged,
+    French,
+    Sliding,
+    Bifold,
+}
+
 /// <summary>
 /// A door, window or open passage cut into a wall. <see cref="Offset"/> is the distance from the
 /// wall's A end to the opening's centre.
@@ -106,7 +115,8 @@ public sealed record Opening(
     double Height,
     double Sill,
     bool SwingToNormalSide = false,
-    bool HingeAtEnd = false)
+    bool HingeAtEnd = false,
+    DoorType DoorType = DoorType.Hinged)
 {
     public static Opening CreateDefault(OpeningKind kind, string wallId, double offset) => kind switch
     {
@@ -117,7 +127,13 @@ public sealed record Opening(
 
     public string DisplayName => Kind switch
     {
-        OpeningKind.Door => "Door",
+        OpeningKind.Door => DoorType switch
+        {
+            DoorType.French => "French doors",
+            DoorType.Sliding => "Sliding door",
+            DoorType.Bifold => "Bifold door",
+            _ => "Door",
+        },
         OpeningKind.Window => "Window",
         _ => "Passage",
     };

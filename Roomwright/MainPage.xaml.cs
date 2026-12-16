@@ -945,7 +945,7 @@ public sealed partial class MainPage : Page
             case EntityKind.Opening:
                 if (_vm.Document.FindOpening(s.Id) is { Kind: OpeningKind.Door })
                 {
-                    Add("", "Flip swing (R)", () => _vm.RotateSelectionCommand.Execute(null));
+                    Add("", "Flip door (R)", () => _vm.RotateSelectionCommand.Execute(null));
                 }
                 Add("", "Delete (Del)", () => _vm.DeleteSelectionCommand.Execute(null), destructive: true);
                 break;

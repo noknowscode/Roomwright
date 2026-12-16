@@ -443,7 +443,7 @@ internal sealed class Fabric
         Prism(ax.Rect(s0, s0 + LiningThickness, -hn, hn), bottom, top, trim);
         Prism(ax.Rect(s1 - LiningThickness, s1, -hn, hn), bottom, top, trim);
         Prism(ax.Rect(s0, s1, -hn, hn), top - LiningThickness, top, trim);
-        if (isDoor)
+        if (isDoor && o.DoorType is DoorType.Hinged or DoorType.French)
         {
             // Stops the leaf closes against, set back by the leaf's thickness from the swing face.
             var stop0 = swing * (hn - LeafThickness);
@@ -452,6 +452,9 @@ internal sealed class Fabric
             Prism(ax.Rect(s0 + LiningThickness, s0 + LiningThickness + sp, stop0, stop1), bottom, top - LiningThickness, trim);
             Prism(ax.Rect(s1 - LiningThickness - sp, s1 - LiningThickness, stop0, stop1), bottom, top - LiningThickness, trim);
             Prism(ax.Rect(s0 + LiningThickness, s1 - LiningThickness, stop0, stop1), top - LiningThickness - sp, top - LiningThickness, trim);
+        }
+        if (isDoor && o.DoorType != DoorType.Sliding)
+        {
             // The threshold, with a screw at each end.
             var sill = Prism(ax.Rect(s0 + LiningThickness, s1 - LiningThickness, -hn, hn), bottom, bottom + 0.012, Solid(Materials.IndexOf("oak"), entity));
             Line(sill, ax.At(s0 + LiningThickness, 0, bottom + 0.012), ax.At(s1 - LiningThickness, 0, bottom + 0.012));
@@ -508,45 +511,77 @@ internal sealed class Fabric
             }
         }
 
-        if (isDoor)
+        if (!isDoor)
         {
-            Leaf(ax, os, s0, s1, bottom, top, entity);
+            return;
+        }
+        var clear = s1 - s0 - 2 * LiningThickness;
+        switch (o.DoorType)
+        {
+            case DoorType.French:
+                Leaf(ax, os, s0 + LiningThickness, 1, clear / 2, bottom, top, entity, glazed: true);
+                Leaf(ax, os, s1 - LiningThickness, -1, clear / 2, bottom, top, entity, glazed: true);
+                break;
+            case DoorType.Sliding:
+                SlidingPanel(ax, os, bottom, top, entity);
+                break;
+            case DoorType.Bifold:
+                Bifold(ax, os, s0, s1, bottom, top, entity);
+                break;
+            default:
+                Leaf(ax, os, o.HingeAtEnd ? s1 - LiningThickness : s0 + LiningThickness, o.HingeAtEnd ? -1 : 1, clear, bottom, top, entity, glazed: false);
+                break;
         }
     }
 
-    /// <summary>The leaf standing open at 90° on its swing side: two panels each face, three hinges, a lever each side.</summary>
-    private void Leaf(Axes ax, OpeningShape os, double s0, double s1, double bottom, double top, int entity)
+    /// <summary>
+    /// A leaf standing open at 90° on its swing side, hung at <paramref name="hinge"/> and closing toward
+    /// <paramref name="dir"/>: two panels each face, or for a French leaf glass in a frame with glazing
+    /// bars; three hinges and a lever each side.
+    /// </summary>
+    private void Leaf(Axes ax, OpeningShape os, double hinge, int dir, double leafWidth, double bottom, double top, int entity, bool glazed)
     {
         var o = os.Opening;
         var hn = os.Wall.Thickness / 2;
         var side = o.SwingToNormalSide ? 1 : -1;
-        var leafWidth = s1 - s0 - 2 * LiningThickness;
-        var hinge = o.HingeAtEnd ? s1 - LiningThickness : s0 + LiningThickness;
-        var a0 = o.HingeAtEnd ? hinge - LeafThickness : hinge;
-        var a1 = o.HingeAtEnd ? hinge : hinge + LeafThickness;
+        var a0 = dir < 0 ? hinge - LeafThickness : hinge;
+        var a1 = dir < 0 ? hinge : hinge + LeafThickness;
         var n0 = side * hn;
         var n1 = side * (hn + leafWidth);
         var y0 = bottom + 0.012;
         var y1 = top - LiningThickness - 0.003;
-        var leaf = Prism(ax.Rect(a0, a1, n0, n1), y0, y1, Solid(TrimMaterial, entity));
+        // Coordinates along the leaf: 0 at the hinge, leafWidth at the free edge.
+        double N(double d) => n0 + side * d;
+        var trim = Solid(TrimMaterial, entity);
+        Prim? leaf;
+        if (glazed)
+        {
+            leaf = GlazedLeaf();
+        }
+        else
+        {
+            leaf = Prism(ax.Rect(a0, a1, n0, n1), y0, y1, trim);
+            if (leaf is null)
+            {
+                return;
+            }
+            var midRail = y0 + Math.Clamp(0.95 - (y0 - bottom), (y1 - y0) * 0.35, (y1 - y0) * 0.6);
+            const double stile = 0.11;
+            foreach (var a in new[] { a0, a1 })
+            {
+                Vec3 At(double d, double y) => ax.At(a, N(d), y);
+                foreach (var (py0, py1) in new[] { (y0 + 0.2, midRail - 0.06), (midRail + 0.06, y1 - stile) })
+                {
+                    Rect(leaf, At, stile, leafWidth - stile, py0, py1, MarkKind.Line);
+                    Rect(leaf, At, stile + 0.014, leafWidth - stile - 0.014, py0 + 0.014, py1 - 0.014);
+                }
+            }
+        }
         if (leaf is null)
         {
             return;
         }
 
-        // Panel grooves on both faces; the free edge is at n1. Coordinates along the leaf: 0 at the hinge.
-        double N(double d) => n0 + side * d;
-        var midRail = y0 + Math.Clamp(0.95 - (y0 - bottom), (y1 - y0) * 0.35, (y1 - y0) * 0.6);
-        const double stile = 0.11;
-        foreach (var a in new[] { a0, a1 })
-        {
-            Vec3 At(double d, double y) => ax.At(a, N(d), y);
-            foreach (var (py0, py1) in new[] { (y0 + 0.2, midRail - 0.06), (midRail + 0.06, y1 - stile) })
-            {
-                Rect(leaf, At, stile, leafWidth - stile, py0, py1, MarkKind.Line);
-                Rect(leaf, At, stile + 0.014, leafWidth - stile - 0.014, py0 + 0.014, py1 - 0.014);
-            }
-        }
         // The lock's forend on the free edge, with its latch and two screws.
         var edge = N(leafWidth);
         var am = (a0 + a1) / 2;
@@ -558,14 +593,13 @@ internal sealed class Fabric
 
         // Hardware is preview-only, like the furniture's.
         var metal = Solid(FrameMaterial, entity);
-        var dir = o.HingeAtEnd ? -1 : 1;
         foreach (var hy in new[] { y0 + 0.2, (y0 + y1) / 2 + 0.1, y1 - 0.25 })
         {
             // Knuckles on the hinge line, in the corner the leaf makes with the lining.
             var c = ax.P(hinge - dir * 0.006, n0 + side * 0.006);
             Prism(Polygon.Circle(c, 0.007, 8), hy, hy + 0.1, metal, detail: true);
         }
-        var hd = leafWidth - 0.065;
+        var hd = leafWidth - (glazed ? 0.045 : 0.065);
         foreach (var (face, outward) in new[] { (a0, -1.0), (a1, 1.0) })
         {
             var rose = Prism(ax.Rect(face, face + outward * 0.008, N(hd - 0.026), N(hd + 0.026)), ly - 0.026, ly + 0.026, metal, detail: true);
@@ -575,6 +609,216 @@ internal sealed class Fabric
             Prism(ax.Rect(face + outward * 0.04, face + outward * 0.058, N(hd - 0.125), N(hd + 0.008)), ly - 0.009, ly + 0.009, metal, detail: true);
             var escutcheon = Prism(ax.Rect(face, face + outward * 0.005, N(hd - 0.014), N(hd + 0.014)), ly - 0.11, ly - 0.06, metal, detail: true);
             Line(escutcheon, ax.At(face + outward * 0.005, N(hd), ly - 0.095), ax.At(face + outward * 0.005, N(hd), ly - 0.075), MarkKind.Line);
+        }
+
+        // A French leaf: stiles, rails and glazing bars round the glass, beads on both faces, a moulded bottom rail.
+        Prim? GlazedLeaf()
+        {
+            const double gs = 0.09;
+            const double rail = 0.22;
+            const double bar = 0.022;
+            const double bead = 0.009;
+            var am = (a0 + a1) / 2;
+            Vec2[] Band(double d0, double d1, double t = LeafThickness / 2) => ax.Rect(am - t, am + t, N(d0), N(d1));
+            var hingeStile = Prism(Band(0, gs), y0, y1, trim);
+            var freeStile = Prism(Band(leafWidth - gs, leafWidth), y0, y1, trim);
+            if (freeStile is null)
+            {
+                return null;
+            }
+            var gy0 = y0 + rail;
+            var gy1 = y1 - gs;
+            var railB = Prism(Band(gs, leafWidth - gs), y0, gy0, trim);
+            var railT = Prism(Band(gs, leafWidth - gs), gy1, y1, trim);
+            var glass = new Surface { Material = GlassMaterial, Kind = SurfaceKind.Glass, Uv = UvMode.Box, Entity = entity };
+            Prism(ax.Rect(am - 0.004, am + 0.004, N(gs), N(leafWidth - gs)), gy0, gy1, glass);
+
+            // Lites: rows about 40 cm tall, split down the middle when the glass is wide enough.
+            var rows = Math.Max(2, (int)Math.Round((gy1 - gy0) / 0.4));
+            var split = leafWidth - 2 * gs > 0.36;
+            var cuts = Enumerable.Range(1, rows - 1).Select(r => gy0 + (gy1 - gy0) * r / rows).ToList();
+            foreach (var y in cuts)
+            {
+                Prism(Band(gs, leafWidth - gs, 0.012), y - bar / 2, y + bar / 2, trim);
+            }
+            if (split)
+            {
+                var edges = new[] { gy0 }.Concat(cuts.Select(y => y + bar / 2)).ToList();
+                var ends = cuts.Select(y => y - bar / 2).Append(gy1).ToList();
+                for (var k = 0; k < edges.Count; k++)
+                {
+                    Prism(Band(leafWidth / 2 - bar / 2, leafWidth / 2 + bar / 2, 0.012), edges[k], ends[k], trim);
+                }
+            }
+            foreach (var a in new[] { a0, a1 })
+            {
+                Vec3 At(double d, double y) => ax.At(a, N(d), y);
+                Line(railT, At(gs - bead, gy1 + bead), At(leafWidth - gs + bead, gy1 + bead));
+                Line(railB, At(gs - bead, gy0 - bead), At(leafWidth - gs + bead, gy0 - bead));
+                Line(hingeStile, At(gs - bead, gy0 - bead), At(gs - bead, gy1 + bead));
+                Line(freeStile, At(leafWidth - gs + bead, gy0 - bead), At(leafWidth - gs + bead, gy1 + bead));
+                Rect(railB, At, gs + 0.035, leafWidth - gs - 0.035, y0 + 0.045, gy0 - 0.045, MarkKind.Line);
+            }
+            return freeStile;
+        }
+    }
+
+    /// <summary>
+    /// A sliding panel on the wall face: a planked board hung from a flat-bar track by two strap hangers,
+    /// with end stops, a pull on its leading edge and a stay roller on the floor.
+    /// </summary>
+    private void SlidingPanel(Axes ax, OpeningShape os, double bottom, double top, int entity)
+    {
+        var o = os.Opening;
+        var w = os.Wall;
+        var hn = w.Thickness / 2;
+        var side = o.SwingToNormalSide ? 1 : -1;
+        var (p0, p1) = DoorGeometry.ParkRange(o);
+        var c0 = o.Offset - o.Width / 2 - DoorGeometry.SlideOverlap;
+        var c1 = o.Offset + o.Width / 2 + DoorGeometry.SlideOverlap;
+        var t0 = Math.Min(p0, c0) - 0.04;
+        var t1 = Math.Max(p1, c1) + 0.04;
+        double Off(double d) => side * (hn + d);
+        var f0 = DoorGeometry.SlideStandoff;
+        var f1 = f0 + DoorGeometry.SlideThickness;
+        var trim = Solid(TrimMaterial, entity);
+        var metal = Solid(FrameMaterial, entity);
+
+        // The track: a flat bar on spacers above the architrave head.
+        var railY = Math.Max(top + 0.02, Math.Min(top + 0.09, w.Height - 0.13));
+        var railTop = railY + 0.04;
+        var rail = Prism(ax.Rect(t0, t1, Off(0.012), Off(0.018)), railY, railTop, metal);
+        for (var a = t0 + 0.08; a < t1 - 0.04; a += 0.4)
+        {
+            Prism(ax.Rect(a - 0.012, a + 0.012, Off(0), Off(0.012)), railY + 0.008, railTop - 0.008, metal);
+            Dot(rail, ax.At(a, Off(0.018), railY + 0.02));
+        }
+        foreach (var a in new[] { t0, t1 - 0.025 })
+        {
+            Prism(ax.Rect(a, a + 0.025, Off(0.008), Off(0.026)), railTop, railTop + 0.03, metal, detail: true);
+        }
+
+        // The panel, parked: a frame of boards round vertical planks on its room face.
+        var py0 = bottom + 0.012;
+        var py1 = railY - 0.012;
+        var panel = Prism(ax.Rect(p0, p1, Off(f0), Off(f1)), py0, py1, trim);
+        if (panel is not null)
+        {
+            Vec3 Face(double a, double y) => ax.At(a, Off(f1), y);
+            const double frame = 0.1;
+            Rect(panel, Face, p0 + frame, p1 - frame, py0 + frame, py1 - frame, MarkKind.Line);
+            var planks = Math.Max(2, (int)Math.Round((p1 - p0 - 2 * frame) / 0.14));
+            for (var k = 1; k < planks; k++)
+            {
+                var a = p0 + frame + (p1 - p0 - 2 * frame) * k / planks;
+                Line(panel, Face(a, py0 + frame), Face(a, py1 - frame));
+            }
+            // A diagonal brace across the planks, from the low corner under the hangers' far side.
+            var lo = o.HingeAtEnd ? p1 - frame : p0 + frame;
+            var hi = o.HingeAtEnd ? p0 + frame : p1 - frame;
+            Line(panel, Face(lo, py0 + frame), Face(hi, py1 - frame), MarkKind.Line);
+        }
+
+        // Strap hangers: a plate down the panel face, over the track to a wheel on the bar.
+        foreach (var a in new[] { p0 + 0.14, p1 - 0.14 })
+        {
+            var strap = Prism(ax.Rect(a - 0.02, a + 0.02, Off(f1), Off(f1 + 0.006)), py1 - 0.22, railTop + 0.06, metal, detail: true);
+            Dot(strap, ax.At(a, Off(f1 + 0.006), py1 - 0.18));
+            Dot(strap, ax.At(a, Off(f1 + 0.006), py1 - 0.08));
+            Prism(ax.Rect(a - 0.02, a + 0.02, Off(0.008), Off(f1 + 0.006)), railTop + 0.045, railTop + 0.06, metal, detail: true);
+            var wheel = Prism(ax.Rect(a - 0.04, a + 0.04, Off(0.008), Off(0.022)), railTop + 0.002, railTop + 0.045, metal, detail: true);
+            Dot(wheel, ax.At(a, Off(0.022), railTop + 0.024));
+        }
+
+        // The pull, on the edge that leads when the panel closes.
+        var pull = o.HingeAtEnd ? p0 + 0.07 : p1 - 0.07;
+        var hy0 = bottom + 0.85;
+        var hy1 = bottom + 1.25;
+        Prism(ax.Rect(pull - 0.009, pull + 0.009, Off(f1 + 0.028), Off(f1 + 0.042)), hy0, hy1, metal, detail: true);
+        foreach (var y in new[] { hy0 + 0.02, hy1 - 0.035 })
+        {
+            Prism(ax.Rect(pull - 0.009, pull + 0.009, Off(f1), Off(f1 + 0.028)), y, y + 0.015, metal, detail: true);
+        }
+
+        // A stay roller on the floor just past the jamb the panel parks beyond, outside its face.
+        var g = o.HingeAtEnd ? c1 - DoorGeometry.SlideOverlap / 2 : c0 + DoorGeometry.SlideOverlap / 2;
+        var plate = Prism(ax.Rect(g - 0.03, g + 0.03, Off(f1 + 0.003), Off(f1 + 0.036)), bottom, bottom + 0.006, metal, detail: true);
+        Dot(plate, ax.At(g - 0.02, Off(f1 + 0.026), bottom + 0.006));
+        Dot(plate, ax.At(g + 0.02, Off(f1 + 0.026), bottom + 0.006));
+        Prism(Polygon.Circle(ax.P(g, Off(f1 + 0.013)), 0.01, 10), bottom + 0.006, bottom + 0.05, metal, detail: true);
+    }
+
+    /// <summary>
+    /// Bifold panels folded open in the opening, hung from a track in the lining head: panelled faces,
+    /// knuckles at the pivots and folds, a knob on the leading panel.
+    /// </summary>
+    private void Bifold(Axes ax, OpeningShape os, double s0, double s1, double bottom, double top, int entity)
+    {
+        var o = os.Opening;
+        var w = os.Wall;
+        var hn = w.Thickness / 2;
+        var side = o.SwingToNormalSide ? 1 : -1;
+        var plane = side * Math.Max(0, hn - 0.03);
+        var trim = Solid(TrimMaterial, entity);
+        var metal = Solid(FrameMaterial, entity);
+        var head = top - LiningThickness;
+        var trackY = head - 0.035;
+        var track = Prism(ax.Rect(s0 + LiningThickness, s1 - LiningThickness, plane - 0.016, plane + 0.016), trackY, head, metal);
+        Line(track, ax.At(s0 + LiningThickness, plane - 0.016, trackY + 0.01), ax.At(s1 - LiningThickness, plane - 0.016, trackY + 0.01));
+        Line(track, ax.At(s0 + LiningThickness, plane + 0.016, trackY + 0.01), ax.At(s1 - LiningThickness, plane + 0.016, trackY + 0.01));
+
+        var y0 = bottom + 0.012;
+        var y1 = trackY - 0.006;
+        var mid = y0 + Math.Clamp(0.95 - (y0 - bottom), (y1 - y0) * 0.35, (y1 - y0) * 0.6);
+        var leaves = DoorGeometry.Of(w, o).Leaves;
+        for (var i = 0; i < leaves.Count; i++)
+        {
+            var q = leaves[i];
+            var panel = Prism(q, y0, y1, trim);
+            if (panel is null)
+            {
+                continue;
+            }
+            foreach (var (a, b) in new[] { (q[0], q[1]), (q[3], q[2]) })
+            {
+                var len = (b - a).Length;
+                Vec3 At(double u, double y)
+                {
+                    var p = Vec2.Lerp(a, b, u / len);
+                    return new Vec3(p.X, y, p.Y);
+                }
+                const double stile = 0.07;
+                foreach (var (r0, r1) in new[] { (y0 + 0.18, mid - 0.05), (mid + 0.05, y1 - 0.1) })
+                {
+                    Rect(panel, At, stile, len - stile, r0, r1, MarkKind.Line);
+                    Rect(panel, At, stile + 0.012, len - stile - 0.012, r0 + 0.012, r1 - 0.012);
+                }
+            }
+        }
+
+        // Knuckles: a pivot at each jamb end, hinges where each pair folds.
+        for (var i = 0; i + 1 < leaves.Count; i += 2)
+        {
+            var pivot = (leaves[i][0] + leaves[i][3]) * 0.5;
+            var fold = (leaves[i][1] + leaves[i][2]) * 0.5;
+            foreach (var c in new[] { pivot, fold })
+            {
+                foreach (var hy in new[] { y0 + 0.2, (y0 + y1) / 2, y1 - 0.25 })
+                {
+                    Prism(Polygon.Circle(c, 0.007, 8), hy, hy + 0.08, metal, detail: true);
+                }
+            }
+            // A knob near the leading panel's free edge, on both faces.
+            var lead = leaves[i + 1];
+            var e = (lead[1] + lead[2]) * 0.5;
+            var k = (lead[0] + lead[3]) * 0.5;
+            var across = (lead[2] - lead[1]).Normalized();
+            var at = Vec2.Lerp(k, e, 0.82);
+            foreach (var sign in new[] { -1.0, 1.0 })
+            {
+                var c = at + across * (sign * (DoorGeometry.FoldThickness / 2 + 0.012));
+                Prism(Polygon.Circle(c, 0.012, 10), bottom + 0.98, bottom + 1.02, metal, detail: true);
+            }
         }
     }
 

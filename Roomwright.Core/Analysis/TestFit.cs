@@ -441,6 +441,8 @@ public static class TestFit
                 var reach = os.Wall.Thickness / 2 + 0.9;
                 var d = (os.End - os.Start).Normalized() * 0.05;
                 walkways.Add(Shape.Of([os.Start - d - n * reach, os.End + d - n * reach, os.End + d + n * reach, os.Start - d + n * reach]));
+                // What the door itself needs: a wide leaf's swing past the throat, or a sliding panel's lane along the wall.
+                walkways.AddRange(DoorGeometry.Of(os.Wall, os.Opening).Clear.Select(c => Shape.Of(c)));
             }
         }
 

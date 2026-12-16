@@ -245,26 +245,20 @@ public sealed partial class PlanPainter : IDisposable
             Line(c, cam.ToScreen(At(s1, -half)), cam.ToScreen(At(s1, half)), ink, 1.5f);
             if (o.Kind == OpeningKind.Door)
             {
-                var side = o.SwingToNormalSide ? 1 : -1;
-                var leaf = s1 - s0 - 0.08;
-                var hingeAlong = o.HingeAtEnd ? s1 - 0.04 : s0 + 0.04;
-                var otherAlong = o.HingeAtEnd ? s0 + 0.04 : s1 - 0.04;
-                var hinge = At(hingeAlong, side * half);
-                var leafEnd = hinge + n * (side * leaf);
-                var closed = At(otherAlong, side * half);
-                var hs = cam.ToScreen(hinge);
-                var ls = cam.ToScreen(leafEnd);
-                var cs = cam.ToScreen(closed);
-                var r = (float)(leaf * cam.Scale);
-                var a0 = MathF.Atan2(ls.Y - hs.Y, ls.X - hs.X) * 180 / MathF.PI;
-                var a1 = MathF.Atan2(cs.Y - hs.Y, cs.X - hs.X) * 180 / MathF.PI;
-                var sweep = a1 - a0;
-                while (sweep > 180) sweep -= 360;
-                while (sweep < -180) sweep += 360;
-                _builder.ArcTo(new SKRect(hs.X - r, hs.Y - r, hs.X + r, hs.Y + r), a0, sweep, true);
+                var door = DoorGeometry.Of(w, o);
+                var thin = CanvasTheme.WithAlpha(t.OnSurfaceVariant, 0.9);
                 _stroke.PathEffect = null;
-                Stroke(c, Rebuilt(), CanvasTheme.WithAlpha(t.OnSurfaceVariant, 0.9), 1);
-                DrawDoorJoinery(c, cam, t, os, s0, s1, hinge, leafEnd, f);
+                foreach (var line in door.Lines)
+                {
+                    Stroke(c, Open(line, cam), thin, 1);
+                }
+                _stroke.PathEffect = _dash;
+                foreach (var ghost in door.Ghosts)
+                {
+                    Stroke(c, Scratch(ghost, cam), thin, 1);
+                }
+                _stroke.PathEffect = null;
+                DrawDoorJoinery(c, cam, t, os, s0, s1, door, f);
             }
         }
 
@@ -637,6 +631,17 @@ public sealed partial class PlanPainter : IDisposable
         using var b = new SKPathBuilder();
         AddPoly(b, pts, cam);
         return b.Detach();
+    }
+
+    /// <summary>The polyline as a screen path, valid until the next <see cref="Scratch"/> or <see cref="Rebuilt"/>.</summary>
+    private SKPath Open(IReadOnlyList<Vec2> pts, PlanCamera cam)
+    {
+        for (var i = 0; i < pts.Count; i++)
+        {
+            var p = cam.ToScreen(pts[i]);
+            if (i == 0) _builder.MoveTo(p); else _builder.LineTo(p);
+        }
+        return Rebuilt();
     }
 
     private static void AddPoly(SKPathBuilder p, IReadOnlyList<Vec2> pts, PlanCamera cam)

@@ -11,8 +11,11 @@ public enum ObstacleKind { Wall, Item, Column, Stair }
 /// <summary>Something on the floor that people walk around, with its footprint (convex).</summary>
 public sealed record Obstacle(string Id, ObstacleKind Kind, Vec2[] Shape, string Name, string? CatalogId = null);
 
-/// <summary>A door or passage: its clear width, the quarter disc its leaf sweeps (empty for passages), and whether it is the way in.</summary>
-public sealed record DoorStudy(OpeningShape Shape, double ClearWidth, Vec2[] Swing, bool IsEntry, IReadOnlyList<Obstacle> InSwing);
+/// <summary>
+/// A door or passage: its clear width, the zones its leaves sweep or its panel runs along (none for passages,
+/// convex pieces from <see cref="DoorGeometry"/>), whether it is the way in, and what stands in those zones.
+/// </summary>
+public sealed record DoorStudy(OpeningShape Shape, double ClearWidth, IReadOnlyList<Vec2[]> Sweeps, bool IsEntry, IReadOnlyList<Obstacle> InSwing);
 
 /// <summary>
 /// The floor one side of a piece needs: from its face along <see cref="Normal"/>, <see cref="Required"/> deep.
@@ -152,9 +155,9 @@ public sealed class Study
         {
             var isDoor = o.Opening.Kind == OpeningKind.Door;
             var clear = isDoor ? o.Opening.Width - Standards.DoorFrameLoss : o.Opening.Width;
-            var swing = isDoor ? SwingOf(o) : [];
-            var inSwing = swing.Length == 0 ? [] : Obstacles.Where(ob => Polygon.ConvexOverlap(swing, ob.Shape)).ToList();
-            doors.Add(new DoorStudy(o, clear, swing, isDoor && o.IsExterior, inSwing));
+            var sweeps = DoorGeometry.Of(o.Wall, o.Opening).Clear;
+            var inSwing = Obstacles.Where(ob => sweeps.Any(sw => Polygon.ConvexOverlap(sw, ob.Shape))).ToList();
+            doors.Add(new DoorStudy(o, clear, sweeps, isDoor && o.IsExterior, inSwing));
         }
         if (!doors.Any(d => d.IsEntry))
         {
@@ -244,26 +247,6 @@ public sealed class Study
         return result;
     }
 
-    private static Vec2[] SwingOf(OpeningShape o)
-    {
-        var w = o.Wall;
-        var d = w.Direction;
-        var n = w.Normal;
-        var side = o.Opening.SwingToNormalSide ? 1 : -1;
-        var s0 = o.Opening.Offset - o.Opening.Width / 2;
-        var s1 = o.Opening.Offset + o.Opening.Width / 2;
-        var leaf = s1 - s0 - 0.08;
-        var hinge = w.A + d * (o.Opening.HingeAtEnd ? s1 - 0.04 : s0 + 0.04) + n * (side * w.Thickness / 2);
-        var closed = d * (o.Opening.HingeAtEnd ? -1 : 1);
-        var open = n * side;
-        var pts = new List<Vec2> { hinge };
-        for (var k = 0; k <= 8; k++)
-        {
-            var a = Math.PI / 2 * k / 8;
-            pts.Add(hinge + (closed * Math.Cos(a) + open * Math.Sin(a)) * leaf);
-        }
-        return pts.ToArray();
-    }
 
     // ── Clearances ──────────────────────────────────────────────────────────
 

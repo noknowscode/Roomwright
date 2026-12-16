@@ -177,9 +177,9 @@ public sealed partial class PlanPainter
         }
 
         // Door leaves sweeping through furniture.
-        foreach (var d in study.Doors.Where(d => d.InSwing.Count > 0 && d.Swing.Length > 2))
+        foreach (var sweep in study.Doors.Where(d => d.InSwing.Count > 0).SelectMany(d => d.Sweeps))
         {
-            using var swing = PolyPath(d.Swing, cam);
+            using var swing = PolyPath(sweep, cam);
             Hatch(c, swing, CanvasTheme.WithAlpha(t.Error, 0.75));
             Stroke(c, swing, t.Error, 1.25f);
         }

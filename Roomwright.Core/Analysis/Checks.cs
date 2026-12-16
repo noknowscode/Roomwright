@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Roomwright.Core.Catalog;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
+using Roomwright.Core.Plan;
 
 namespace Roomwright.Core.Analysis;
 
@@ -182,7 +183,25 @@ public static class Checks
         {
             var what = d.InSwing[0];
             issues.Add(new($"door:swing:{d.Shape.Opening.Id}", Severity.Fix, CheckGroup.Circulation, $"{DoorName(s, d)} hits the {what.Name.ToLowerInvariant()}",
-                $"its leaf sweeps {Mm(d.Shape.Opening.Width - 0.08)}", d.Shape.Center, [d.Shape.Opening.Id, what.Id]));
+                Sweep(d.Shape.Opening), d.Shape.Center, [d.Shape.Opening.Id, what.Id]));
+        }
+        foreach (var d in s.Doors.Where(d => d.Shape.Opening is { Kind: OpeningKind.Door, DoorType: DoorType.Sliding }))
+        {
+            var o = d.Shape.Opening;
+            var wall = d.Shape.Wall;
+            var (p0, p1) = DoorGeometry.ParkRange(o);
+            if (p0 < -0.01 || p1 > wall.Length + 0.01)
+            {
+                var missing = p0 < 0 ? -p0 : p1 - wall.Length;
+                issues.Add(new($"door:park:{o.Id}", Severity.Fix, CheckGroup.Circulation, $"{DoorName(s, d)} slides past the end of its wall",
+                    $"its panel needs {Mm(missing)} more wall · flip the side it parks on", d.Shape.Center, [o.Id]));
+            }
+            else if (s.Project.Openings.FirstOrDefault(x => x.Id != o.Id && x.WallId == o.WallId
+                && x.Offset - x.Width / 2 < p1 - 0.01 && x.Offset + x.Width / 2 > p0 + 0.01) is { } over)
+            {
+                issues.Add(new($"door:park:{o.Id}", Severity.Review, CheckGroup.Circulation, $"{DoorName(s, d)} slides over the {over.DisplayName.ToLowerInvariant()}",
+                    "its panel parks across it · flip the side it parks on", d.Shape.Center, [o.Id, over.Id]));
+            }
         }
         foreach (var (a, b) in s.Overlaps)
         {
@@ -341,6 +360,15 @@ public static class Checks
     private static string Key(Vec2 p) => FormattableString.Invariant($"{Math.Round(p.X, 1)},{Math.Round(p.Y, 1)}");
 
     private static string Plural(int n, string word) => n == 1 ? word : word + "s";
+
+    /// <summary>What a door needs clear, in the words of its type.</summary>
+    private static string Sweep(Opening o) => o.DoorType switch
+    {
+        DoorType.French => $"its leaves sweep {Mm(DoorGeometry.ClearWidth(o) / 2)}",
+        DoorType.Sliding => $"its panel runs along {Mm(DoorGeometry.ParkRange(o).To - DoorGeometry.ParkRange(o).From)} of wall",
+        DoorType.Bifold => $"its panels fold out {Mm(DoorGeometry.ClearWidth(o) / DoorGeometry.FoldPanels(o))}",
+        _ => $"its leaf sweeps {Mm(DoorGeometry.ClearWidth(o))}",
+    };
 
     /// <summary>Millimetres, rounded to 10.</summary>
     public static string Mm(double metres, bool unit = true) =>

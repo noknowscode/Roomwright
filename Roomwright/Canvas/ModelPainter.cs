@@ -420,37 +420,29 @@ public sealed partial class ModelPainter : IDisposable
         c.DrawCircle(p, ModelGizmo.HandleRadius, _edge);
     }
 
-    /// <summary>The door's swing on the floor, as the plan draws it: the open leaf and its arc, dashed.</summary>
+    /// <summary>The door's footprint on the floor, as the plan draws it: open leaves or panels, swing arcs and tracks, dashed.</summary>
     private void DrawDoorSwing(SKCanvas c, Camera cam, Func<Vec3, SKPoint> project, Wall wall, Opening o, CanvasTheme t)
     {
-        var d = wall.Direction;
-        var n = wall.Normal;
-        var half = wall.Thickness / 2;
-        var s0 = o.Offset - o.Width / 2;
-        var s1 = o.Offset + o.Width / 2;
-        var side = o.SwingToNormalSide ? 1 : -1;
-        var leaf = s1 - s0 - 0.08;
-        var hinge = wall.A + d * (o.HingeAtEnd ? s1 - 0.04 : s0 + 0.04) + n * (side * half);
-        var closedDir = d * (o.HingeAtEnd ? -1 : 1);
-        var openDir = n * side;
         const double y = 0.006;
         SKPoint? P(Vec2 v) => cam.ToView(new Vec3(v.X, y, v.Y)) is { Z: > 0.05 } view ? project(view) : null;
 
+        var door = DoorGeometry.Of(wall, o);
         using var path = new SKPathBuilder();
-        if (P(hinge) is not { } h || P(hinge + openDir * leaf) is not { } open)
+        foreach (var (pts, closed) in door.Leaves.Select(q => (q, true)).Concat(door.Lines.Select(l => (l, false))))
         {
-            return;
-        }
-        path.MoveTo(h);
-        path.LineTo(open);
-        const int steps = 24;
-        for (var i = 0; i <= steps; i++)
-        {
-            var a = Math.PI / 2 * i / steps;
-            var dir = openDir * Math.Cos(a) + closedDir * Math.Sin(a);
-            if (P(hinge + dir * leaf) is { } pt)
+            var first = true;
+            foreach (var v in pts)
             {
-                path.LineTo(pt);
+                if (P(v) is not { } pt)
+                {
+                    continue;
+                }
+                if (first) path.MoveTo(pt); else path.LineTo(pt);
+                first = false;
+            }
+            if (closed && !first)
+            {
+                path.Close();
             }
         }
         using var swing = path.Detach();

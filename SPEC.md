@@ -1141,6 +1141,16 @@ Five requests from one session, built in this order with one commit each:
 4. Counters: builder, presets, rename, tests. Commit with step 5.
 5. Snapping: run stops, resize stops and modules, the Pieces chip, tests. Verify counters and snapping together, commit, push.
 
+## As built
+
+**Door types.** `Opening.DoorType` (Hinged, French, Sliding, Bifold) is a last positional parameter with a Hinged default, so older files load unchanged. `DoorGeometry.Of(wall, opening)` returns the leaves, lines, ghosts and clear zones; the plan, the 3D swing overlay, Study's door sweeps and test-fit walkways all read it.
+
+- Plan: open leaves as paper boards, swing arcs and the sliding track as thin lines, a sliding panel's closed position dashed.
+- 3D: French leaves are glazed (stiles, rails, glazing bars and beads, a moulded bottom rail). A sliding panel is a planked board with a brace, hung from a flat-bar track on spacers by two strap hangers, with end stops, a pull on its leading edge and a stay roller; its doorway has no stops and no threshold. Bifold panels stand folded at 60° in the opening, hung from a track in the lining head, with knuckles at the pivots and folds and a knob on the leading panel.
+- Checks: the swing figure names what each type sweeps. A sliding panel that runs past its wall's end is a fix; one that parks over another opening is a review.
+- Inspector: a "Door" section with a Type picker and the toggles that type uses. A French pair and a four-panel bifold have no hand, so R and the inspector only change their side.
+- The sample loft keeps its hinged doors, so existing checks and test fits read the same.
+
 ## Unresolved Questions
 
 - "Collapsing doors" is built as bifold (folding) doors. If you meant something else, such as pocket doors that slide into the wall, that is a further type.

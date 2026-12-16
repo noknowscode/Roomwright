@@ -405,15 +405,15 @@ public sealed partial class EditorViewModel : ObservableObject
         }
         else if (Selection is { Kind: EntityKind.Opening } o && Committed.FindOpening(o.Id) is { } op)
         {
-            // Cycle the four swing/hinge combinations, the way you'd flip a door on a drawing.
-            var next = (op.SwingToNormalSide, op.HingeAtEnd) switch
+            // Cycle the side/hand combinations the way you'd flip a door on a drawing; a door with no hand only changes side.
+            var next = !DoorGeometry.HasHand(op) ? op with { SwingToNormalSide = !op.SwingToNormalSide } : (op.SwingToNormalSide, op.HingeAtEnd) switch
             {
                 (false, false) => op with { HingeAtEnd = true },
                 (false, true) => op with { SwingToNormalSide = true },
                 (true, true) => op with { HingeAtEnd = false },
                 _ => op with { SwingToNormalSide = false },
             };
-            Commit(Committed.ReplaceOpening(next), "Flip door swing");
+            Commit(Committed.ReplaceOpening(next), "Flip door");
         }
         else if (Selection is { Kind: EntityKind.Column } c && Committed.FindColumn(c.Id) is { } column)
         {
