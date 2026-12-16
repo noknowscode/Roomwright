@@ -11,7 +11,7 @@ namespace Roomwright.Canvas;
 /// <summary>
 /// How the 3D preview draws. <see cref="Shaded"/> is the lit architectural model (Construct, Render);
 /// <see cref="Blueprint"/> is the building stages' look: contact shadows, light tops with white
-/// edges, no dark outlines, a dot-grid ground and blueprint-blue selection.
+/// edges, no dark outlines, a dot-grid ground and selection in the accent colour.
 /// </summary>
 public enum ModelStyle { Shaded, Blueprint }
 
