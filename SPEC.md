@@ -998,3 +998,154 @@ The brief for this pass: redraw every piece of geometry, wall, floor, opening, c
 - Should the Render stage's camera preview (`Shaded` look) also take the anatomy ink, or stay a soft lit model as a lead-in to the path tracer? Built as assumed: it takes the same tones and ink, so every preview reads as one drawing.
 - Marks don't reach the path tracer. Floor seams already come from the texture's pattern, so the boards show in a render, but cushion seams, panel grooves and screws don't. Should the larger ones (panel grooves, door gaps on built-ins) become geometry?
 - Ink weight at small zoom: built as assumed, marks fade out between 40 and 20 pixels per metre. Is that the right range on a phone?
+
+# Addendum: door types, stairs down, units, counters and snapping
+
+Five requests from one session, built in this order with one commit each:
+
+1. Doors come in types: sliding, French and collapsing (read as bifold/folding).
+2. A stair can go down, toward a basement, as well as up.
+3. Lengths show in the unit the user picks: m, cm, mm, feet and inches, or inches.
+4. Kitchen counters come in preset sizes, plain ones without a sink or a hob.
+5. Snapping: pieces join each other.
+
+## Where it stands
+
+- **Doors:** every door is one panelled leaf on hinges. `SwingToNormalSide` and `HingeAtEnd` pick its side and hand. Five places repeat the swing geometry: the plan, the 3D overlay, the 3D leaf, the Study swing and the TestFit throat.
+- **Stairs:** a stair always rises from the floor it stands on. Floors are one polygon per room. The ground is an infinite plane just under the floors.
+- **Units:** the model is in metres and `Units` formats every length, about 40 callers. Some callers append " m" themselves; checks, the cursor readout, the title block and the test-fit figures format their own text. Typed entry already accepts m, cm, mm, ft and in.
+- **Counters:** the one "Kitchen counter" always has a sink, plus a hob from three bays up. Pieces resize in 1 cm steps.
+- **Snapping:**
+  - Grid, Walls, Angles and Guides chips.
+  - A wall-hugging piece snaps flush to a wall face but skips every neighbour snap, so two counters on one wall never butt together and a run never meets the run on the next wall.
+
+## Architecture Brief
+
+- **Door types (Core):**
+  - `enum DoorType { Hinged, French, Sliding, Bifold }`. `Opening` gains `DoorType DoorType = DoorType.Hinged` as its last positional parameter. Files without it load as hinged; the format stays 2.
+  - `Roomwright.Core.Plan.DoorGeometry.Of(wall, opening)` is the one place a door's plan geometry lives:
+    - `Leaves`: the open-position quads.
+    - `Arcs`: the swing arcs.
+    - `Ghosts`: dashed outlines, such as a sliding panel's closed position.
+    - `Clear`: convex keep-clear zones.
+  - The plan painter, the 3D selection overlay, `Study` (`DoorStudy.Sweeps` replaces `Swing`) and `TestFit` (clear zones become walkways) all read it. `Fabric` builds the 3D leaves from the same constants (`PanelCount`, `FoldAngle`, park range).
+  - The four types:
+    - **Hinged:** as today.
+    - **French:** two leaves, each half the clear width, hinged at both jambs, glazed. `HingeAtEnd` does nothing.
+    - **Sliding:** a surface (barn-style) panel on a top track. `SwingToNormalSide` picks the face it runs on; `HingeAtEnd` parks it past the far jamb. Its clear zone is a 10 cm strip over the park and the opening. Checks add "Sliding door runs past the wall end" and "Sliding door parks over the window/door".
+    - **Bifold:** 2 panels up to 1.0 m clear, else 4 (a pair at each jamb). Panels are drawn folded at 60°. Its clear zone is the clear width deep by one panel.
+  - **Decision:** additive enum field with a default.
+    - Reason: every saved project keeps loading, and windows and passages ignore it, as they already ignore swing and hinge.
+    - Tradeoff: one field that means nothing on two of the three opening kinds.
+- **Stairs down (Core):**
+  - `enum StairDirection { Up, Down }`; `Stair` gains `StairDirection Direction = StairDirection.Up`.
+  - The stair's local frame is unchanged: local −y is the end on this floor, and travel runs toward +y.
+  - `Rise` stays floor to floor; for a down stair it is the depth to the floor below. Landing, riser, going and width checks are the same; the landing check names the head of a down stair.
+  - `Fabric.Stair` builds a down flight as the same flight mirrored end for end and lowered by `Rise`. A stairwell lining goes round the hole below the floor, both sides take closed strings, and a floor-level guard runs along each side not against a wall and across the far end (posts, rails at 1.0 m and a bottom rail, balusters under 10 cm apart).
+  - Holes: `FlatPolyPrim` and `GroundPrim` gain `Holes`. The scene builder cuts each down stair's footprint from the floor of the room it stands in and from the ground, so the path tracer sees down the well.
+  - The preview painter paints floors first (layer 0), so it needs no hole. Any face lying wholly below the floor is clipped to the projected wells, so nothing under the floor shows except through a stairwell.
+  - **Decision:** mirror and lower the existing flight.
+    - Reason: one flight builder, already tuned and dense, serves both directions.
+    - Tradeoff: the basement itself isn't modelled; the well ends at its lining.
+- **Units (Core + app):**
+  - `enum UnitSystem { Metres, Centimetres, Millimetres, FeetInches, Inches }`; `Project.Units` (init, default `Metres`). It changes through `Commit`, so it saves with the project and undoes like any setting.
+  - `Units` gains explicit overloads that take a `UnitSystem`, and an ambient `Units.Display` the editor sets from the committed document. Core analysis (`Checks`) formats with `project.Units` explicitly and never reads the ambient value.
+  - The formatters:
+    - `Dimension`: a bare drawing label.
+    - `Length`: a label with its unit.
+    - `Field`: entry precision with its unit.
+    - `Fine`: risers, clearances and sweeps (mm in m and mm, cm in cm, inches in imperial).
+    - `Area`: m² in metric, ft² in imperial.
+    - `Spoken`: for automation names.
+  - Imperial rounds to the nearest ¼ inch, in `11'-2½"` form; the bundled fonts carry ¼ ½ ¾ but not eighths.
+  - `TryParseLength` takes the unit system:
+    - A bare number reads in that unit. Feet and inches reads bare numbers as feet; metres keeps today's rule that 100 or more reads as cm.
+    - It also accepts `11'-2"`, `2 1/2"` and ¼ ½ ¾.
+  - The inspector commits a length only when its text changed, so a rounded display never rewrites the model.
+  - **Decision:** units per project.
+    - Reason: the drawing opens in the units it was drawn in, as in SketchUp or Revit.
+    - Tradeoff: a new project starts in metres.
+  - **Decision:** an ambient display unit for the app layer.
+    - Reason: about 40 call sites in painters and views would otherwise thread one value through.
+    - Tradeoff: static state, so tests use the explicit overloads only.
+- **Counters (Core catalog):**
+  - New `Counter` builder: plinth, carcass, fronts in bays (a drawer over a door in narrow bays, drawer stacks and pairs in wider ones), worktop and upstand. No sink, no hob.
+  - Library presets `counter-60`, `-90`, `-120`, `-180`, `-240` (60–240 cm wide, 62 cm deep, 92 cm high), all named "Counter". The tile caption shows the size in the current units.
+  - The old piece is renamed "Counter with sink and hob" (its id stays `kitchen-run`).
+- **Snapping (Core):**
+  - `SnapSettings` gains `Pieces` (default on). It takes over neighbour alignment from `Guides`, which keeps wall-drawing guides.
+  - `Snapper.SnapItem` for a wall-hugging piece slides along its face and snaps each end to the nearest stop within tolerance. Stops are the face's ends, the ends of other pieces against the same face, and the front of a piece against the next face (the inside corner of an L). A guide marks the joint.
+  - `Snapper.SnapSize` snaps a resize to the nearest stop, else to the cabinet module for kitchen pieces (15 cm, or 3 in in imperial), else to 1 cm as today.
+- **Testing:**
+  - Unit tests:
+    - Door geometry per type: leaf counts, clear zones, sweeps in Study, the sliding park checks, JSON round trip with and without a type.
+    - The stair direction round trip, the frame and the floor holes in the scene.
+    - Units format and parse per system, including round trips and ¼-inch rounding.
+    - Counter presets exist and build with no sink or hob parts.
+    - Snap joints: butt, corner and L-corner, and resize to a stop and to a module.
+  - Runtime: Xvfb screenshots of each feature in plan and 3D at 1440, a 1024 check, and a Draft render of a down stair.
+
+## Design Brief
+
+- **Door symbols in plan:**
+  - Hinged: as today.
+  - French: two 40 mm leaves and two arcs that meet at the centre.
+  - Sliding: the panel parked on its face in paper fill, its closed position dashed, and the track as a hairline.
+  - Bifold: the folded panels as a zigzag of thin leaves.
+  - Every type keeps the same ink, paper and stroke weights as the hinged leaf.
+- **Doors in 3D:**
+  - French leaves: stiles and rails with glass in lites (two columns when a leaf is 55 cm or wider, five rows) and a lever on each meeting stile.
+  - Sliding: a planked panel with a flush pull, hung on two straps and wheels from a black-metal track above the head architrave, with a floor guide.
+  - Bifold: panels with two raised fields each, pivots and a head track.
+  - Door finish on the panels, frame finish on hardware and glazing bars.
+- **Stairs down:** in plan, every tread drawn in full (all below the cut plane), a "DN" arrow from the head, and the guard drawn as a double line along the open edges and the far end. In 3D, treads seen down the well, a lining in the trim finish, and the guard in trim with a rail in the tread finish.
+- **Units:**
+  - A status bar button after the snap chips shows the current unit as `m`, `cm`, `mm`, `ft-in` or `in`.
+  - It opens a menu like the style menu: one row per unit with its name, a sample ("3.42 m", "342 cm", "3420 mm", `11'-2½"`, `134¾"`) and a check on the current one.
+  - Labels in the plan stay unitless in metric, as a drawing set does.
+- **Counters:** the same anatomy density as the kitchen run: carcass reveal lines, 3 mm front reveals, bar pulls, a worktop belt line and an upstand.
+- **Snapping:** joints show as the existing dashed guide, across the joint. No new colours.
+
+## Interaction Brief
+
+- **Doors:**
+  - Select a door; the inspector's "Door" section shows a Type choice (Hinged, French pair, Sliding, Bifold) and the toggles that apply to that type:
+    - Hinged: "Opens to the other side", "Hinge at the far jamb".
+    - French: "Opens to the other side".
+    - Sliding: "Runs on the other face", "Parks past the far jamb".
+    - Bifold: "Folds to the other side", plus "Folds to the far jamb" with two panels.
+  - R and the context bar's flip button cycle only the states that change something.
+  - A type change is one undoable commit ("Make it a sliding door"). New doors are hinged.
+- **Stairs:** the stair inspector gains "Goes" (Up, Down), one undoable commit. The Construct stair tool places an up stair as today. Checks and test fits treat a down stair's footprint as solid.
+- **Units:**
+  - Picking a unit commits "Show lengths in feet and inches" and every label, field, readout, check and toast redraws at once.
+  - Typing follows the unit: in feet and inches, "11" means 11 feet and `32"` means 32 inches; any explicit unit always wins.
+  - Field errors quote the limits and examples in the current unit.
+- **Counters:** drop from the library like any piece; they hug walls. Resize snaps to modules and stops; Alt keeps free 1 mm steps, as it does today.
+- **Snapping:**
+  - The "Pieces" chip toggles neighbour snapping; Alt while dragging skips every snap, as today.
+  - A counter dragged along a wall clicks into the corner, against the last counter, and against the front of the run on the next wall.
+- **Accessibility:** the unit button and menu rows have names ("Units: feet and inches"); automation names for sizes use spoken units ("60 by 62 centimetres").
+- **Runtime verification:**
+  - Each door type selected in plan and 3D.
+  - A down stair in plan, 3D and a Draft render.
+  - The unit menu, plus plan, inspector and checks in ft-in and cm.
+  - Three counters snapped into an L.
+  - App log free of errors; autosave restored.
+
+## Implementation Plan
+
+1. Door types: Core geometry, model, Study, TestFit, checks, tests. Then plan, 3D, inspector, sample. Verify, commit, push.
+2. Stairs down: model, fabric, holes, painter clip, plan, inspector, checks, tests. Verify, commit, push.
+3. Units: Core formatters and parser with tests, project field, ambient display, every call site, the status bar menu, inspector commit guard. Verify, commit, push.
+4. Counters: builder, presets, rename, tests. Commit with step 5.
+5. Snapping: run stops, resize stops and modules, the Pieces chip, tests. Verify counters and snapping together, commit, push.
+
+## Unresolved Questions
+
+- "Collapsing doors" is built as bifold (folding) doors. If you meant something else, such as pocket doors that slide into the wall, that is a further type.
+- Sliding is built as a surface (barn-style) panel. Should pocket and two-panel patio sliders be types too?
+- Should a new project start in the last unit used, rather than metres?
+- Counter presets are metric modules (60–240 cm). Should imperial projects get 12–96 inch presets instead?
+- Should there be a sink-only counter and a hob-only counter beside the plain one and the full run?
+- Snapping now covers pieces along walls. Should doors and windows also snap to room corners and line up with each other?
