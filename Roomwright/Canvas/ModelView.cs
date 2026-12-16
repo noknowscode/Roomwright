@@ -963,7 +963,7 @@ public sealed partial class ModelView : UserControl
             case Mode.ResizeWidth when _gizmo is { } g:
             {
                 if (FloorPoint(RayAt(pt), g.BaseY) is { } floor
-                    && ModelGizmo.DragWidth(Vm.Committed, g.Target, _handle, floor + _resizeGrab, Step(e)) is { } doc)
+                    && ModelGizmo.DragWidth(Vm.Committed, g.Target, _handle, floor + _resizeGrab, Step(e), (e.KeyModifiers & VirtualKeyModifiers.Menu) != 0 ? null : Vm.Snap) is { } doc)
                 {
                     Vm.Preview(doc);
                 }

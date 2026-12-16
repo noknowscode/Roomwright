@@ -1111,9 +1111,14 @@ public sealed partial class PlanView : UserControl
             var fixedLocal = corners[(corner + 2) % 4];
             var local = original.PlanToLocal(world);
             var step = alt ? 0.001 : 0.01;
-            var width = Math.Max(0.2, Snapper.RoundTo(Math.Abs(local.X - fixedLocal.X), step));
-            var depth = Math.Max(0.2, Snapper.RoundTo(Math.Abs(local.Y - fixedLocal.Y), step));
             var sx = Math.Sign(corners[corner].X);
+            // The width butts against a neighbour or a wall end, else rounds to the cabinet module; Alt keeps 1 mm steps.
+            var (width, joint) = alt
+                ? (Snapper.RoundTo(Math.Abs(local.X - fixedLocal.X), step), null)
+                : Snapper.SnapWidth(original, sx > 0, Math.Abs(local.X - fixedLocal.X), PlanModel.For(Vm.Committed), Vm.Committed.Items.Where(i => i.Id != original.Id).ToList(),
+                    Vm.Snap, Snapper.ModuleFor(original.CatalogId, Units.Display), Math.Max(0.12, View.Tolerance * 2.5));
+            width = Math.Max(0.2, width);
+            var depth = Math.Max(0.2, Snapper.RoundTo(Math.Abs(local.Y - fixedLocal.Y), step));
             var sy = Math.Sign(corners[corner].Y);
             var centerLocal = fixedLocal + new Vec2(sx * width / 2, sy * depth / 2);
             _current = original with { Width = width, Depth = depth, Position = original.LocalToPlan(centerLocal) };
@@ -1126,6 +1131,7 @@ public sealed partial class PlanView : UserControl
                     new Dim(fp[3], fp[2], -0.25, Units.Dimension(width), DimStyle.Live),
                     new Dim(fp[2], fp[1], -0.25, Units.Dimension(depth), DimStyle.Live),
                 ],
+                Guides = joint is { } g ? [g] : [],
             };
         }
 

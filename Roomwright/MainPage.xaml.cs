@@ -1077,6 +1077,7 @@ public sealed partial class MainPage : Page
         Add("Walls", s => s.Walls, (s, v) => s with { Walls = v });
         Add("Angles", s => s.Angles, (s, v) => s with { Angles = v });
         Add("Guides", s => s.Guides, (s, v) => s with { Guides = v });
+        Add("Pieces", s => s.Pieces, (s, v) => s with { Pieces = v });
     }
 
     // ── Keyboard ───────────────────────────────────────────────────────────

@@ -1171,6 +1171,27 @@ Five requests from one session, built in this order with one commit each:
 
 **Overview cutaway.** A wall between two rooms always turns one side away from an outside camera, so the old rule dropped every partition to the 25 cm curb and the rooms merged into one floor. Now only outside walls facing away drop to the curb (`Cutaway.CurbHeight`); a partition that hides a room stops at 1.2 m (`Cutaway.PartitionHeight`), the height the plan is cut at, so each room keeps its outline and the furniture behind it stays in view. Wall-mounted items are hidden only where they rise above their wall's cut, so a mirror on a cut partition goes and a low print stays. The preview and renders share the rule; Eye level and Walk still cut nothing.
 
+**Counters.** `counter-60`, `-90`, `-120`, `-180` and `-240` are plain counters built by `Furniture.Counter`. Bays are about 60 cm: a drawer stack at the start of a run of two or more, two pan drawers at the end of a run of three or more, and between them a drawer over a door (or over a pair where a bay is wider than 75 cm).
+
+- The sink run is named "Sink & stove". "Counter with sink and hob" wrapped onto two lines in a 110 px tile and pushed the size off it. Tile names are now held to one line.
+- Plain counters share the sink run's 1.0 m work aisle and its style finishes (`InteriorStyles.ForSlot` and `Clearances.For` map them to `kitchen-run`).
+- A kitchen with plain counters but no sink run is told "has no sink"; with neither, "has no counter or sink".
+- Both builders gained a plinth floor seal. It is a real part, and it brings the 60 cm counter to the 40-part floor.
+
+**Snapping.** `SnapSettings.Pieces` (the "Pieces" chip, on by default) owns neighbour alignment, and `Guides` keeps to wall drawing.
+
+- A wall-hugging piece slides along its face to the nearest joint within tolerance: the face's centre, either end of the face, or the end of any piece in its strip. The strip is the band the piece stands in, so a run on the next wall that fills the corner counts, and its front is where an L turns.
+- A joint that would push the piece into a neighbour is skipped. Pieces that don't overlap in height (wall cabinets over a counter) don't stop each other.
+- A dashed guide marks the joint. Alt skips every snap, as before.
+- Resize, from a plan corner or the 3D width handle: the moving end stops at a joint within tolerance (`Snapper.SnapWidth`), else the width rounds to `Snapper.ModuleFor` (15 cm for counters, the sink run, wall cabinets and the island, 3 in in imperial; 1 cm for everything else). Alt keeps 1 mm steps. Depth still rounds to 1 cm.
+- Verified in the app on an empty 5 × 4 m kitchen:
+  - A 2.40 placed 2.5 cm off the corner landed at the face (0.075).
+  - A 0.90 placed 7 cm past it butted at 2.475.
+  - A 1.20 on the west wall started at the 2.40's front (0.699).
+  - Resizing the 0.90 toward the east wall stopped at the wall (2.45) and away from it rounded to 1.35.
+
+**Skirting behind pieces.** A wall-hugging piece stands 4 mm off the wall, inside the 12 mm skirting, so the board's bead line was painted across pieces in front of it (the sample's fridge showed it too). The skirting now stops wherever a piece that rises past it stands in it, as a fitter cuts it round a run of cabinets. Rugs and wall-hung pieces don't stop it, and a hidden piece doesn't either.
+
 ## Unresolved Questions
 
 - "Collapsing doors" is built as bifold (folding) doors. If you meant something else, such as pocket doors that slide into the wall, that is a further type.
@@ -1180,8 +1201,10 @@ Five requests from one session, built in this order with one commit each:
 - A down stair's well shows only through its opening, and nothing models the floor below. Should a section view through the well show the flight in elevation?
 - Should the stair tool offer Up and Down while placing, rather than only in the inspector?
 - Counter presets are metric modules (60–240 cm). Should imperial projects get 12–96 inch presets instead?
-- Should there be a sink-only counter and a hob-only counter beside the plain one and the full run?
+- Should there be a sink-only counter and a hob-only counter beside the plain counters and the sink & stove?
+- Searching "counter" finds the plain counters but not "Sink & stove". Should search also match a few keywords per piece?
 - Snapping now covers pieces along walls. Should doors and windows also snap to room corners and line up with each other?
+- Should freestanding pieces (an island, a peninsula) butt end to end as wall pieces do? Today they only line up their edges and centres.
 
 # Addendum: Fix walls
 

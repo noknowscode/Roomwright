@@ -104,9 +104,10 @@ public sealed record ModelGizmo(Entity Target, GizmoDimension Width, GizmoDimens
 
     /// <summary>
     /// The document with the target's width dragged to <paramref name="floor"/> (a point on the plane at
-    /// <see cref="BaseY"/>): the far side stays put, the size rounds to <paramref name="step"/>.
+    /// <see cref="BaseY"/>): the far side stays put, the size rounds to <paramref name="step"/>. With
+    /// <paramref name="snap"/>, a piece's end butts against a neighbour or a wall end, else rounds to its module.
     /// </summary>
-    public static Project? DragWidth(Project doc, Entity target, GizmoHandle handle, Vec2 floor, double step)
+    public static Project? DragWidth(Project doc, Entity target, GizmoHandle handle, Vec2 floor, double step, SnapSettings? snap)
     {
         var end = handle == GizmoHandle.WidthEnd;
         if (target.Kind == EntityKind.Item && doc.FindItem(target.Id) is { } item)
@@ -114,7 +115,11 @@ public sealed record ModelGizmo(Entity Target, GizmoDimension Width, GizmoDimens
             var hw = item.Width / 2;
             var fixedX = end ? -hw : hw;
             var local = item.PlanToLocal(floor);
-            var width = Math.Clamp(Snapper.RoundTo(Math.Abs(local.X - fixedX), step), 0.1, 8);
+            var raw = Math.Abs(local.X - fixedX);
+            var snapped = snap is null
+                ? Snapper.RoundTo(raw, step)
+                : Snapper.SnapWidth(item, end, raw, PlanModel.For(doc), doc.Items.Where(i => i.Id != item.Id).ToList(), snap, Snapper.ModuleFor(item.CatalogId, Units.Display), 0.15).Width;
+            var width = Math.Clamp(snapped, 0.1, 8);
             var centre = item.LocalToPlan(new Vec2(fixedX + (end ? width : -width) / 2, 0));
             return doc.ReplaceItem(item with { Width = width, Position = centre });
         }

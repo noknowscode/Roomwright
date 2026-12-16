@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Roomwright.Core.Catalog;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
 
@@ -17,7 +18,11 @@ public enum SnapKind
     WallFace,
 }
 
-public sealed record SnapSettings(bool Grid = true, bool Walls = true, bool Angles = true, bool Guides = true);
+/// <summary>
+/// Which snaps are on. <see cref="Guides"/> lines a wall being drawn up with existing points; <see cref="Pieces"/>
+/// lines a piece up with its neighbours and butts pieces end to end along a wall.
+/// </summary>
+public sealed record SnapSettings(bool Grid = true, bool Walls = true, bool Angles = true, bool Guides = true, bool Pieces = true);
 
 /// <summary>A dashed alignment guide to draw, from the point it aligns with to the snapped point.</summary>
 public readonly record struct GuideLine(Vec2 From, Vec2 To);
@@ -249,8 +254,10 @@ public static class Snapper
     }
 
     /// <summary>
-    /// Snaps a dragged item. Wall-hugging items (sofas, beds, shelving) turn their back to a nearby wall
-    /// face and sit flush against it; every item aligns its centre and edges with neighbours.
+    /// Snaps a dragged item. Wall-hugging items (sofas, beds, counters) turn their back to a nearby wall face,
+    /// sit flush against it and slide along it to the nearest joint: the face's centre, either end of the face,
+    /// or the end of a piece in the strip they stand in, which is how counters butt into a run and into the
+    /// front of the run on the next wall. Other items align their centre and edges with neighbours.
     /// </summary>
     public static ItemSnap SnapItem(Item item, bool hugsWalls, PlanModel plan, IReadOnlyList<Item> others, SnapSettings settings, double tolerance)
     {
@@ -294,18 +301,18 @@ public static class Snapper
                 var dirF = (wf.B - wf.A).Normalized();
                 var length = wf.A.DistanceTo(wf.B);
                 var along = Math.Clamp(Vec2.Dot(item.Position - wf.A, dirF), item.Width / 2, Math.Max(item.Width / 2, length - item.Width / 2));
-                if (Math.Abs(along - length / 2) < tolerance)
-                {
-                    along = length / 2;
-                    guides.Add(new GuideLine(wf.A + dirF * along + wf.Normal * 0.02, wf.A + dirF * along + wf.Normal * (item.Depth + 0.25)));
-                }
                 var rotation = Math.Atan2(-wf.Normal.X, wf.Normal.Y) * 180 / Math.PI; // front (0,1) rotated onto the face normal
                 var position = wf.A + dirF * along + wf.Normal * (item.Depth / 2 + 0.004);
                 placed = item with { Position = position, Rotation = NormalizeDegrees(rotation) };
+                if (Joint(placed, wf, others, settings, tolerance) is var (shift, jointX))
+                {
+                    guides.Add(new GuideLine(placed.LocalToPlan(new Vec2(jointX, -placed.Depth / 2 + 0.02)), placed.LocalToPlan(new Vec2(jointX, placed.Depth / 2 + 0.25))));
+                    placed = placed with { Position = placed.LocalToPlan(new Vec2(shift, 0)) };
+                }
             }
         }
 
-        if (settings.Guides)
+        if (settings.Pieces && face is null)
         {
             var (minX, minY, maxX, maxY) = Polygon.Bounds(placed.Footprint());
             var xs = new[] { minX, (minX + maxX) / 2, maxX };
@@ -330,14 +337,14 @@ public static class Snapper
                             continue; // centres align with centres, edges with edges
                         }
                         var dx = oxs[j] - xs[i];
-                        if (face is null && Math.Abs(dx) < bestDx)
+                        if (Math.Abs(dx) < bestDx)
                         {
                             bestDx = Math.Abs(dx);
                             shiftX = dx;
                             guideX = new GuideLine(new Vec2(oxs[j], (oMinY + oMaxY) / 2), new Vec2(oxs[j], (minY + maxY) / 2));
                         }
                         var dy = oys[j] - ys[i];
-                        if (face is null && Math.Abs(dy) < bestDy)
+                        if (Math.Abs(dy) < bestDy)
                         {
                             bestDy = Math.Abs(dy);
                             shiftY = dy;
@@ -365,6 +372,130 @@ public static class Snapper
 
         return new ItemSnap(placed, guides.ToImmutable(), face, OverlapsWalls(placed, plan));
     }
+
+    /// <summary>
+    /// The slide along its wall that brings a piece to the nearest joint within <paramref name="tolerance"/>, and
+    /// where the joint lies (both in the piece's own x). A slide that would push it into a neighbour is skipped.
+    /// </summary>
+    private static (double Shift, double JointX)? Joint(Item placed, WallFace face, IReadOnlyList<Item> others, SnapSettings settings, double tolerance)
+    {
+        var hw = placed.Width / 2;
+        var (left, right, blocks) = Limits(placed, face, others, settings.Pieces);
+        var candidates = new List<(double Shift, double JointX)>();
+        if (settings.Walls)
+        {
+            var centre = placed.PlanToLocal(Vec2.Lerp(face.A, face.B, 0.5)).X;
+            candidates.Add((centre, centre));
+        }
+        candidates.AddRange(left.Select(x => (x + hw, x)));
+        candidates.AddRange(right.Select(x => (x - hw, x)));
+        (double Shift, double JointX)? best = null;
+        foreach (var c in candidates)
+        {
+            var (x0, x1) = (c.Shift - hw, c.Shift + hw);
+            if (Math.Abs(c.Shift) <= tolerance && (best is null || Math.Abs(c.Shift) < Math.Abs(best.Value.Shift) - 1e-9)
+                && !blocks.Any(b => Math.Min(x1, b.X1) - Math.Max(x0, b.X0) > 0.005))
+            {
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// What bounds a piece along its back, in its own x: the ends of the wall face it backs onto, and the ends of
+    /// every other piece that stands in its strip (overlapping it in depth and in height). Left limits stop its
+    /// left end, right limits its right end, and blocks are the spans it must not slide into.
+    /// </summary>
+    private static (List<double> Left, List<double> Right, List<(double X0, double X1)> Blocks) Limits(Item placed, WallFace? face, IReadOnlyList<Item> others, bool pieces)
+    {
+        var hd = placed.Depth / 2;
+        var left = new List<double>();
+        var right = new List<double>();
+        var blocks = new List<(double X0, double X1)>();
+        if (face is { } f)
+        {
+            var (a, b) = (placed.PlanToLocal(f.A).X, placed.PlanToLocal(f.B).X);
+            left.Add(Math.Min(a, b));
+            right.Add(Math.Max(a, b));
+        }
+        if (!pieces)
+        {
+            return (left, right, blocks);
+        }
+        foreach (var o in others)
+        {
+            if (o.Id == placed.Id || o.Elevation >= placed.Elevation + placed.Height - 1e-3 || placed.Elevation >= o.Elevation + o.Height - 1e-3)
+            {
+                continue;
+            }
+            var (x0, y0, x1, y1) = Polygon.Bounds([.. o.Footprint().Select(placed.PlanToLocal)]);
+            if (y1 <= -hd + 0.01 || y0 >= hd - 0.01)
+            {
+                continue;
+            }
+            left.Add(x1);
+            right.Add(x0);
+            blocks.Add((x0, x1));
+        }
+        return (left, right, blocks);
+    }
+
+    /// <summary>The wall face a piece backs onto: one looking the way the piece faces, with the piece's back within 3 cm of it.</summary>
+    private static WallFace? BackFace(Item item, PlanModel plan)
+    {
+        var front = new Vec2(0, 1).Rotate(item.RotationRadians);
+        foreach (var f in plan.Faces)
+        {
+            if (f.RoomId is null || Vec2.Dot(f.Normal, front) < 0.995)
+            {
+                continue;
+            }
+            var along = Vec2.Dot(item.Position - f.A, (f.B - f.A).Normalized());
+            var back = Vec2.Dot(item.Position - f.A, f.Normal) - item.Depth / 2;
+            if (along >= 0 && along <= f.A.DistanceTo(f.B) && Math.Abs(back) < 0.03)
+            {
+                return f;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The width a piece takes when one end is dragged to <paramref name="width"/> from the other: the nearest joint
+    /// within <paramref name="tolerance"/> (an end of the wall it backs onto, or a neighbour in its strip) when
+    /// pieces snap, else a whole number of <paramref name="module"/>. Returns the joint as a guide when it found one.
+    /// </summary>
+    public static (double Width, GuideLine? Joint) SnapWidth(Item item, bool movingRight, double width, PlanModel plan, IReadOnlyList<Item> others, SnapSettings settings, double module, double tolerance)
+    {
+        var fixedX = movingRight ? -item.Width / 2 : item.Width / 2;
+        var sign = movingRight ? 1 : -1;
+        var end = fixedX + sign * width;
+        if (settings.Pieces)
+        {
+            var (left, right, _) = Limits(item, BackFace(item, plan), others, pieces: true);
+            double? best = null;
+            foreach (var x in movingRight ? right : left)
+            {
+                if (sign * (x - fixedX) >= 0.1 && Math.Abs(x - end) <= tolerance && (best is null || Math.Abs(x - end) < Math.Abs(best.Value - end)))
+                {
+                    best = x;
+                }
+            }
+            if (best is { } joint)
+            {
+                var guide = new GuideLine(item.LocalToPlan(new Vec2(joint, -item.Depth / 2 + 0.02)), item.LocalToPlan(new Vec2(joint, item.Depth / 2 + 0.25)));
+                return (Math.Abs(joint - fixedX), guide);
+            }
+        }
+        return (RoundTo(width, module), null);
+    }
+
+    /// <summary>The step a resize rounds to: the 15 cm cabinet module (3 in in imperial) for kitchen cabinetry, else 1 cm.</summary>
+    public static double ModuleFor(string catalogId, UnitSystem units) =>
+        Furniture.IsPlainCounter(catalogId) || catalogId is "kitchen-run" or "wall-cabinets" or "island"
+            ? units is UnitSystem.FeetInches or UnitSystem.Inches ? 3 * 0.0254 : 0.15
+            : 0.01;
 
     public static bool OverlapsWalls(Item item, PlanModel plan)
     {
