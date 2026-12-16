@@ -781,7 +781,7 @@ public static class Furniture
     // ── Kitchen & bath ──────────────────────────────────────────────────────
 
     /// <summary>A deck tap at (<paramref name="x"/>, <paramref name="z"/>) on a surface at <paramref name="y"/>,
-    /// its spout reaching <paramref name="reach"/> toward +X when <paramref name="alongX"/>, else toward +Z.</summary>
+    /// its spout reaching <paramref name="reach"/> toward +X when <paramref name="alongX"/>, else along Z (toward -Z when negative).</summary>
     private static void Tap(Rig r, double x, double z, double y, double rise, double reach, bool alongX, string slot)
     {
         r.Cyl(x, z, 0.024, y, y + 0.022, slot, 12).Ring(y + 0.011, faint: true);
@@ -795,8 +795,8 @@ public static class Furniture
         }
         else
         {
-            r.Box(x - 0.012, x + 0.012, y + rise - 0.025, y + rise, z, z + reach, slot);
-            r.Cyl(x, z + reach - 0.013, 0.013, y + rise - 0.045, y + rise - 0.025, slot, 8, PartFlags.Detail).Ring(y + rise - 0.035);
+            r.Box(x - 0.012, x + 0.012, y + rise - 0.025, y + rise, Math.Min(z, z + reach), Math.Max(z, z + reach), slot);
+            r.Cyl(x, z + reach - Math.CopySign(0.013, reach), 0.013, y + rise - 0.045, y + rise - 0.025, slot, 8, PartFlags.Detail).Ring(y + rise - 0.035);
             r.Detail(x + 0.014, x + 0.09, y + rise * 0.7, y + rise * 0.7 + 0.012, z - 0.006, z + 0.006, slot);
         }
     }
@@ -909,9 +909,10 @@ public static class Furniture
     /// <summary>
     /// A kitchen island: drawers and doors on the working side (-Z), panelled ends and seating side, and knee brackets
     /// under the overhang. With a cooktop the overhang shrinks to leave room under the hob, the middle bay becomes a
-    /// cooktop base (a false front over a pair of doors), and the hob's knobs face the cook.
+    /// cooktop base (a false front over a pair of doors), and the hob's knobs face the cook. With a sink the middle bay
+    /// is a sink base, and the bowl sits toward the cook with its tap on the deck behind it, spout toward the cook.
     /// </summary>
-    private static List<Part> Island(double w, double d, double h, bool cooktop)
+    private static List<Part> Island(double w, double d, double h, bool cooktop, bool sink = false)
     {
         var r = new Rig();
         var (hw, hd) = (w / 2, d / 2);
@@ -920,11 +921,11 @@ public static class Furniture
         var over = cooktop ? Math.Clamp(d - 0.62, 0, 0.3) : Math.Min(0.3, d * 0.32);
         var zs = hd - over;
         var n = Math.Max(1, (int)Math.Round((w - 0.04) / 0.6));
-        if (cooktop && n % 2 == 0)
+        if ((cooktop || sink) && n % 2 == 0)
         {
             n--;
         }
-        var layout = new string(Enumerable.Range(0, n).Select(i => cooktop && i == n / 2 ? 'S' : i == 0 || i == n - 1 ? 'T' : 'P').ToArray());
+        var layout = new string(Enumerable.Range(0, n).Select(i => (cooktop || sink) && i == n / 2 ? 'S' : i == 0 || i == n - 1 ? 'T' : 'P').ToArray());
 
         // Plinth, carcass with panelled ends and a panelled seating side, drawers facing the kitchen (-Z).
         r.Box(-hw + 0.04, hw - 0.04, 0, toe, -hd + 0.1, zs - 0.06, "cabinets");
@@ -956,6 +957,80 @@ public static class Furniture
         {
             var (z0, z1) = (-hd + 0.04, zs);
             Hob(r, 0, (z0 + z1) / 2, Math.Min(0.76, w - 0.24), Math.Min(0.52, z1 - z0 - 0.04), h, -1, "metal");
+        }
+        if (sink)
+        {
+            var deck = Math.Min(0.12, (zs + hd) * 0.25);
+            var (z0, z1) = (-hd + Math.Min(0.06, d * 0.08), zs - deck);
+            var sw = Math.Min(0.76, w - 0.3);
+            r.Box(-sw / 2, sw / 2, h, h + 0.005, z0, z1, "metal").Panel(Face.Top, Math.Min(0.035, (z1 - z0) * 0.2)).Panel(Face.Top, Math.Min(0.045, (z1 - z0) * 0.28), faint: true);
+            r.Cyl(0, (z0 + z1) / 2, Math.Min(0.035, (z1 - z0) * 0.2), h + 0.005, h + 0.007, "metal", 12, PartFlags.Detail).TopRing(0.5).TopCenter();
+            Tap(r, 0, zs - deck * 0.55, h, 0.3, -Math.Min(0.2, (z1 - z0) * 0.6), false, "metal");
+        }
+        return r;
+    }
+
+    /// <summary>
+    /// A counter stool for an island or a bar: an upholstered seat at counter height on four steel legs braced by a
+    /// footrest ring, and, when the stool is tall enough, a low padded back on the back legs carried up as posts.
+    /// </summary>
+    private static List<Part> CounterStool(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var s = Math.Min(0.022, Math.Min(w, d) * 0.08);
+        var back = h - 0.62 >= 0.12;
+        var seatTop = back ? Math.Min(0.66, h - 0.14) : h;
+        var seatY = seatTop - Math.Min(0.05, seatTop * 0.08);
+        var apron = Math.Min(0.035, seatY * 0.06);
+        var foot = seatY * 0.36;
+        var t = s * 0.7;
+        var x = hw - 0.012 - s / 2;
+        var zf = hd - 0.012 - s / 2;
+        var zb = -hd + 0.012 + s / 2;
+
+        // Four steel legs, a weld where each rail meets them; the back pair runs on up as the back posts.
+        foreach (var sx in new[] { -1, 1 })
+        {
+            var side = sx > 0 ? Face.Right : Face.Left;
+            Leg(r, sx * x, zf, s, seatY, "frame")
+                .Dot(r.On(side, zf, foot + t / 2))
+                .Dot(r.On(side, zf, seatY - apron / 2))
+                .Dot(r.On(Face.Front, sx * x, foot + t / 2));
+            Leg(r, sx * x, zb, s, back ? h : seatY, "frame")
+                .Dot(r.On(side, zb, foot + t / 2))
+                .Dot(r.On(side, zb, seatY - apron / 2))
+                .Dot(r.On(Face.Back, sx * x, foot + t / 2));
+        }
+
+        // The footrest ring at the height a heel finds, and steel aprons under the seat, butted to the legs.
+        r.Box(-x + s / 2, x - s / 2, foot, foot + t, zf - t / 2, zf + t / 2, "frame").Belt(foot + t / 2, faint: true);
+        r.Box(-x + s / 2, x - s / 2, foot, foot + t, zb - t / 2, zb + t / 2, "frame");
+        r.Box(-x + s / 2, x - s / 2, seatY - apron, seatY, zf - t / 2, zf + t / 2, "frame");
+        r.Box(-x + s / 2, x - s / 2, seatY - apron, seatY, zb - t / 2, zb + t / 2, "frame");
+        foreach (var sx in new[] { -1, 1 })
+        {
+            r.Box(sx * x - t / 2, sx * x + t / 2, foot, foot + t, zb + s / 2, zf - s / 2, "frame");
+            r.Box(sx * x - t / 2, sx * x + t / 2, seatY - apron, seatY, zb + s / 2, zf - s / 2, "frame");
+        }
+
+        // The upholstered seat, in front of the back posts, with a welt round its edge and four buttons.
+        var sz0 = back ? zb + s / 2 : -hd;
+        r.Box(-hw, hw, seatY, seatTop, sz0, hd, "seat")
+            .Belt((seatY + seatTop) / 2)
+            .Panel(Face.Top, Math.Min(0.03, hw * 0.15), faint: true);
+        var (bu, bv) = (hw * 0.4, (hd - sz0) * 0.2);
+        foreach (var (ux, uz) in Corners4)
+        {
+            r.Dot(r.On(Face.Top, ux * bu, (sz0 + hd) / 2 + uz * bv));
+        }
+
+        if (back)
+        {
+            // The low back: a padded band between the posts, and a rail under it.
+            var bx = x - s / 2;
+            r.Box(-bx, bx, h - 0.09, h - 0.012, zb - s * 0.55, zb + s * 0.55, "seat").Belt(h - 0.051, faint: true);
+            r.Box(-bx, bx, seatTop + 0.035, seatTop + 0.05, zb - s * 0.3, zb + s * 0.3, "frame");
         }
         return r;
     }
@@ -1793,12 +1868,12 @@ public static class Furniture
 
     /// <summary>
     /// The piece this one is a variant of, which it is spaced and finished like: plain counters, the sink counter and
-    /// the dishwasher (under its stretch of worktop) are variants of the sink run, the cooktop island of the island,
+    /// the dishwasher (under its stretch of worktop) are variants of the sink run, the cooktop and sink islands of the island,
     /// the corner units of the tall cabinets. Any other piece is its own.
     /// </summary>
     public static string BaseOf(string catalogId) =>
         IsPlainCounter(catalogId) || catalogId is "sink-counter" or "dishwasher" ? "kitchen-run"
-        : catalogId == "island-cooktop" ? "island"
+        : catalogId is "island-cooktop" or "island-sink" ? "island"
         : catalogId is "corner-oven-tower" or "corner-pantry" ? catalogId["corner-".Length..]
         : catalogId;
 
@@ -1816,6 +1891,9 @@ public static class Furniture
         new("dining-chair", "Dining chair", "Seating", 0.46, 0.52, 0.82, false, Placement.Floor, 0, false, 0,
             [new("frame", "Frame", "oak"), new("seat", "Seat", "wool-charcoal")],
             DiningChair),
+        new("counter-stool", "Counter stool", "Seating", 0.42, 0.42, 0.86, false, Placement.Floor, 0, false, 0,
+            [new("frame", "Frame", "black-metal"), new("seat", "Seat", "leather-cognac")],
+            CounterStool),
         new("office-chair", "Task chair", "Seating", 0.62, 0.62, 0.98, false, Placement.Floor, 0, false, 0,
             [new("seat", "Upholstery", "wool-charcoal"), new("frame", "Frame", "black-metal")],
             TaskChair),
@@ -1894,6 +1972,9 @@ public static class Furniture
         new("island-cooktop", "Island with cooktop", "Kitchen & bath", 1.8, 0.95, 0.92, false, Placement.Floor, 0, true, 0,
             [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Hob & handles", "black-metal")],
             (w, d, h) => Island(w, d, h, cooktop: true)),
+        new("island-sink", "Island with sink", "Kitchen & bath", 1.8, 0.95, 0.92, false, Placement.Floor, 0, true, 0,
+            [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Sink & tap", "steel")],
+            (w, d, h) => Island(w, d, h, cooktop: false, sink: true)),
         new("fridge", "Refrigerator", "Kitchen & bath", 0.75, 0.7, 1.85, true, Placement.Floor, 0, false, 0,
             [new("body", "Finish", "steel")],
             Fridge),

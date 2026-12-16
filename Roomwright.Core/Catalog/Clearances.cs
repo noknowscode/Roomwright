@@ -36,8 +36,9 @@ public static class Clearances
         ["wardrobe"] = new(0.9, "doors and dressing"),
         ["bed"] = new(0.6, "getting in", Sides: 0.6, SideStart: 0.45, Companions: ["nightstand"]),
         ["kitchen-run"] = new(1.0, "work aisle"),
-        // The working side faces the counter run (the island's back); its other sides are walkways.
-        ["island"] = new(0, "work aisle", Back: 1.0),
+        // The working side faces the counter run (the island's back); its other sides are walkways, and stools tuck
+        // under the overhang on the seating side.
+        ["island"] = new(0, "work aisle", Back: 1.0, Companions: ["counter-stool"]),
         ["fridge"] = new(0.9, "door swing"),
         ["oven-tower"] = new(1.0, "oven door"),
         ["range"] = new(1.0, "oven door"),

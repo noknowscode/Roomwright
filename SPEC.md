@@ -1482,3 +1482,50 @@ Five requests from one session, built in this order with one commit each:
 - Washer and dryer doors are square bezels with round rings, since cylinders are vertical only.
 - The hood's default 0.84 m height ends below a 2.8 m ceiling; a taller chimney is a resize away.
 - The preset eye-level camera in the Loft sample stands inside the living-room plant, whose leaf fills the view. This predates the appliances: the previous build shows the same frame.
+
+# Addendum: island seating and a sink island
+
+## Where it stands
+
+- An island can carry a cooktop but not a sink, so a kitchen with the sink in the island can't be drawn.
+- There is no counter-height seat. A dining chair at an island sits 25 cm too low, and Study reports it as overlapping the island.
+- Planning five kitchen layouts for a real house hit both gaps.
+
+## Architecture Brief
+
+- Two library pieces in `Furniture.All`:
+
+  | Id | Name | Category | Default size (m) | Built from |
+  |---|---|---|---|---|
+  | `counter-stool` | Counter stool | Seating | 0.42 × 0.42 × 0.86 | four steel legs, a footrest ring, aprons, an upholstered seat at 66 cm, a low padded back on the back posts |
+  | `island-sink` | Island with sink | Kitchen & bath | 1.8 × 0.95 × 0.92 | the island, a sink base in the middle bay, the bowl toward the cook (-Z), the tap on the deck behind it with its spout toward the cook |
+
+- `Island(w, d, h, cooktop, sink)` gains the sink flag. `Tap` takes a negative reach for a spout toward -Z.
+- `BaseOf("island-sink")` is `island`, so it is spaced, finished and resized like the island.
+- The island's clearance lists `counter-stool` as a companion: stools tucked under the overhang are not overlaps, as chairs at a table are not.
+- Checks: a sink island counts as the kitchen's sink. "No cooktop" fires for any kitchen with a sink and no cooktop (sink run, cooktop island or range).
+- Stools don't count toward the brief's dining seats, which stay dining chairs.
+
+## Design Brief
+
+- The stool follows the dining chair's anatomy: square steel legs on glides, welds where the rails meet them, a belted seat with a welt panel and four buttons. Black metal frame, cognac leather seat.
+- The sink island reuses the counter sink's rim, strainer and tap parts, mirrored to face the working side.
+
+## Interaction Brief
+
+- Both pieces sit in the Furnish library and place, rotate, resize and snap like their neighbours. No new controls.
+- Runtime verification: a kitchen with a sink island and stools on the plan and in the 3D view.
+
+## Implementation Plan
+
+1. Builders, definitions, `BaseOf`, the companion and the checks; tests.
+2. Verify in the app, document, commit.
+
+## As built
+
+- Parts at default size (solids + marks): counter stool 67, island with sink 192.
+- Tests: 3 new (240 in all).
+
+## Unresolved Questions
+
+- A peninsula with seating still needs an island piece placed against a run; plain counters have no overhang.
