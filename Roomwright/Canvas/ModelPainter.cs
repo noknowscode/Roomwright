@@ -74,7 +74,10 @@ public sealed partial class ModelPainter : IDisposable
         public MeshFace Face;
         public SKPoint[] Points;
         public double Depth;
+        /// <summary>How far in front of the wall tile it was pulled to the face stands; 0 when not pulled.</summary>
+        public double Offset;
         public int Layer;
+        public int Index;
     }
 
     public void Paint(SKCanvas c, ModelFrame f, float width, float height)
@@ -126,8 +129,9 @@ public sealed partial class ModelPainter : IDisposable
         }
 
         _list.Clear();
-        foreach (var face in mesh.Faces)
+        for (var index = 0; index < mesh.Faces.Count; index++)
         {
+            var face = mesh.Faces[index];
             var toEye = cam.Eye - face.Center;
             if (face.Role != FaceRole.Glass && Vec3.Dot(face.Normal, toEye) <= 0)
             {
@@ -151,16 +155,24 @@ public sealed partial class ModelPainter : IDisposable
                     }
                 }
             }
+            var offset = 0.0;
             if (face.Hosts is { } hosts)
             {
-                // Trim on a wall draws just after the wall tiles behind it that face the eye.
+                // Trim on a wall draws just after the wall tiles behind it that face the eye; a piece lying on the
+                // wall draws there whole, even a face of it whose own middle is nearer.
+                var nearest = face.Layered ? double.MaxValue : depth;
                 foreach (var h in hosts)
                 {
                     var toHost = cam.Eye - h.Center;
-                    if (Vec3.Dot(h.Normal, toHost) > 0)
+                    if (Vec3.Dot(h.Normal, toHost) > 0 && toHost.Length - 1e-3 < nearest)
                     {
-                        depth = Math.Min(depth, toHost.Length - 1e-3);
+                        nearest = toHost.Length - 1e-3;
+                        offset = Vec3.Dot(face.Center - h.Points[0], h.Normal);
                     }
+                }
+                if (nearest < double.MaxValue)
+                {
+                    depth = nearest;
                 }
             }
             _list.Add(new Projected
@@ -168,10 +180,18 @@ public sealed partial class ModelPainter : IDisposable
                 Face = face,
                 Points = pts,
                 Depth = depth,
+                Offset = offset,
                 Layer = face.Role switch { FaceRole.Floor => 0, FaceRole.Rug => 1, _ => BelowFloor(face) ? -1 : 2 },
+                Index = index,
             });
         }
-        _list.Sort((a, b) => a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer) : b.Depth.CompareTo(a.Depth));
+        // Faces pulled to the same wall tile tie. Seen from in front of that tile, the one standing further off
+        // the wall is nearer: a picture's mount, then its print, then the frame around the print. Build order
+        // settles what is left, where an unstable sort would reorder it whenever another face is added.
+        _list.Sort((a, b) => a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer)
+            : a.Depth != b.Depth ? b.Depth.CompareTo(a.Depth)
+            : a.Offset != b.Offset ? a.Offset.CompareTo(b.Offset)
+            : a.Index.CompareTo(b.Index));
         LastFaceCount = _list.Count;
 
         var shadowsDrawn = false;
