@@ -59,6 +59,8 @@ public sealed partial class ModelPainter : IDisposable
     /// <summary>Surface marks (seams, joints, screws) drawn in the last frame, for the frame log.</summary>
     public int LastMarkCount { get; private set; }
     private readonly List<Projected> _list = [];
+    /// <summary>This frame's sort depth per drawn face, read by the faces standing on it.</summary>
+    private readonly Dictionary<MeshFace, double> _sortDepth = new(ReferenceEqualityComparer.Instance);
     private readonly SKPathEffect _dash = SKPathEffect.CreateDash([4, 3], 0);
     private readonly List<SKPoint> _dotPoints = [];
     private readonly SKMaskFilter _shadedBlur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 6);
@@ -126,6 +128,7 @@ public sealed partial class ModelPainter : IDisposable
         }
 
         _list.Clear();
+        _sortDepth.Clear();
         foreach (var face in mesh.Faces)
         {
             var toEye = cam.Eye - face.Center;
@@ -153,16 +156,19 @@ public sealed partial class ModelPainter : IDisposable
             }
             if (face.Hosts is { } hosts)
             {
-                // Trim on a wall draws just after the wall tiles behind it that face the eye.
+                // Trim on a wall, or a knob on its panel, draws just after the faces behind it that face the eye.
+                // Hosts come first in the mesh, so their own sort depth is known: a button draws after its panel
+                // even where the panel moved up the order for the door behind it.
                 foreach (var h in hosts)
                 {
                     var toHost = cam.Eye - h.Center;
                     if (Vec3.Dot(h.Normal, toHost) > 0)
                     {
-                        depth = Math.Min(depth, toHost.Length - 1e-3);
+                        depth = Math.Min(depth, (_sortDepth.TryGetValue(h, out var hd) ? hd : toHost.Length) - 1e-4);
                     }
                 }
             }
+            _sortDepth[face] = depth;
             _list.Add(new Projected
             {
                 Face = face,
