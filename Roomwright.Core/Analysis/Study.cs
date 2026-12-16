@@ -294,11 +294,10 @@ public sealed class Study
 
         var full = Rect(depth);
         // Fitted kitchen pieces butted against this face (a run turning a corner) are part of the run, not in its way.
-        var fitted = Furniture.IsFitted(item.CatalogId);
-        var butted = Rect(0.03);
+        var leg = Furniture.IsFitted(item.CatalogId) ? LegOff(item.Id, Rect(0.03)) : [];
         var candidates = Walls.Concat(Obstacles)
             .Where(o => o.Id != item.Id && (o.CatalogId is null || !c.Allows(o.CatalogId)))
-            .Where(o => !(fitted && o.CatalogId is { } id && Furniture.IsFitted(id) && Polygon.ConvexOverlap(butted, o.Shape)))
+            .Where(o => !leg.Contains(o.Id))
             .Where(o => Polygon.ConvexOverlap(full, o.Shape))
             .ToList();
         if (candidates.Count == 0)
@@ -322,6 +321,34 @@ public sealed class Study
         var probe = Rect(hi + 0.005);
         var blocker = candidates.FirstOrDefault(o => Polygon.ConvexOverlap(probe, o.Shape)) ?? candidates[0];
         return (lo, blocker);
+    }
+
+    /// <summary>
+    /// The leg a run turns into at <paramref name="butted"/>: the fitted pieces butted against that strip, and the pieces
+    /// joined end to end beyond them facing the same way (a dishwasher at the corner, then the counter past it). A piece
+    /// facing another way starts another leg, which can still pinch the aisle.
+    /// </summary>
+    private HashSet<string> LegOff(string itemId, Vec2[] butted)
+    {
+        var fitted = Obstacles.Where(o => o.Id != itemId && o.CatalogId is { } id && Furniture.IsFitted(id)).ToList();
+        var leg = fitted.Where(o => Polygon.ConvexOverlap(butted, o.Shape)).ToList();
+        var ids = leg.Select(o => o.Id).ToHashSet();
+        for (var k = 0; k < leg.Count; k++)
+        {
+            var turn = TurnOf(leg[k].Id);
+            foreach (var o in fitted)
+            {
+                // A negative tolerance counts pieces within 1 cm of each other as joined.
+                if (!ids.Contains(o.Id) && Math.Abs(Math.IEEERemainder(TurnOf(o.Id) - turn, 360)) < 1 && Polygon.ConvexOverlap(leg[k].Shape, o.Shape, -0.01))
+                {
+                    ids.Add(o.Id);
+                    leg.Add(o);
+                }
+            }
+        }
+        return ids;
+
+        double TurnOf(string id) => Project.Items.FirstOrDefault(i => i.Id == id)?.Rotation ?? double.NaN;
     }
 
     /// <summary>Pieces that sit inside each other or inside a wall, column or stair.</summary>

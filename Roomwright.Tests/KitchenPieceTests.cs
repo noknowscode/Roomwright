@@ -117,6 +117,27 @@ public class KitchenPieceTests
         Assert.That(Checks.For(galley).Any(i => i.Key is "clear:i-galley|i-kitchen" or "clear:i-kitchen|i-galley"), Is.True);
     }
 
+    [Test]
+    public void A_dishwasher_at_the_corner_keeps_the_rest_of_its_leg_out_of_the_aisle()
+    {
+        var sample = SampleProject.Create();
+        var run = sample.Items.Single(i => i.CatalogId == "kitchen-run");
+        var front = run.Position.Y + 0.31;
+
+        // Down the partition from the corner: a dishwasher butted against the run's front, then a counter past it.
+        var dishwasher = new Item("i-dw", "dishwasher", new Vec2(5.95 - 0.31, front + 0.30), 90, 0.6, 0.62, 0.92, Fixed: true);
+        var counter = new Item("i-leg", "counter-90", new Vec2(5.95 - 0.31, front + 0.6 + 0.45), 90, 0.9, 0.62, 0.92, Fixed: true);
+        var l = sample with { Items = sample.Items.Add(dishwasher).Add(counter) };
+        static bool Blocks(Project p, Item a, Item b) =>
+            Checks.For(p).Any(i => i.Key == $"clear:{a.Id}|{b.Id}" || i.Key == $"clear:{b.Id}|{a.Id}");
+        Assert.That(Blocks(l, run, counter), Is.False, "the counter is the same leg as the dishwasher");
+
+        // A counter facing the run across 50 cm, butted against that leg (a U), is still in the run's way.
+        var opposite = new Item("i-opposite", "counter-120", new Vec2(5.95 - 0.62 - 0.6, front + 0.5 + 0.31), 180, 1.2, 0.62, 0.92, Fixed: true);
+        var u = l with { Items = l.Items.Add(opposite) };
+        Assert.That(Blocks(u, run, opposite), Is.True);
+    }
+
     [TestCase("corner-oven-tower")]
     [TestCase("corner-pantry")]
     public void A_corner_unit_puts_its_face_between_the_front_corners_of_its_neighbours(string id)
