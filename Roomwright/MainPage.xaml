@@ -47,7 +47,7 @@
         <Rectangle Width="1" Height="22" Fill="{ThemeResource OutlineVariantBrush}" Margin="8,0" VerticalAlignment="Center" />
         <utu:CardContentControl Style="{StaticResource SegmentTrackStyle}">
           <StackPanel Orientation="Horizontal" Spacing="2">
-            <ToggleButton x:Name="PlanModeButton" Style="{StaticResource SegmentToggleStyle}" AutomationProperties.Name="Plan view" ToolTipService.ToolTip="Plan (Tab cycles views)">
+            <ToggleButton x:Name="PlanModeButton" Style="{StaticResource SegmentToggleStyle}" AutomationProperties.Name="Plan view" ToolTipService.ToolTip="Floor plan">
               <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE80A;" FontSize="13" /><TextBlock Text="Plan" /></StackPanel>
             </ToggleButton>
             <ToggleButton x:Name="SplitModeButton" Style="{StaticResource SegmentToggleStyle}" AutomationProperties.Name="Split view" ToolTipService.ToolTip="Plan and 3D side by side">
