@@ -601,11 +601,71 @@ public sealed partial class ModelView : UserControl
             var centred = pose with { Target = center + cam.Right * ((x0 + x1) / 2) + cam.Up * ((y0 + y1) / 2) };
             return WithDistanceFor(centred, framing);
         }
+        if (FrameAspect is { } frame)
+        {
+            // Render stage: the whole room goes inside the guide (the image edges), not the whole view.
+            var t = doc.Walls.Length == 0 ? 0 : doc.Walls.Max(w => w.Thickness) / 2;
+            var wallTop = doc.Walls.Length == 0 ? doc.DefaultWallHeight : doc.Walls.Max(w => w.Height);
+            return GuideFit((b.Item1 - t, b.Item2 - t, b.Item3 + t, b.Item4 + t), wallTop, center, yaw, 0.68, fov, frame);
+        }
         var halfV = fov * Math.PI / 360;
         var halfH = Math.Atan(Math.Tan(halfV) * aspect);
         var distance = radius / Math.Sin(Math.Min(halfV, halfH)) * 0.92;
         // The blueprint lens looks down at close to the isometric angle (35°).
         return new CameraPose(center, distance, yaw, _style == ModelStyle.Blueprint ? 0.62 : 0.68, fov);
+    }
+
+    /// <summary>
+    /// The Render stage's overview: the room's box, floor to wall tops, fitted inside the frame guide through the
+    /// view's own lens, lens shift included, then centred in it. A bounding-sphere fit misses with straight
+    /// verticals on: the shift moves the picture up and the near corner spills below the guide.
+    /// </summary>
+    private CameraPose GuideFit((double X0, double Z0, double X1, double Z1) box, double top, Vec3 center, double yaw, double pitch, double fov, double frame)
+    {
+        var (vw, vh) = (Math.Max(1, ActualWidth), Math.Max(1, ActualHeight));
+        var gh = ModelPainter.FrameGuideScale * (vw / vh > frame ? vh : vw / frame);
+        var (gx, gy) = (gh * frame / vw, gh / vh);
+        Vec3[] corners = [.. from x in new[] { box.X0, box.X1 } from z in new[] { box.Z0, box.Z1 } from y in new[] { 0.0, top } select new Vec3(x, y, z)];
+        Camera At(Vec3 target, double distance) => new(new CameraPose(target, distance, yaw, pitch, fov), vw / vh, Straight);
+
+        // The box on the image in halves of the guide: inside it when every value is within ±1.
+        (double X0, double X1, double Y0, double Y1)? Extent(Camera cam)
+        {
+            var (x0, x1, y0, y1) = (double.MaxValue, double.MinValue, double.MaxValue, double.MinValue);
+            foreach (var p in corners)
+            {
+                var v = cam.ToView(p);
+                if (v.Z < 0.05)
+                {
+                    return null;
+                }
+                var (x, y) = cam.ViewToNdc(v);
+                (x0, x1, y0, y1) = (Math.Min(x0, x / gx), Math.Max(x1, x / gx), Math.Min(y0, y / gy), Math.Max(y1, y / gy));
+            }
+            return (x0, x1, y0, y1);
+        }
+        bool Fits(Vec3 target, double distance) => Extent(At(target, distance)) is { } e && e.X0 >= -1 && e.X1 <= 1 && e.Y0 >= -1 && e.Y1 <= 1;
+
+        var (aim, dist) = (center, 200.0);
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var (lo, hi) = (0.1, 200.0);
+            for (var i = 0; i < 48; i++)
+            {
+                var mid = Math.Sqrt(lo * hi);
+                (lo, hi) = Fits(aim, mid) ? (lo, mid) : (mid, hi);
+            }
+            dist = hi;
+            // Move the aim so the box sits in the middle of the guide, then fit again from there.
+            var cam = At(aim, dist);
+            if (Extent(cam) is not { } e)
+            {
+                break;
+            }
+            var depth = cam.ToView(aim).Z;
+            aim += cam.Right * ((e.X0 + e.X1) / 2 * gx * depth * cam.TanHalf * cam.Aspect) + cam.Up * ((e.Y0 + e.Y1) / 2 * gy * depth * cam.TanHalf);
+        }
+        return new CameraPose(aim, dist, yaw, pitch, fov);
     }
 
     /// <summary>
