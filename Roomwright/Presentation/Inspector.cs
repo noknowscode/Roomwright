@@ -125,7 +125,7 @@ public static class Inspector
         {
             sections.Add(new("Section A–A",
             [
-                new ReadoutField("Cut length", () => Doc(vm).Section is { } s ? Units.Dimension(s.A.DistanceTo(s.B)) : "—"),
+                new ReadoutField("Cut length", () => Doc(vm).Section is { } s ? Units.Length(s.A.DistanceTo(s.B)) : "—"),
                 new NoteField("The section looks to the right of the way it was drawn. Flip turns it round; X draws a new one."),
                 new ActionsField(
                 [
@@ -200,7 +200,7 @@ public static class Inspector
         var id = stair.Id;
         Stair S() => Doc(vm).FindStair(id) ?? stair;
         void Set(Func<Stair, Stair> change, string label) => vm.Commit(Doc(vm).ReplaceStair(change(S())), label);
-        static string Mm(double metres) => $"{Math.Round(metres * 1000):0} mm";
+        static string Mm(double metres) => Units.Fine(metres, step: 0.001);
         var flight = new List<Field>
         {
             new LengthField("Width", () => S().Width, v => Set(s => s with { Width = Math.Clamp(v, 0.6, 2.4) }, "Set stair width"), 0.6, 2.4),
@@ -252,7 +252,7 @@ public static class Inspector
         var wall = Doc(vm).FindWall(opening.WallId);
         // The door's type and hand decide which fields show, so a change of either rebuilds the panel.
         var shape = opening.Kind == OpeningKind.Door ? $":{opening.DoorType}:{DoorGeometry.HasHand(opening)}" : "";
-        return new InspectorContent($"opening:{id}:{vm.Stage}{shape}", opening.DisplayName, wall is null ? "" : $"In a {Units.Dimension(wall.Length)} m wall", sections);
+        return new InspectorContent($"opening:{id}:{vm.Stage}{shape}", opening.DisplayName, wall is null ? "" : $"In a {Units.Length(wall.Length)} wall", sections);
 
         List<Field> DoorFields()
         {
@@ -291,7 +291,7 @@ public static class Inspector
             new TextField("Name", () => R().Name, v => vm.Commit(Doc(vm).ReplaceRoom(R() with { Name = string.IsNullOrWhiteSpace(v) ? R().Name : v.Trim() }), "Rename room")),
             new LengthField("Ceiling height", () => R().CeilingHeight, v => vm.Commit(Doc(vm).ReplaceRoom(R() with { CeilingHeight = Math.Clamp(v, 2, 6) }), "Set ceiling height"), 2, 6),
             new ReadoutField("Floor area", () => Shape() is { } s ? Units.Area(s.FloorArea) : "—"),
-            new ReadoutField("Perimeter", () => Shape() is { } s ? $"{Units.Dimension(Polygon.Perimeter(s.Polygon))} m" : "—"),
+            new ReadoutField("Perimeter", () => Shape() is { } s ? Units.Length(Polygon.Perimeter(s.Polygon)) : "—"),
         };
         var sections = new List<InspectorSection> { new("Room", fields) };
 
@@ -306,7 +306,7 @@ public static class Inspector
                 var label = axis == RoomAxis.Width ? "Width" : "Depth";
                 if ((axis == RoomAxis.Width ? size.WidthLock : size.DepthLock) is { } why)
                 {
-                    shape.Add(new ReadoutField(label, () => $"{Units.Dimension(Measure(axis))} m"));
+                    shape.Add(new ReadoutField(label, () => Units.Length(Measure(axis))));
                     shape.Add(new NoteField($"{why}: the {label.ToLowerInvariant()} stays as built."));
                 }
                 else

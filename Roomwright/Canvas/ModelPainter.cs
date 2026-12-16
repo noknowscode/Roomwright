@@ -1,3 +1,4 @@
+using Roomwright.Core.Editing;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
 using Roomwright.Core.Plan;
@@ -356,7 +357,7 @@ public sealed partial class ModelPainter : IDisposable
                 continue;
             }
             lastLabel = at.Y;
-            var value = level.Height < 0.005 ? "±0.00" : $"+{level.Height:0.00}";
+            var value = level.Height < 0.005 ? "±" + Units.Dimension(0) : "+" + Units.Dimension(level.Height);
             _fill.Shader = null;
             _fill.Color = ink;
             c.DrawText($"{value} {level.Name}", at.X - 9, at.Y - (metrics.Ascent + metrics.Descent) / 2, SKTextAlign.Right, font, _fill);

@@ -45,8 +45,22 @@ public sealed partial class EditorViewModel : ObservableObject
         Hint = HintFor(Stage, Tool);
     }
 
-    /// <summary>The document on screen: the committed state, or a gesture's preview of it.</summary>
-    public Project Document { get; private set; }
+    /// <summary>The document on screen: the committed state, or a gesture's preview of it. Its unit is the app's display unit.</summary>
+    public Project Document
+    {
+        get => _document;
+        [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_document))]
+        private set
+        {
+            _document = value;
+            Units.Display = value.Units;
+        }
+    }
+
+    private Project _document;
+
+    /// <summary>The status bar's unit: "m", "cm", "mm", "ft-in" or "in".</summary>
+    public string UnitLabel => Units.Abbreviation(Document.Units);
 
     public Project Committed => _history.Current;
 
@@ -108,6 +122,23 @@ public sealed partial class EditorViewModel : ObservableObject
     public string ProjectName => Committed.Name;
 
     public string SchemeName => Document.ActiveScheme.Name;
+
+    /// <summary>Shows every length in <paramref name="units"/>. Saved with the project and undoable.</summary>
+    public void SetUnits(UnitSystem units)
+    {
+        if (Committed.Units == units)
+        {
+            return;
+        }
+        Commit(Committed with { Units = units }, units switch
+        {
+            UnitSystem.Centimetres => "Show lengths in centimetres",
+            UnitSystem.Millimetres => "Show lengths in millimetres",
+            UnitSystem.FeetInches => "Show lengths in feet and inches",
+            UnitSystem.Inches => "Show lengths in inches",
+            _ => "Show lengths in metres",
+        });
+    }
 
     // ── Workspace: what each stage and view shows ───────────────────────────
 
@@ -205,6 +236,7 @@ public sealed partial class EditorViewModel : ObservableObject
         // Always notify: committing the previewed document keeps the same reference, and listeners still need the commit.
         Document = _history.Current;
         DocumentChanged?.Invoke();
+        OnPropertyChanged(nameof(UnitLabel));
         if (Selection is { } s && !Exists(Document, s))
         {
             Selection = null;

@@ -54,9 +54,11 @@ public sealed partial class InspectorView : UserControl
             return;
         }
         var content = Source(_vm);
-        if (content.Key != _key)
+        // A change of units rebuilds too: titles and subtitles carry lengths.
+        var key = $"{content.Key}|{Units.Display}";
+        if (key != _key)
         {
-            _key = content.Key;
+            _key = key;
             Rebuild(content);
             return;
         }
@@ -121,7 +123,7 @@ public sealed partial class InspectorView : UserControl
 
     private UIElement Build(Field field) => field switch
     {
-        LengthField f => BuildText(f.Label, () => Units.Length(f.Get()), text =>
+        LengthField f => BuildText(f.Label, () => Units.Field(f.Get()), text =>
         {
             if (Units.TryParseLength(text, out var v) && v >= f.Min - 1e-9 && v <= f.Max + 1e-9)
             {
@@ -129,7 +131,7 @@ public sealed partial class InspectorView : UserControl
                 return true;
             }
             return false;
-        }, mono: true, error: $"Type a length between {Units.Dimension(f.Min)} and {Units.Dimension(f.Max)} m, like 3.4, 340cm or 11'"),
+        }, mono: true, error: $"Type a length between {Units.Length(f.Min)} and {Units.Length(f.Max)}, like 3.4 m, 340 cm or 11'-2\""),
         NumberField f => BuildText(f.Label, () => f.Get().ToString(f.Format, System.Globalization.CultureInfo.InvariantCulture) + f.Unit, text =>
         {
             if (Units.TryParseNumber(text, out var v) && v >= f.Min && v <= f.Max)
@@ -166,6 +168,13 @@ public sealed partial class InspectorView : UserControl
         {
             if (_refreshing)
             {
+                return;
+            }
+            // Unchanged text commits nothing: a rounded display (¼", 1 mm) must never rewrite the model.
+            if (box.Text == get())
+            {
+                box.BorderBrush = normalBrush;
+                ToolTipService.SetToolTip(box, null);
                 return;
             }
             if (commit(box.Text))

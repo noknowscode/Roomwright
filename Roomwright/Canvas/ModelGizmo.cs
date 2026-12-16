@@ -37,7 +37,7 @@ public sealed record ModelGizmo(Entity Target, GizmoDimension Width, GizmoDimens
         return font.MeasureText(label) + 16 + (grip ? GripWidth : 0);
     }
 
-    public static string Label(double metres) => $"{Units.Dimension(metres)} m";
+    public static string Label(double metres) => Units.Length(metres);
 
     /// <summary>
     /// The gizmo for <paramref name="selection"/>, or null when it is not an item or opening.

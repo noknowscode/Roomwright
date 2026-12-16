@@ -1,6 +1,6 @@
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using Roomwright.Core.Catalog;
+using Roomwright.Core.Editing;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
 using Roomwright.Core.Plan;
@@ -87,7 +87,7 @@ public static class Checks
             {
                 issues.Add(new($"brief:size:{room.Info.Id}", Severity.Review, CheckGroup.Brief,
                     $"{room.Info.Name} is small for a {(isDouble ? "double" : "single")}",
-                    $"{Area(room.FloorArea)}, {M(width)} wide · needs {Area(needArea)}, {M(needWidth)}", room.LabelPoint, [room.Info.Id]));
+                    $"{Area(s, room.FloorArea)}, {M(s, width)} wide · needs {Area(s, needArea)}, {M(s, needWidth)}", room.LabelPoint, [room.Info.Id]));
             }
         }
 
@@ -113,7 +113,7 @@ public static class Checks
         if (b.Storage > 0 && storage < b.Storage - Standards.Tolerance)
         {
             issues.Add(new("brief:storage", Severity.Review, CheckGroup.Brief, "Short on storage",
-                $"{M(storage)} of {M(b.Storage)} of wardrobe and shelving", LabelOf(RoomUses.Sleeping), []));
+                $"{M(s, storage)} of {M(s, b.Storage)} of wardrobe and shelving", LabelOf(RoomUses.Sleeping), []));
         }
         if (rooms.Any(r => r.Info.Uses.HasFlag(RoomUses.Living)))
         {
@@ -171,7 +171,7 @@ public static class Checks
             if (first.WalkPinch is { } pinch && pinch.Width > 0.05)
             {
                 issues.Add(new($"route:walk:{group.Key}", Severity.Fix, CheckGroup.Circulation, $"Can't walk to {names}",
-                    $"{Mm(pinch.Width)} at the narrowest · needs {Mm(pinch.Needs)}", pinch.At, group.Select(r => r.Room.Info.Id).ToList()));
+                    $"{Mm(s, pinch.Width)} at the narrowest · needs {Mm(s, pinch.Needs)}", pinch.At, group.Select(r => r.Room.Info.Id).ToList()));
             }
             else
             {
@@ -183,7 +183,7 @@ public static class Checks
         {
             var what = d.InSwing[0];
             issues.Add(new($"door:swing:{d.Shape.Opening.Id}", Severity.Fix, CheckGroup.Circulation, $"{DoorName(s, d)} hits the {what.Name.ToLowerInvariant()}",
-                Sweep(d.Shape.Opening), d.Shape.Center, [d.Shape.Opening.Id, what.Id]));
+                Sweep(s, d.Shape.Opening), d.Shape.Center, [d.Shape.Opening.Id, what.Id]));
         }
         foreach (var d in s.Doors.Where(d => d.Shape.Opening is { Kind: OpeningKind.Door, DoorType: DoorType.Sliding }))
         {
@@ -194,7 +194,7 @@ public static class Checks
             {
                 var missing = p0 < 0 ? -p0 : p1 - wall.Length;
                 issues.Add(new($"door:park:{o.Id}", Severity.Fix, CheckGroup.Circulation, $"{DoorName(s, d)} slides past the end of its wall",
-                    $"its panel needs {Mm(missing)} more wall · flip the side it parks on", d.Shape.Center, [o.Id]));
+                    $"its panel needs {Mm(s, missing)} more wall · flip the side it parks on", d.Shape.Center, [o.Id]));
             }
             else if (s.Project.Openings.FirstOrDefault(x => x.Id != o.Id && x.WallId == o.WallId
                 && x.Offset - x.Width / 2 < p1 - 0.01 && x.Offset + x.Width / 2 > p0 + 0.01) is { } over)
@@ -224,14 +224,14 @@ public static class Checks
             var pinch = group.First().AccessPinch!;
             var what = pinch.DoorId is not null ? "door" : "clear";
             issues.Add(new($"access:route:{group.Key}", severity, CheckGroup.Access, $"No wheelchair route to {Names(group.Select(r => r.Room.Info.Name))}",
-                $"{Mm(pinch.Width)} {what} · needs {Mm(pinch.Needs)}", pinch.At, group.Select(r => r.Room.Info.Id).ToList()));
+                $"{Mm(s, pinch.Width)} {what} · needs {Mm(s, pinch.Needs)}", pinch.At, group.Select(r => r.Room.Info.Id).ToList()));
         }
         foreach (var r in s.Rooms.Where(r => r.Reachable && (r.Room.Info.Uses & (RoomUses.Sleeping | RoomUses.Bathing | RoomUses.Kitchen)) != 0))
         {
             if (r.Heart is { } heart && r.TurningDiameter < Standards.TurningDiameter - Standards.Tolerance)
             {
                 issues.Add(new($"access:turn:{r.Room.Info.Id}", severity, CheckGroup.Access, $"No turning circle in {r.Room.Info.Name}",
-                    $"Ø{Mm(r.TurningDiameter, unit: false)} at most · needs Ø{Mm(Standards.TurningDiameter, unit: false)}", heart, [r.Room.Info.Id]));
+                    $"Ø{Mm(s, r.TurningDiameter, unit: false)} at most · needs Ø{Mm(s, Standards.TurningDiameter, unit: false)}", heart, [r.Room.Info.Id]));
             }
         }
     }
@@ -260,7 +260,7 @@ public static class Checks
                 var mid = Vec2.Lerp(z.FaceA, z.FaceB, 0.5) + z.Normal * (z.Available / 2);
                 var by = z.BlockedBy is { } blocker ? $" to the {blocker.Name.ToLowerInvariant()}" : "";
                 issues.Add(new($"clear:{pair}", severity, CheckGroup.Clearance, $"{name}: tight {z.Purpose}",
-                    $"{Mm(z.Available)}{by} · needs {Mm(z.Required)}", mid, z.BlockedBy is { } bb ? [z.Item.Id, bb.Id] : [z.Item.Id]));
+                    $"{Mm(s, z.Available)}{by} · needs {Mm(s, z.Required)}", mid, z.BlockedBy is { } bb ? [z.Item.Id, bb.Id] : [z.Item.Id]));
             }
         }
     }
@@ -275,20 +275,20 @@ public static class Checks
                 issues.Add(new($"stair:{key}:{st.Id}", sev, CheckGroup.Structure, title, figure, st.Position, [st.Id]));
             if (st.RiserHeight < Standards.RiserMin - 1e-3 || st.RiserHeight > Standards.RiserMax + 1e-3)
             {
-                Add("riser", "Stair risers are uncomfortable", $"{Mm(st.RiserHeight)} · {Mm(Standards.RiserMin, unit: false)}–{Mm(Standards.RiserMax)}");
+                Add("riser", "Stair risers are uncomfortable", $"{Mm(s, st.RiserHeight)} · {Mm(s, Standards.RiserMin, unit: false)}–{Mm(s, Standards.RiserMax)}");
             }
             if (st.Going < Standards.GoingMin - 1e-3 || st.Going > Standards.GoingMax + 1e-3)
             {
-                Add("going", "Stair treads are the wrong depth", $"{Mm(st.Going)} going · {Mm(Standards.GoingMin, unit: false)}–{Mm(Standards.GoingMax)}");
+                Add("going", "Stair treads are the wrong depth", $"{Mm(s, st.Going)} going · {Mm(s, Standards.GoingMin, unit: false)}–{Mm(s, Standards.GoingMax)}");
             }
             var pace = 2 * st.RiserHeight + st.Going;
             if (pace < Standards.PaceMin - 1e-3 || pace > Standards.PaceMax + 1e-3)
             {
-                Add("pace", "Stair breaks the walking pace", $"2R+G {Mm(pace)} · {Mm(Standards.PaceMin, unit: false)}–{Mm(Standards.PaceMax)}");
+                Add("pace", "Stair breaks the walking pace", $"2R+G {Mm(s, pace)} · {Mm(s, Standards.PaceMin, unit: false)}–{Mm(s, Standards.PaceMax)}");
             }
             if (st.Width < Standards.StairMinWidth - 1e-3)
             {
-                Add("width", "Stair is narrow", $"{Mm(st.Width)} · needs {Mm(Standards.StairMinWidth)}");
+                Add("width", "Stair is narrow", $"{Mm(s, st.Width)} · needs {Mm(s, Standards.StairMinWidth)}");
             }
             // Something to step off onto at the foot.
             var hw = st.Width / 2;
@@ -300,7 +300,7 @@ public static class Checks
             var blocker = s.Walls.Concat(s.Obstacles).FirstOrDefault(o => o.Id != st.Id && Polygon.ConvexOverlap(foot, o.Shape));
             if (blocker is not null)
             {
-                Add("landing", "No landing at the foot of the stair", $"the {blocker.Name.ToLowerInvariant()} is in the way · needs {Mm(Standards.StairLanding)}", Severity.Fix);
+                Add("landing", "No landing at the foot of the stair", $"the {blocker.Name.ToLowerInvariant()} is in the way · needs {Mm(s, Standards.StairLanding)}", Severity.Fix);
             }
         }
         foreach (var room in s.Plan.Rooms)
@@ -308,7 +308,7 @@ public static class Checks
             if (room.Info.CeilingHeight < Standards.MinCeiling - 1e-3)
             {
                 issues.Add(new($"ceiling:{room.Info.Id}", Severity.Review, CheckGroup.Structure, $"{room.Info.Name} has a low ceiling",
-                    $"{M(room.Info.CeilingHeight)} · needs {M(Standards.MinCeiling)}", room.LabelPoint, [room.Info.Id]));
+                    $"{M(s, room.Info.CeilingHeight)} · needs {M(s, Standards.MinCeiling)}", room.LabelPoint, [room.Info.Id]));
             }
             if (room.Info.Uses.HasFlag(RoomUses.Sleeping) &&
                 !s.Plan.Openings.Any(o => o.Opening.Kind == OpeningKind.Window && o.IsExterior && WindowServes(o, room)))
@@ -362,19 +362,18 @@ public static class Checks
     private static string Plural(int n, string word) => n == 1 ? word : word + "s";
 
     /// <summary>What a door needs clear, in the words of its type.</summary>
-    private static string Sweep(Opening o) => o.DoorType switch
+    private static string Sweep(Study s, Opening o) => o.DoorType switch
     {
-        DoorType.French => $"its leaves sweep {Mm(DoorGeometry.ClearWidth(o) / 2)}",
-        DoorType.Sliding => $"its panel runs along {Mm(DoorGeometry.ParkRange(o).To - DoorGeometry.ParkRange(o).From)} of wall",
-        DoorType.Bifold => $"its panels fold out {Mm(DoorGeometry.ClearWidth(o) / DoorGeometry.FoldPanels(o))}",
-        _ => $"its leaf sweeps {Mm(DoorGeometry.ClearWidth(o))}",
+        DoorType.French => $"its leaves sweep {Mm(s, DoorGeometry.ClearWidth(o) / 2)}",
+        DoorType.Sliding => $"its panel runs along {Mm(s, DoorGeometry.ParkRange(o).To - DoorGeometry.ParkRange(o).From)} of wall",
+        DoorType.Bifold => $"its panels fold out {Mm(s, DoorGeometry.ClearWidth(o) / DoorGeometry.FoldPanels(o))}",
+        _ => $"its leaf sweeps {Mm(s, DoorGeometry.ClearWidth(o))}",
     };
 
-    /// <summary>Millimetres, rounded to 10.</summary>
-    public static string Mm(double metres, bool unit = true) =>
-        (Math.Round(metres * 100) * 10).ToString("0", CultureInfo.InvariantCulture) + (unit ? " mm" : "");
+    /// <summary>Small sizes in the project's units, at the study's precision: 10 mm, 1 cm or ¼".</summary>
+    private static string Mm(Study s, double metres, bool unit = true) => Units.Fine(metres, s.Project.Units, unit);
 
-    private static string M(double metres) => metres.ToString("0.00", CultureInfo.InvariantCulture) + " m";
+    private static string M(Study s, double metres) => Units.Length(metres, s.Project.Units);
 
-    private static string Area(double m2) => m2.ToString("0.0", CultureInfo.InvariantCulture) + " m²";
+    private static string Area(Study s, double m2) => Units.Area(m2, s.Project.Units);
 }

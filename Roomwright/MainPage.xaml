@@ -223,18 +223,29 @@
       </Grid>
     </Grid>
 
-    <!-- ── Status bar: cursor · snaps · hint · title block ─────────────── -->
-    <Grid Grid.Row="2" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,1,0,0" Padding="16,0,16,0" ColumnSpacing="20">
+    <!-- ── Status bar: cursor · units · snaps · hint · title block ─────── -->
+    <Grid Grid.Row="2" Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource OutlineVariantBrush}" BorderThickness="0,1,0,0" Padding="16,0,16,0" ColumnSpacing="16">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="150" />
+        <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
       <TextBlock x:Name="CursorText" Style="{StaticResource MonoTextStyle}" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <TextBlock Text="SNAP" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center" />
+      <!-- The project's units: every length on screen reads in them -->
+      <Button x:Name="UnitsButton" Grid.Column="1" Style="{StaticResource PlainButtonStyle}" Height="22" Padding="6,0,4,0" VerticalAlignment="Center"
+              ToolTipService.ToolTip="Units for this project">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <TextBlock Text="{x:Bind ViewModel.UnitLabel, Mode=OneWay}" Style="{StaticResource MonoTextStyle}" FontSize="11" VerticalAlignment="Center" />
+          <FontIcon FontSize="9" Glyph="&#xE70D;" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <!-- Below 1080 the caption gives way so the title block keeps its area; the chips' checks still read as switches -->
+        <TextBlock Text="SNAP" Style="{StaticResource SectionHeaderStyle}" FontSize="10" VerticalAlignment="Center"
+                   Visibility="{utu:Responsive Wide=Collapsed, Widest=Visible}" />
         <!-- Snaps are independent switches: filter chips, shrunk to the 30 px status bar through their lightweight keys. -->
         <StackPanel x:Name="SnapToggles" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
           <StackPanel.Resources>
@@ -247,16 +258,16 @@
           </StackPanel.Resources>
         </StackPanel>
       </StackPanel>
-      <TextBlock x:Name="HintText" Grid.Column="2" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      <TextBlock x:Name="HintText" Grid.Column="3" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
       <!-- Outside Study: how many checks fail, a way back to them -->
-      <Button x:Name="ChecksStatusButton" Grid.Column="3" Visibility="{x:Bind ViewModel.ShowsChecksStatus, Mode=OneWay}" Style="{StaticResource PlainButtonStyle}" VerticalAlignment="Center"
+      <Button x:Name="ChecksStatusButton" Grid.Column="4" Visibility="{x:Bind ViewModel.ShowsChecksStatus, Mode=OneWay}" Style="{StaticResource PlainButtonStyle}" VerticalAlignment="Center"
               ToolTipService.ToolTip="Open the checks in Study (2)">
         <StackPanel Orientation="Horizontal" Spacing="6">
           <FontIcon x:Name="ChecksStatusIcon" FontSize="12" Glyph="&#xE783;" />
           <TextBlock x:Name="ChecksStatusText" Style="{StaticResource MonoTextStyle}" FontSize="11" VerticalAlignment="Center" />
         </StackPanel>
       </Button>
-      <TextBlock x:Name="TitleBlock" Grid.Column="4" Style="{StaticResource MonoTextStyle}" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+      <TextBlock x:Name="TitleBlock" Grid.Column="5" Style="{StaticResource MonoTextStyle}" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
     </Grid>
   </Grid>
 </Page>

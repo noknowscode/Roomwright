@@ -479,7 +479,7 @@ public sealed partial class PlanView : UserControl
         var pt = e.GetCurrentPoint(this);
         var world = _camera.ToWorld(pt.Position.X, pt.Position.Y);
         _cursorWorld = world;
-        Vm.CursorText = $"X {world.X:0.000}  Y {world.Y:0.000} m";
+        Vm.CursorText = $"X {Units.Dimension(world.X)}  Y {Units.Dimension(world.Y)} {Units.Suffix(Units.Display)}".TrimEnd();
         var alt = Has(e, VirtualKeyModifiers.Menu);
         var shift = Has(e, VirtualKeyModifiers.Shift);
 
@@ -1150,7 +1150,7 @@ public sealed partial class PlanView : UserControl
             var fp = _current.Footprint();
             View._overlay = new PlanOverlay
             {
-                Dims = [new Dim(fp[0], fp[3], 0.3, $"{Units.Dimension(_current.Length)} · going {Math.Round(_current.Going * 1000):0}", DimStyle.Live)],
+                Dims = [new Dim(fp[0], fp[3], 0.3, $"{Units.Dimension(_current.Length)} · going {Units.Fine(_current.Going, unit: false, step: 0.001)}", DimStyle.Live)],
             };
         }
 

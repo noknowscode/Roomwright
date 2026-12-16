@@ -3,6 +3,16 @@ using Roomwright.Core.Geometry;
 
 namespace Roomwright.Core.Model;
 
+/// <summary>How lengths read: metric in metres, centimetres or millimetres, or imperial in feet and inches or inches alone.</summary>
+public enum UnitSystem
+{
+    Metres,
+    Centimetres,
+    Millimetres,
+    FeetInches,
+    Inches,
+}
+
 /// <summary>
 /// The whole design. Immutable: every edit produces a new instance, so the undo history is a list
 /// of snapshots and readers (canvases, the renderer) can hold one without locking.
@@ -39,6 +49,9 @@ public sealed record Project
 
     public double DefaultWallHeight { get; init; } = 2.7;
     public double DefaultWallThickness { get; init; } = 0.12;
+
+    /// <summary>The unit lengths show in. The model is always metres; this is how the drawing reads.</summary>
+    public UnitSystem Units { get; init; } = UnitSystem.Metres;
 
     public Scheme ActiveScheme => Schemes.FirstOrDefault(s => s.Id == ActiveSchemeId) ?? Schemes[0];
 

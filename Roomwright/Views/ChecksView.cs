@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Roomwright.Canvas;
 using Roomwright.Core.Analysis;
+using Roomwright.Core.Editing;
 using Roomwright.Presentation;
 
 namespace Roomwright.Views;
@@ -330,21 +331,21 @@ public sealed partial class ChecksView : UserControl
         {
             figures.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         }
-        AddFigure(figures, 0, "To fix", $"{option.Fix}", Delta(option.Fix - now.Fix, ""), option.Fix < now.Fix);
-        AddFigure(figures, 1, "Usable floor", $"{option.UsableFloor:0.0} m²", Delta(option.UsableFloor - now.UsableFloor, " m²", "0.0"), option.UsableFloor > now.UsableFloor + 0.05);
-        AddFigure(figures, 2, "Longest walk", $"{option.LongestRoute:0.0} m", Delta(option.LongestRoute - now.LongestRoute, " m", "0.0"), option.LongestRoute < now.LongestRoute - 0.05);
+        AddFigure(figures, 0, "To fix", $"{option.Fix}", Delta(option.Fix - now.Fix, 0.5, Count), option.Fix < now.Fix);
+        AddFigure(figures, 1, "Usable floor", Units.Area(option.UsableFloor), Delta(option.UsableFloor - now.UsableFloor, 0.05, Units.Area), option.UsableFloor > now.UsableFloor + 0.05);
+        AddFigure(figures, 2, "Longest walk", Units.Length(option.LongestRoute), Delta(option.LongestRoute - now.LongestRoute, 0.05, Units.Length), option.LongestRoute < now.LongestRoute - 0.05);
         body.Children.Add(figures);
         if (option.Review != now.Review)
         {
             body.Children.Add(new TextBlock
             {
-                Text = $"{option.Review} to review ({Delta(option.Review - now.Review, "")})",
+                Text = $"{option.Review} to review ({Delta(option.Review - now.Review, 0.5, Count)})",
                 Style = StyleOf("CaptionTextStyle"),
             });
         }
 
         var use = new Button { Style = StyleOf("OutlinedButtonStyle"), Content = "Use this layout" };
-        AutomationProperties.SetName(use, $"Use test fit {option.Letter}: {option.Fix} to fix, {option.UsableFloor:0.0} square metres usable");
+        AutomationProperties.SetName(use, $"Use test fit {option.Letter}: {option.Fix} to fix, {Units.Area(option.UsableFloor)} usable");
         use.Click += (_, _) => _vm?.ApplyTestFit(option);
         body.Children.Add(use);
 
@@ -394,16 +395,11 @@ public sealed partial class ChecksView : UserControl
         grid.Children.Add(cell);
     }
 
-    /// <summary>"−1", "+0.4 m²" or "same": the change against the current layout.</summary>
-    private static string Delta(double d, string unit, string format = "0")
-    {
-        var rounded = Math.Round(d, format == "0" ? 0 : 1);
-        if (rounded == 0)
-        {
-            return "same";
-        }
-        return (rounded > 0 ? "+" : "\u2212") + Math.Abs(rounded).ToString(format, System.Globalization.CultureInfo.InvariantCulture) + unit;
-    }
+    /// <summary>"−1", "+0.4 m²" or "same": the change against the current layout, "same" below <paramref name="threshold"/>.</summary>
+    private static string Delta(double d, double threshold, Func<double, string> format) =>
+        Math.Abs(d) < threshold ? "same" : (d > 0 ? "+" : "\u2212") + format(Math.Abs(d));
+
+    private static string Count(double n) => n.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
 
     private void MarkPreview()
     {

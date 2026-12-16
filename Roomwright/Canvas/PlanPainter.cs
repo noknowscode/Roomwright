@@ -570,8 +570,10 @@ public sealed partial class PlanPainter : IDisposable
 
     private void DrawScaleBar(SKCanvas c, PlanCamera cam, CanvasTheme t, SKFont mono)
     {
-        double[] options = [0.5, 1, 2, 5, 10, 20];
-        var length = options.FirstOrDefault(l => l * cam.Scale >= 70, 20);
+        // Round lengths in the drawing's own units: metres, or feet in imperial.
+        var imperial = Units.IsImperial(Units.Display);
+        double[] options = imperial ? [0.6096, 0.9144, 1.524, 3.048, 6.096, 15.24] : [0.5, 1, 2, 5, 10, 20];
+        var length = options.FirstOrDefault(l => l * cam.Scale >= 70, options[^1]);
         var px = (float)(length * cam.Scale);
         var x0 = 20f;
         var y = (float)cam.Height - 22;
@@ -583,7 +585,14 @@ public sealed partial class PlanPainter : IDisposable
             Line(c, new SKPoint(x - 3.5f, y + 3.5f), new SKPoint(x + 3.5f, y - 3.5f), color, 1.5f);
         }
         Text(c, "0", x0, y - 7, mono, color, SKTextAlign.Center);
-        Text(c, $"{length:0.#} m", x0 + px, y - 7, mono, color, SKTextAlign.Center);
+        var label = Units.Display switch
+        {
+            UnitSystem.Metres => FormattableString.Invariant($"{length:0.#} m"),
+            UnitSystem.Inches => Units.Length(length),
+            UnitSystem.FeetInches => FormattableString.Invariant($"{Math.Round(length / 0.3048):0}'"),
+            _ => Units.Length(length),
+        };
+        Text(c, label, x0 + px, y - 7, mono, color, SKTextAlign.Center);
     }
 
     private void DrawNorth(SKCanvas c, PlanCamera cam, CanvasTheme t, double northDegrees)

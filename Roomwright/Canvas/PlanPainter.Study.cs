@@ -21,7 +21,7 @@ public sealed partial class PlanPainter
     private readonly SKPathEffect _circleDash = SKPathEffect.CreateDash([4, 3], 0);
     private static readonly ConditionalWeakTable<Study, SKPath> DeadSpaceCache = new();
 
-    private static string Millimetres(double metres) => $"{Math.Round(metres * 100) * 10:0}";
+    private static string Millimetres(double metres) => Units.Fine(metres, unit: false);
 
     private static SKMatrix CameraMatrix(PlanCamera cam) => new(
         (float)cam.Scale, 0, (float)(cam.Width / 2 - cam.Center.X * cam.Scale),
@@ -125,7 +125,7 @@ public sealed partial class PlanPainter
         {
             return null;
         }
-        return $"{Units.Area(room.FloorArea)} · {rs.UsableArea:0.0} usable";
+        return $"{Units.Area(room.FloorArea)} · {Units.Area(rs.UsableArea)} usable";
     }
 
     // ── Clearances: envelopes, swings and overlaps ─────────────────────────

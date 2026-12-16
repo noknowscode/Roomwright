@@ -20,6 +20,7 @@ public sealed partial class LibraryView : UserControl
     private readonly Grid _root = new();
     private EditorViewModel? _vm;
     private Stage? _builtFor;
+    private UnitSystem _builtUnits;
     private string _query = "";
     private string? _category;
     private readonly List<(Button Button, string Id)> _materialTiles = [];
@@ -66,7 +67,8 @@ public sealed partial class LibraryView : UserControl
         };
         vm.DocumentChanged += () =>
         {
-            if (vm.Stage == Stage.Render)
+            // Tile captions carry sizes, so a change of units rebuilds them.
+            if (vm.Stage == Stage.Render || Units.Display != _builtUnits)
             {
                 Rebuild(force: true);
             }
@@ -90,6 +92,7 @@ public sealed partial class LibraryView : UserControl
         }
         var changedStage = _builtFor != Vm.Stage;
         _builtFor = Vm.Stage;
+        _builtUnits = Units.Display;
         _body.Children.Clear();
         _materialTiles.Clear();
         _furnitureTiles.Clear();
@@ -294,9 +297,11 @@ public sealed partial class LibraryView : UserControl
             HorizontalAlignment = HorizontalAlignment.Center,
         });
         panel.Children.Add(new TextBlock { Text = def.Name, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Medium, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center });
+        // Furniture is sized in inches in catalogs, and two feet-and-inches values overflow a tile.
+        var size = Units.Display == UnitSystem.FeetInches ? UnitSystem.Inches : Units.Display;
         panel.Children.Add(new TextBlock
         {
-            Text = $"{Units.Dimension(def.Width)} × {Units.Dimension(def.Depth)}",
+            Text = $"{Units.Dimension(def.Width, size)} × {Units.Dimension(def.Depth, size)}",
             Style = StyleOf("MonoTextStyle"),
             FontSize = 10,
             Foreground = Res("OnSurfaceVariantBrush"),
@@ -311,7 +316,7 @@ public sealed partial class LibraryView : UserControl
             CanDrag = true,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
         };
-        AutomationProperties.SetName(button, $"{def.Name}, {Units.Dimension(def.Width)} by {Units.Dimension(def.Depth)} metres");
+        AutomationProperties.SetName(button, $"{def.Name}, {Units.Spoken(def.Width)} by {Units.Spoken(def.Depth)}");
         ToolTipService.SetToolTip(button, $"{def.Name} · {def.Category} · drag or click to place");
         button.Click += (_, _) =>
         {

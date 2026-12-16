@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Shapes;
 using Roomwright.Canvas;
 using Roomwright.Core.Analysis;
 using Roomwright.Core.Catalog;
+using Roomwright.Core.Editing;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
 using Roomwright.Core.Plan;
@@ -131,6 +132,7 @@ public sealed partial class MainPage : Page
         EmptyRoomButton.Click += (_, _) => _vm.Tool = Tool.Room;
         NewSchemeButton.Click += (_, _) => _vm.DuplicateSchemeCommand.Execute(null);
         StyleButton.Click += (_, _) => ShowStyleMenu();
+        UnitsButton.Click += (_, _) => ShowUnitsMenu();
         // The scheme bar and the camera bar share the top edge: refit whenever either side changes size.
         Workspace.SizeChanged += (_, _) => FitSchemeBar();
         ModelHost.SizeChanged += (_, _) => FitSchemeBar();
@@ -447,6 +449,69 @@ public sealed partial class MainPage : Page
         flyout.Content = list;
         flyout.Opened += (_, _) => (focus ?? (Button)list.Children[0]).Focus(FocusState.Programmatic);
         flyout.ShowAt(StyleButton);
+    }
+
+    private static readonly (UnitSystem Units, string Name)[] UnitChoices =
+    [
+        (UnitSystem.Metres, "Metres"),
+        (UnitSystem.Centimetres, "Centimetres"),
+        (UnitSystem.Millimetres, "Millimetres"),
+        (UnitSystem.FeetInches, "Feet and inches"),
+        (UnitSystem.Inches, "Inches"),
+    ];
+
+    /// <summary>The project's units: each row shows what a 3.4 m wall reads as in them.</summary>
+    private void ShowUnitsMenu()
+    {
+        var current = _vm.Document.Units;
+        var flyout = new Flyout { Placement = FlyoutPlacementMode.TopEdgeAlignedLeft, FlyoutPresenterStyle = StyleOf("CompactFlyoutPresenterStyle") };
+        var list = new StackPanel { Spacing = 2, Width = 252 };
+        var ring = (Brush)Application.Current.Resources["OutlineVariantBrush"];
+        Button? focus = null;
+        foreach (var (units, label) in UnitChoices)
+        {
+            var selected = units == current;
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+            row.Children.Add(new TextBlock { Text = label, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
+            var sample = new TextBlock
+            {
+                Text = Units.Length(3.4, units), Style = StyleOf("MonoTextStyle"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)Application.Current.Resources["OnSurfaceVariantBrush"],
+            };
+            Grid.SetColumn(sample, 1);
+            row.Children.Add(sample);
+            if (selected)
+            {
+                var check = new FontIcon { Glyph = "\uE73E", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(check, 2);
+                row.Children.Add(check);
+            }
+            var button = new Button { Style = StyleOf("MenuRowButtonStyle"), Content = row };
+            if (selected)
+            {
+                button.Background = (Brush)Application.Current.Resources["SurfaceVariantBrush"];
+                focus = button;
+            }
+            AutomationProperties.SetName(button, selected ? $"{label}, current units" : label);
+            button.Click += (_, _) =>
+            {
+                flyout.Hide();
+                _vm.SetUnits(units);
+            };
+            list.Children.Add(button);
+        }
+        list.Children.Add(new Rectangle { Height = 1, Fill = ring, Margin = new Thickness(6, 4, 6, 2) });
+        list.Children.Add(new TextBlock
+        {
+            Text = "Saved with this project. Lengths you type can use any unit: 3.4 m, 340 cm or 11'-2\".",
+            Style = StyleOf("CaptionTextStyle"), FontSize = 12, LineHeight = 17, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 2, 10, 6),
+        });
+        flyout.Content = list;
+        flyout.Opened += (_, _) => (focus ?? (Button)list.Children[0]).Focus(FocusState.Programmatic);
+        flyout.ShowAt(UnitsButton);
     }
 
     /// <summary>A style's dot: its two materials split on the diagonal, as the sample board shows them.</summary>
@@ -996,7 +1061,7 @@ public sealed partial class MainPage : Page
         var plan = _vm.Plan;
         var area = plan.Rooms.Sum(r => r.FloorArea);
         var rooms = plan.Rooms.Count;
-        TitleBlock.Text = $"A-101 · {_vm.SchemeName} · {rooms} room{(rooms == 1 ? "" : "s")} · {area:0.0} m²";
+        TitleBlock.Text = $"A-101 · {_vm.SchemeName} · {rooms} room{(rooms == 1 ? "" : "s")} · {Units.Area(area)}";
     }
 
     private void BuildSnapToggles()

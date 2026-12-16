@@ -178,7 +178,7 @@ public class UnitsTests
     [TestCase("2,5", 2.5)]
     public void ParsesLengths(string text, double expected)
     {
-        Assert.That(Roomwright.Core.Editing.Units.TryParseLength(text, out var m), Is.True);
+        Assert.That(Roomwright.Core.Editing.Units.TryParseLength(text, UnitSystem.Metres, out var m), Is.True);
         Assert.That(m, Is.EqualTo(expected).Within(1e-6));
     }
 
@@ -187,7 +187,7 @@ public class UnitsTests
     [TestCase("-2")]
     [TestCase("0")]
     public void RejectsBadLengths(string text) =>
-        Assert.That(Roomwright.Core.Editing.Units.TryParseLength(text, out _), Is.False);
+        Assert.That(Roomwright.Core.Editing.Units.TryParseLength(text, UnitSystem.Metres, out _), Is.False);
 }
 
 public class EditsTests

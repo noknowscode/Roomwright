@@ -1151,6 +1151,15 @@ Five requests from one session, built in this order with one commit each:
 - Inspector: a "Door" section with a Type picker and the toggles that type uses. A French pair and a four-panel bifold have no hand, so R and the inspector only change their side.
 - The sample loft keeps its hinged doors, so existing checks and test fits read the same.
 
+**Display units.** `Project.Units` (Metres, Centimetres, Millimetres, FeetInches, Inches) is an `init` property with a Metres default, so older files load in metres; the model itself stays in metres. Changing it is one undo step ("Show lengths in feet and inches").
+
+- `Units` formats every length from the project's units: `Dimension` (plan strings), `Length` (with the unit), `Field` (inspector), `Fine` (clearances, at 1 cm or ¼"), `Area` (m² or ft²) and `Spoken`. Feet and inches round to the nearest ¼" and carry (`11'-1¾"`, `0'-6"`). `Units.Display` is the ambient copy for UI readouts; it is set wherever the document changes. Checks take the unit from the study's project, so their text is testable without UI state.
+- Typed lengths accept any unit whatever the display: `3.4 m`, `340 cm`, `11'-2"`, `11' 2 1/2"`, `134"`, `11 ft`. A bare number reads in the project's units (feet in feet-and-inches, and in metres a value of 100 or more reads as centimetres, as before).
+- An inspector field only commits when its text changed, so tabbing through a rounded imperial value never rewrites the model.
+- The status bar has a units button after the cursor readout. Its menu shows each system with a 3.4 m sample and a check on the current one. Below 1080 px the "SNAP" caption gives way so the title block keeps its area, as the layer bar's "SHOW" caption does.
+- Furniture tiles show sizes in inches in feet-and-inches mode: catalogs size furniture in inches, and two feet-and-inches values overflow a 110 px tile.
+- The scale bar steps in 2', 3', 5', 10', 20' and 50' in imperial.
+
 ## Unresolved Questions
 
 - "Collapsing doors" is built as bifold (folding) doors. If you meant something else, such as pocket doors that slide into the wall, that is a further type.
