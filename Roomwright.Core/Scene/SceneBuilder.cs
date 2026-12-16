@@ -225,10 +225,14 @@ public static class SceneBuilder
         cap = double.MaxValue;
         fabric.Cap = cap;
 
-        // Skirting round every room, stopped at doorways, stairs and columns.
+        // Skirting round every room, stopped at doorways, stairs, columns and the pieces that stand in it.
+        var standing = project.Items
+            .Where(i => options.HiddenItems?.Contains(i.Id) != true && i.Elevation < Fabric.SkirtingHeight && i.Elevation + i.Height > Fabric.SkirtingHeight)
+            .Select(i => i.Footprint())
+            .ToList();
         foreach (var r in plan.Rooms)
         {
-            fabric.Skirting(r, w => EntityOf(EntityKind.Wall, w.Id));
+            fabric.Skirting(r, w => EntityOf(EntityKind.Wall, w.Id), standing);
         }
 
         void Cut(Vec2[] polygon, double y0, double y1, Surface surface)

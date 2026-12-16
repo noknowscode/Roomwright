@@ -135,9 +135,10 @@ internal sealed class Fabric
 
     /// <summary>
     /// Skirting round a room: a board on every wall face, mitred at the corners, stopped at doorways
-    /// (with their architraves), low windows, stair strings and columns.
+    /// (with their architraves), low windows, stair strings, columns and the <paramref name="standing"/>
+    /// footprints of pieces pushed back into it, as a fitter cuts it round a run of cabinets.
     /// </summary>
-    public void Skirting(RoomShape room, Func<Wall, int> wallEntity)
+    public void Skirting(RoomShape room, Func<Wall, int> wallEntity, IReadOnlyList<Vec2[]> standing)
     {
         var poly = Polygon.ToCounterClockwise(room.Polygon);
         var n = poly.Length;
@@ -173,6 +174,7 @@ internal sealed class Fabric
 
         var obstacles = _plan.Project.Stairs.Select(s => s.Footprint())
             .Concat(_plan.Project.Columns.Select(c => (c with { Width = c.Width + 0.04, Depth = c.Depth + 0.04 }).Footprint()))
+            .Concat(standing)
             .ToList();
 
         for (var i = 0; i < n; i++)

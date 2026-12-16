@@ -142,7 +142,8 @@ public class FabricTests
     [Test]
     public void Skirting_runs_round_each_room_and_stops_at_every_doorway()
     {
-        var project = Home();
+        // Without furniture: pieces pushed back into the skirting stop it too (see the counter test below).
+        var project = Home() with { Items = [] };
         var scene = SceneBuilder.Build(project);
         var plan = PlanModel.For(project);
         var skirting = scene.Prims.OfType<PrismPrim>()
@@ -165,6 +166,26 @@ public class FabricTests
                 Assert.That(skirting.Any(s => Polygon.Contains(s.Polygon, probe)), Is.False, $"{os.Opening.Id} side {side}");
             }
         }
+    }
+
+    [Test]
+    public void Skirting_stops_behind_a_counter_pushed_back_into_it_and_runs_on_beside_it()
+    {
+        var project = SampleProject.Create();
+        var run = project.Items.Single(i => i.CatalogId == "kitchen-run");
+        var wall = PlanModel.For(project).Faces.First(f => f.RoomId is not null && Vec2.Dot(f.Normal, new Vec2(0, 1).Rotate(run.RotationRadians)) > 0.99
+            && Math.Abs(Vec2.Dot(run.Position - f.A, f.Normal) - run.Depth / 2) < 0.03);
+        bool Board(RenderScene scene, Vec2 at) => scene.Prims.OfType<PrismPrim>().Any(p => Of(scene, p, EntityKind.Wall)
+            && p.Y0 == 0 && Math.Abs(p.Y1 - Fabric.SkirtingHeight) < 1e-9 && Polygon.Contains(p.Polygon, at));
+        var along = (wall.B - wall.A).Normalized();
+        var behind = run.LocalToPlan(new Vec2(0, -run.Depth / 2)) + wall.Normal * (Fabric.SkirtingThickness / 2 - Vec2.Dot(run.LocalToPlan(new Vec2(0, -run.Depth / 2)) - wall.A, wall.Normal));
+        var beside = behind + along * (run.Width / 2 + 0.1) * Math.Sign(Vec2.Dot(wall.B - behind, along));
+
+        var scene = SceneBuilder.Build(project);
+        Assert.That(Board(scene, behind), Is.False, "no board inside the run");
+        Assert.That(Board(scene, beside), Is.True, "the board runs on past its end");
+        var moved = SceneBuilder.Build(project, SceneOptions.Full with { HiddenItems = new HashSet<string> { run.Id } });
+        Assert.That(Board(moved, behind), Is.True, "with the run hidden, the board is whole");
     }
 
     [Test]
