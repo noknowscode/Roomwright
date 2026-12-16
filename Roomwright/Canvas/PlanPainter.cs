@@ -292,7 +292,7 @@ public sealed partial class PlanPainter : IDisposable
     {
         switch (part.Kind)
         {
-            case PartKind.Box:
+            case PartKind.Box or PartKind.Wedge:
             {
                 return PolyPath(part.PlanCorners().Select(item.LocalToPlan).ToArray(), cam);
             }

@@ -298,15 +298,18 @@ public static class Checks
             {
                 Add("width", "Stair is narrow", $"{Mm(s, st.Width)} · needs {Mm(s, Standards.StairMinWidth)}");
             }
-            // Something to step onto at the end on this floor: the foot going up, the head going down.
+            // Something to step onto at the end on this floor: the foot going up, the head going down. Straight on, or
+            // from either side beside the end step, as an older stair set against a wall is entered.
             var hw = st.Width / 2;
-            var foot = new[]
-            {
-                st.LocalToPlan(new Vec2(-hw + 0.01, -st.Length / 2 - 0.005)), st.LocalToPlan(new Vec2(hw - 0.01, -st.Length / 2 - 0.005)),
-                st.LocalToPlan(new Vec2(hw - 0.01, -st.Length / 2 - Standards.StairLanding)), st.LocalToPlan(new Vec2(-hw + 0.01, -st.Length / 2 - Standards.StairLanding)),
-            };
-            var blocker = s.Walls.Concat(s.Obstacles).FirstOrDefault(o => o.Id != st.Id && Polygon.ConvexOverlap(foot, o.Shape));
-            if (blocker is not null)
+            var end = -st.Length / 2;
+            var beside = end + st.SideEntry;
+            Vec2[] Box(double x0, double x1, double y0, double y1) =>
+                [st.LocalToPlan(new Vec2(x0, y0)), st.LocalToPlan(new Vec2(x1, y0)), st.LocalToPlan(new Vec2(x1, y1)), st.LocalToPlan(new Vec2(x0, y1))];
+            Obstacle? Blocking(Vec2[] area) => s.Walls.Concat(s.Obstacles).FirstOrDefault(o => o.Id != st.Id && Polygon.ConvexOverlap(area, o.Shape));
+            var blocker = Blocking(Box(-hw + 0.01, hw - 0.01, end - Standards.StairLanding, end - 0.005));
+            if (blocker is not null
+                && Blocking(Box(hw + 0.005, hw + Standards.StairLanding, end + 0.01, beside - 0.01)) is not null
+                && Blocking(Box(-hw - Standards.StairLanding, -hw - 0.005, end + 0.01, beside - 0.01)) is not null)
             {
                 Add("landing", $"No landing at the {(st.GoesDown ? "head" : "foot")} of the stair", $"the {blocker.Name.ToLowerInvariant()} is in the way · needs {Mm(s, Standards.StairLanding)}", Severity.Fix);
             }

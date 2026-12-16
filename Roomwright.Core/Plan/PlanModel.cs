@@ -76,6 +76,19 @@ public sealed class PlanModel
         return probes >= 2;
     }
 
+    /// <summary>
+    /// Whether a wall closes the end of a stair on this floor (the foot going up, the head going down): two of
+    /// three probes just past that end land in a wall. Such a stair is entered from the side, beside its end step.
+    /// </summary>
+    public bool WallAcrossEnd(Stair stair)
+    {
+        var hw = stair.Width / 2;
+        var y = -stair.Length / 2 - 0.06;
+        var probes = new[] { -hw * 0.5, 0, hw * 0.5 }
+            .Count(x => Footprints.Values.Any(fp => Polygon.Contains(fp, stair.LocalToPlan(new Vec2(x, y)))));
+        return probes >= 2;
+    }
+
     private OpeningShape Place(Opening o, Wall w)
     {
         var start = w.PointAt(o.Offset - o.Width / 2);

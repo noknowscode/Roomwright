@@ -1360,3 +1360,58 @@ Five requests from one session, built in this order with one commit each:
 - No rounded or angled island ends yet: the parts are boxes and cylinders.
 - A dishwasher and a blind corner cabinet are still missing; a run of plain counters stands in for them.
 - No mirrored sink counter: the sink sits in the middle bay, or in the first of two.
+
+# Addendum: diagonal corner units and side-entry stairs
+
+## Where it stands
+
+- An oven tower set at 45° across a corner overlapped its neighbours: a rectangle turned in a corner leaves 62–70 cm deep counters standing 19–27 cm in front of its face.
+- Real kitchens use a diagonal corner unit: a five-sided cabinet whose short returns line up with the runs on both walls and whose face cuts the corner.
+- A stair going down whose head stands against a wall had no way in. The landing check wanted clear floor straight on, and the well's guard ran the full length of each open side.
+
+## Architecture Brief
+
+- **`PartKind.Wedge`**, appended after `Dot`: a box halved on the plan along one diagonal, a right-triangle prism. `Part.Sides & 3` names the plan corner it drops. `Part.PlanCorners()` returns three corners for a wedge, and every consumer that already reads `PlanCorners` (scene prisms, plan outlines, the anatomy plan, the clearance distance test) treats it like a box.
+- **`Furniture.Corner(w, d, h, body)`** wraps any front-facing builder into a corner unit:
+  - The room corner is local back-left. Each return is `ret = min(0.62, max(min(w, d) − 0.3, 0.4·min(w, d)))` deep, so a 62 cm run on either wall meets the ends of its face.
+  - The face runs from `(w/2, −d/2 + ret)` to `(−w/2 + ret, d/2)`. The body is built at the face's width and as deep as the returns allow, then turned to face the room and moved there (`Moved`: marks are rotated, solids keep their box and take a `Turn`).
+  - Two boxes and three wedges fill the space behind the body, so the footprint reads as one pentagon.
+- Two pieces: `corner-oven-tower` (the oven tower's body) and `corner-pantry` (the pantry's), both 1.16 × 1.16 × 2.13 m. `BaseOf` maps them to `oven-tower` and `pantry`, so clearances, style overrides, snapping and `IsFitted` follow their base pieces.
+- **Side-entry stairs**:
+  - `Stair.SideEntry` = `min(Width, Length)`: how far along the stair, from its end on this floor, a side entry stays open.
+  - `PlanModel.WallAcrossEnd(stair)`: two of three probes just past that end land in a wall.
+  - The landing check accepts clear floor straight on, or beside the end step on either side, `SideEntry` long.
+  - When a wall closes a down stair's head, the well guard (3D and plan) starts `SideEntry` along each open side.
+- Persistence is unchanged: pieces are stored by catalogue id, and stairs gain only computed members.
+- Tests: corner geometry (face corners, footprint, turned parts, wedges), base-piece mapping, side landings and the open guard.
+
+## Design Brief
+
+- Same anatomy language as the base pieces: the turned body keeps its plinth, fronts, crown and appliances; the returns carry a faint toe line and crown line, and a shadow line where they meet the face.
+- On the plan the unit reads as a pentagon with the turned body's outline inside it; the down stair's guard stops short of the head, leaving a visible gap in its double line.
+
+## Interaction Brief
+
+- Both corner units sit in the Furnish library under Kitchen & bath. They place, rotate and resize like any piece; against two walls they snap into the corner, and counters snap against their ends.
+- No new controls. A stair set with its head against a wall gets no landing Fix while one side beside the head is clear.
+- Runtime verification: the kitchen from the photos, with the corner oven tower between the end counter and the fridge, in plan and 3D; the down stair with its head on the west wall, in plan and 3D.
+
+## Implementation Plan
+
+1. `Wedge` kind, `PlanCorners`, scene, plan and test consumers.
+2. `Corner` builder, the two pieces, `BaseOf`; tests.
+3. Side landing in the check; `SideEntry`, `WallAcrossEnd`, the guard opening; tests.
+4. Verify in the app, document, commit.
+
+## As built
+
+- Parts at default size: corner oven tower 122, corner pantry 81. Every part lies inside the footprint (0.0 mm outside at 1.16 × 1.16 and 1.4 × 1.0).
+- In the kitchen from the photos, the end counter and the fridge meet the ends of the oven tower's face with no overlap, in plan and 3D.
+- The stair with its head on the west wall clears the landing check through the dining side, and its guard opens there.
+- Tests: 4 new (229 in all). The guard test fails without the opening.
+
+## Unresolved Questions
+
+- The clearance zone of a corner unit lies in front of its square footprint, not in front of its diagonal face.
+- When the unit is not square (w ≠ d), a thin sliver behind the body stays open.
+- An up stair entered from the side keeps its balustrade along the first tread.

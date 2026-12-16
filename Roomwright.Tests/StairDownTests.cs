@@ -5,6 +5,7 @@ using Roomwright.Core.Editing;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
 using Roomwright.Core.Persistence;
+using Roomwright.Core.Plan;
 using Roomwright.Core.Scene;
 
 namespace Roomwright.Tests;
@@ -85,6 +86,30 @@ public class StairDownTests
     }
 
     [Test]
+    public void A_head_against_a_wall_leaves_the_guard_open_beside_the_head_step()
+    {
+        var (free, freeStair) = Basement();
+        Assert.That(PlanModel.For(free).WallAcrossEnd(freeStair), Is.False);
+
+        // The same stair with its head against the north wall.
+        var p = Edits.AddRoomRectangle(new Project(), new Vec2(0, 0), new Vec2(6, 9));
+        var stair = freeStair with { Position = new Vec2(3, p.Walls[0].Thickness / 2 + Fabric.WellLiningThickness + freeStair.Length / 2) };
+        p = Edits.AddStair(p, stair);
+        Assert.That(PlanModel.For(p).WallAcrossEnd(stair), Is.True);
+
+        var scene = SceneBuilder.Build(p);
+        var hw = stair.Width / 2;
+        var hl = stair.Length / 2;
+        foreach (var s in new[] { -1, 1 })
+        {
+            // Beside the head step, the floor: the way in. Further along, the guard.
+            Assert.That(Down(scene, stair.LocalToPlan(new Vec2(s * (hw + 0.035), -hl + stair.SideEntry / 2))).Point.Y, Is.EqualTo(0).Within(1e-9), $"side {s} open");
+            Assert.That(Down(scene, stair.LocalToPlan(new Vec2(s * (hw + 0.035), -hl + stair.SideEntry + 0.3))).Point.Y, Is.InRange(1.0 - 1e-6, 1.06 + 1e-6), $"side {s} guarded");
+        }
+        Assert.That(Checks.For(p).Any(i => i.Key == $"stair:landing:{stair.Id}"), Is.False);
+    }
+
+    [Test]
     public void Floor_seams_stop_at_the_well()
     {
         var (p, stair) = Basement();
@@ -105,9 +130,26 @@ public class StairDownTests
     public void A_blocked_landing_is_at_the_head_of_a_stair_going_down()
     {
         var (p, stair) = Basement();
+        var across = stair.Travel.Perp();
+        var beside = stair.Start + stair.Travel * 0.45;
         p = Edits.AddColumn(p, new Column("c", stair.Start - stair.Travel * 0.4, 0.4, 0.4));
+        p = Edits.AddColumn(p, new Column("c-left", beside + across * (stair.Width / 2 + 0.3), 0.4, 0.4));
+        p = Edits.AddColumn(p, new Column("c-right", beside - across * (stair.Width / 2 + 0.3), 0.4, 0.4));
 
         var landing = Checks.For(p).Single(i => i.Key == $"stair:landing:{stair.Id}");
         Assert.That(landing.Title, Is.EqualTo("No landing at the head of the stair"));
+    }
+
+    [Test]
+    public void A_stair_set_against_a_wall_is_entered_from_the_side()
+    {
+        var (p, stair) = Basement();
+        var across = stair.Travel.Perp();
+        var beside = stair.Start + stair.Travel * 0.45;
+        p = Edits.AddColumn(p, new Column("c", stair.Start - stair.Travel * 0.4, 0.4, 0.4));
+        Assert.That(Checks.For(p).Any(i => i.Key == $"stair:landing:{stair.Id}"), Is.False, "clear floor on both sides");
+
+        p = Edits.AddColumn(p, new Column("c-left", beside + across * (stair.Width / 2 + 0.3), 0.4, 0.4));
+        Assert.That(Checks.For(p).Any(i => i.Key == $"stair:landing:{stair.Id}"), Is.False, "clear floor on one side");
     }
 }

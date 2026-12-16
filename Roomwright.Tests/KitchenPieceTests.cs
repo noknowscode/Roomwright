@@ -10,7 +10,7 @@ namespace Roomwright.Tests;
 
 public class KitchenPieceTests
 {
-    private static readonly string[] Ids = ["sink-counter", "island-cooktop", "oven-tower", "pantry"];
+    private static readonly string[] Ids = ["sink-counter", "island-cooktop", "oven-tower", "pantry", "corner-oven-tower", "corner-pantry"];
 
     private static List<Part> Raised(FurnitureDef def) =>
         def.Build(def.Width, def.Depth, def.Height).Where(p => !p.IsMark && p.Slot == "metal" && p.Min.Y >= def.Height - 1e-6).ToList();
@@ -60,6 +60,9 @@ public class KitchenPieceTests
         Assert.That(Clearances.For("island-cooktop"), Is.EqualTo(Clearances.For("island")));
         Assert.That(Clearances.For("oven-tower")!.Front, Is.EqualTo(1.0));
         Assert.That(Clearances.For("pantry")!.Front, Is.EqualTo(0.9));
+        Assert.That(Clearances.For("corner-oven-tower"), Is.EqualTo(Clearances.For("oven-tower")));
+        Assert.That(Clearances.For("corner-pantry"), Is.EqualTo(Clearances.For("pantry")));
+        Assert.That(Furniture.IsFitted("corner-oven-tower") && Furniture.IsFitted("corner-pantry"), Is.True);
 
         var farmhouse = InteriorStyles.Find("farmhouse")!;
         Assert.That(farmhouse.ForSlot("island-cooktop", "cabinets", "sage-lacquer"), Is.EqualTo(farmhouse.ForSlot("island", "cabinets", "sage-lacquer")));
@@ -112,5 +115,31 @@ public class KitchenPieceTests
         // A counter facing the run across a 50 cm aisle is still in the way.
         var galley = sample with { Items = sample.Items.Remove(island).Add(new Item("i-galley", "counter-120", new Vec2(run.Position.X, run.Position.Y + 0.31 + 0.5 + 0.31), 180, 1.2, 0.62, 0.92)) };
         Assert.That(Checks.For(galley).Any(i => i.Key is "clear:i-galley|i-kitchen" or "clear:i-kitchen|i-galley"), Is.True);
+    }
+
+    [TestCase("corner-oven-tower")]
+    [TestCase("corner-pantry")]
+    public void A_corner_unit_puts_its_face_between_the_front_corners_of_its_neighbours(string id)
+    {
+        var def = Furniture.Get(id);
+        var (w, d) = (def.Width, def.Depth);
+        var solids = def.Build(w, d, def.Height).Where(p => !p.IsMark && p.Kind is PartKind.Box or PartKind.Wedge).ToList();
+        var corners = solids.SelectMany(p => p.PlanCorners()).ToList();
+
+        // A 62 cm base cabinet butts each return: along the back wall on the right, along the left wall in front.
+        var right = new Vec2(w / 2, -d / 2 + 0.62);
+        var front = new Vec2(-w / 2 + 0.62, d / 2);
+        Assert.That(corners.Min(c => (c - right).Length), Is.LessThan(1e-6));
+        Assert.That(corners.Min(c => (c - front).Length), Is.LessThan(1e-6));
+
+        // No cabinetry stands in front of the diagonal (handles stand proud of it), and nothing leaves the footprint.
+        var face = right.X + right.Y;
+        Assert.That(solids.Where(p => p.Slot == "cabinets").SelectMany(p => p.PlanCorners()).Max(c => c.X + c.Y), Is.LessThanOrEqualTo(face + 1e-6));
+        Assert.That(corners.Max(c => c.X + c.Y), Is.LessThanOrEqualTo(face + 0.03 * Math.Sqrt(2)));
+        Assert.That(corners.All(c => Math.Abs(c.X) <= w / 2 + 1e-6 && Math.Abs(c.Y) <= d / 2 + 1e-6), Is.True);
+
+        // The cabinet behind the face is turned onto the diagonal; the corner behind it is closed by wedges.
+        Assert.That(solids.Count(p => Math.Abs(p.Turn + Math.PI / 4) < 1e-6 || Math.Abs(p.Turn - 3 * Math.PI / 4) < 1e-6), Is.GreaterThan(20));
+        Assert.That(solids.Count(p => p.Kind == PartKind.Wedge), Is.EqualTo(3));
     }
 }

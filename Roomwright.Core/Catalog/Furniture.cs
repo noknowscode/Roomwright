@@ -15,6 +15,10 @@ public enum PartKind
     /// <summary>A dot at <see cref="Part.Center"/> on the surface of the solid part just before it: a screw head,
     /// a rivet, a button. Preview only.</summary>
     Dot,
+    /// <summary>A box cut in half on the plan along one diagonal: a right-triangle prism. <see cref="Part.Sides"/> names
+    /// the plan corner it drops, in <see cref="Part.PlanCorners"/> order (0 back-left, 1 back-right, 2 front-right,
+    /// 3 front-left). It fills the corner behind a diagonal cabinet.</summary>
+    Wedge,
 }
 
 [Flags]
@@ -43,15 +47,20 @@ public readonly record struct Part(PartKind Kind, Vec3 Min, Vec3 Max, string Slo
     public double Radius => (Max.X - Min.X) / 2;
     public bool IsMark => Kind is PartKind.Line or PartKind.Dot;
 
-    /// <summary>The box's four plan corners in item-local X/Z, turned by <see cref="Turn"/>.</summary>
+    /// <summary>The box's plan corners in item-local X/Z (three for a wedge), turned by <see cref="Turn"/>.</summary>
     public Vec2[] PlanCorners()
     {
         Vec2[] c = [new(Min.X, Min.Z), new(Max.X, Min.Z), new(Max.X, Max.Z), new(Min.X, Max.Z)];
+        if (Kind == PartKind.Wedge)
+        {
+            var drop = Sides & 3;
+            c = [c[(drop + 1) % 4], c[(drop + 2) % 4], c[(drop + 3) % 4]];
+        }
         if (Turn != 0)
         {
             var o = new Vec2(Center.X, Center.Z);
             var (sin, cos) = Math.SinCos(Turn);
-            for (var i = 0; i < 4; i++)
+            for (var i = 0; i < c.Length; i++)
             {
                 var d = c[i] - o;
                 c[i] = o + new Vec2(d.X * cos - d.Y * sin, d.X * sin + d.Y * cos);
@@ -1036,6 +1045,60 @@ public static class Furniture
         }
     }
 
+    /// <summary>
+    /// A diagonal corner unit, the way fitted kitchens build one: the room corner sits at the back-left, and the
+    /// face runs on the diagonal between the front corners of the neighbours, which butt two returns
+    /// <c>r</c> deep (a base cabinet's 62 cm): one on the right side, one on the front. <paramref name="body"/>
+    /// builds the cabinet behind the face (oven tower, pantry) at the face's width and the depth that puts its
+    /// back corners on the walls; wedges close the corners on either side and behind it.
+    /// </summary>
+    private static List<Part> Corner(double w, double d, double h, Func<double, double, double, List<Part>> body)
+    {
+        var ret = Math.Min(0.62, Math.Max(Math.Min(w, d) - 0.3, Math.Min(w, d) * 0.4));
+        var a = new Vec2(w / 2, -d / 2 + ret);
+        var b = new Vec2(-w / 2 + ret, d / 2);
+        var f = (b - a).Length;
+        var n = new Vec2((d - ret) / f, (w - ret) / f);
+        var t = Math.Min(ret / n.X, ret / n.Y);
+        var (a1, b1) = (a - n * t, b - n * t);
+        var (toe, crown) = (Math.Min(0.1, h * 0.05), Math.Min(0.08, h * 0.04));
+        var r = new Rig();
+
+        // Behind the body, the corner itself: closed at the top so the unit reads as one cabinet from above.
+        r.Wedge(-w / 2, a1.X, 0, h - crown, -d / 2, b1.Y, 2, "cabinets");
+        // The right return: its end panel takes the neighbour's side; the box under it reaches the back wall.
+        r.Box(a1.X, w / 2, 0, h, -d / 2, a1.Y, "cabinets");
+        r.Wedge(a1.X, w / 2, 0, h, a1.Y, a.Y, 3, "cabinets")
+            .Across(Face.Right, [toe, h - crown], faint: true)
+            .Along(Face.Right, [a.Y - 0.02], faint: true);
+        // The front return, the same on the other side.
+        r.Box(-w / 2, b1.X, 0, h, b1.Y, d / 2, "cabinets");
+        r.Wedge(b1.X, b.X, 0, h, b1.Y, d / 2, 1, "cabinets")
+            .Across(Face.Front, [toe, h - crown], faint: true)
+            .Along(Face.Front, [b.X - 0.02], faint: true);
+
+        r.Parts.AddRange(Moved(body(f, t, h), Math.Atan2(-n.X, n.Y), (a + b) * 0.5 - n * (t / 2)));
+        return r;
+    }
+
+    /// <summary>Parts turned on the plan by <paramref name="angle"/> about the origin, then moved by <paramref name="offset"/>.</summary>
+    private static IEnumerable<Part> Moved(List<Part> parts, double angle, Vec2 offset)
+    {
+        var (sin, cos) = Math.SinCos(angle);
+        Vec3 Place(Vec3 p) => new(p.X * cos - p.Z * sin + offset.X, p.Y, p.X * sin + p.Z * cos + offset.Y);
+        foreach (var p in parts)
+        {
+            if (p.IsMark)
+            {
+                yield return p with { Min = Place(p.Min), Max = Place(p.Max) };
+                continue;
+            }
+            var c = p.Center;
+            var shift = Place(c) - c;
+            yield return p with { Min = p.Min + shift, Max = p.Max + shift, Turn = p.Turn + angle };
+        }
+    }
+
     private static List<Part> Fridge(double w, double d, double h)
     {
         var r = new Rig();
@@ -1368,11 +1431,13 @@ public static class Furniture
 
     /// <summary>
     /// The piece this one is a variant of, which it is spaced and finished like: plain counters and the sink counter
-    /// are variants of the sink run, the cooktop island of the island. Any other piece is its own.
+    /// are variants of the sink run, the cooktop island of the island, the corner units of the tall cabinets.
+    /// Any other piece is its own.
     /// </summary>
     public static string BaseOf(string catalogId) =>
         IsPlainCounter(catalogId) || catalogId == "sink-counter" ? "kitchen-run"
         : catalogId == "island-cooktop" ? "island"
+        : catalogId is "corner-oven-tower" or "corner-pantry" ? catalogId["corner-".Length..]
         : catalogId;
 
     /// <summary>A piece fitted against the walls of a kitchen: the base run and its variants, tall cabinets and the fridge.</summary>
@@ -1476,6 +1541,12 @@ public static class Furniture
         new("pantry", "Pantry", "Kitchen & bath", 0.6, 0.62, 2.13, true, Placement.Floor, 0, false, 0,
             [new("cabinets", "Cabinets", "sage-lacquer"), new("metal", "Handles", "black-metal")],
             Pantry),
+        new("corner-oven-tower", "Corner oven tower", "Kitchen & bath", 1.16, 1.16, 2.13, true, Placement.Floor, 0, false, 0,
+            [new("cabinets", "Cabinets", "sage-lacquer"), new("metal", "Ovens & handles", "steel")],
+            (w, d, h) => Corner(w, d, h, OvenTower)),
+        new("corner-pantry", "Corner pantry", "Kitchen & bath", 1.16, 1.16, 2.13, true, Placement.Floor, 0, false, 0,
+            [new("cabinets", "Cabinets", "sage-lacquer"), new("metal", "Handles", "black-metal")],
+            (w, d, h) => Corner(w, d, h, Pantry)),
         new("bathtub", "Bathtub", "Kitchen & bath", 1.7, 0.75, 0.56, true, Placement.Floor, 0, false, 0,
             [new("body", "Tub", "ceramic-white"), new("metal", "Tap", "chrome")],
             Bathtub),

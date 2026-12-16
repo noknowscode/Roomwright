@@ -29,6 +29,11 @@ public sealed class Rig
     public Rig Box(double x0, double x1, double y0, double y1, double z0, double z1, string slot, PartFlags flags = PartFlags.None, Vec3? tint = null) =>
         Add(new Part(PartKind.Box, new Vec3(x0, y0, z0), new Vec3(x1, y1, z1), slot, Flags: flags, Tint: tint));
 
+    /// <summary>A right-triangle prism: the box from its extents with the plan corner <paramref name="drop"/> cut away
+    /// (see <see cref="PartKind.Wedge"/>). Marks go on its full faces only: the top and the two sides it keeps whole.</summary>
+    public Rig Wedge(double x0, double x1, double y0, double y1, double z0, double z1, int drop, string slot) =>
+        Add(new Part(PartKind.Wedge, new Vec3(x0, y0, z0), new Vec3(x1, y1, z1), slot, Sides: drop));
+
     private Rig Add(Part part)
     {
         var size = part.Max - part.Min;
