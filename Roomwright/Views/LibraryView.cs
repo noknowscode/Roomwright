@@ -345,7 +345,7 @@ public sealed partial class LibraryView : UserControl
             Height = 88,
             HorizontalAlignment = HorizontalAlignment.Center,
         });
-        panel.Children.Add(new TextBlock { Text = def.Name, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Medium, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center });
+        panel.Children.Add(new TextBlock { Text = def.Name, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Medium, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, MaxLines = 1, HorizontalAlignment = HorizontalAlignment.Center });
         // Furniture is sized in inches in catalogs, and two feet-and-inches values overflow a tile.
         var size = Units.Display == UnitSystem.FeetInches ? UnitSystem.Inches : Units.Display;
         panel.Children.Add(new TextBlock

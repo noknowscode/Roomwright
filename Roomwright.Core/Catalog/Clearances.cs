@@ -45,5 +45,7 @@ public static class Clearances
         ["shower"] = new(0.6, "stepping out"),
     };
 
-    public static Clearance? For(string catalogId) => ById.TryGetValue(catalogId, out var c) ? c : null;
+    /// <summary>The space a piece needs in front of it; a plain counter needs the same work aisle as the sink run.</summary>
+    public static Clearance? For(string catalogId) =>
+        ById.TryGetValue(Furniture.IsPlainCounter(catalogId) ? "kitchen-run" : catalogId, out var c) ? c : null;
 }

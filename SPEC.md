@@ -1071,7 +1071,7 @@ Five requests from one session, built in this order with one commit each:
 - **Counters (Core catalog):**
   - New `Counter` builder: plinth, carcass, fronts in bays (a drawer over a door in narrow bays, drawer stacks and pairs in wider ones), worktop and upstand. No sink, no hob.
   - Library presets `counter-60`, `-90`, `-120`, `-180`, `-240` (60–240 cm wide, 62 cm deep, 92 cm high), all named "Counter". The tile caption shows the size in the current units.
-  - The old piece is renamed "Counter with sink and hob" (its id stays `kitchen-run`).
+  - The old piece is renamed "Sink & stove" (its id stays `kitchen-run`), short enough for one line in a library tile.
 - **Snapping (Core):**
   - `SnapSettings` gains `Pieces` (default on). It takes over neighbour alignment from `Guides`, which keeps wall-drawing guides.
   - `Snapper.SnapItem` for a wall-hugging piece slides along its face and snaps each end to the nearest stop within tolerance. Stops are the face's ends, the ends of other pieces against the same face, and the front of a piece against the next face (the inside corner of an L). A guide marks the joint.

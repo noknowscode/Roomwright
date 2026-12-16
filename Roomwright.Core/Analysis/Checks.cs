@@ -144,9 +144,13 @@ public static class Checks
         }
         foreach (var room in rooms.Where(r => r.Info.Uses.HasFlag(RoomUses.Kitchen)))
         {
-            bool Has(string id) => items.Any(i => i.CatalogId == id && Polygon.Contains(room.Polygon, i.Position));
-            if (!Has("kitchen-run")) issues.Add(new($"brief:counter:{room.Info.Id}", Severity.Fix, CheckGroup.Brief, $"{room.Info.Name} has no counter or sink", "", room.LabelPoint, [room.Info.Id]));
-            if (!Has("fridge")) issues.Add(new($"brief:fridge:{room.Info.Id}", Severity.Review, CheckGroup.Brief, $"{room.Info.Name} has no fridge", "", room.LabelPoint, [room.Info.Id]));
+            bool Has(Func<string, bool> match) => items.Any(i => match(i.CatalogId) && Polygon.Contains(room.Polygon, i.Position));
+            if (!Has(id => id == "kitchen-run"))
+            {
+                var title = Has(Furniture.IsPlainCounter) ? $"{room.Info.Name} has no sink" : $"{room.Info.Name} has no counter or sink";
+                issues.Add(new($"brief:counter:{room.Info.Id}", Severity.Fix, CheckGroup.Brief, title, "", room.LabelPoint, [room.Info.Id]));
+            }
+            if (!Has(id => id == "fridge")) issues.Add(new($"brief:fridge:{room.Info.Id}", Severity.Review, CheckGroup.Brief, $"{room.Info.Name} has no fridge", "", room.LabelPoint, [room.Info.Id]));
         }
         foreach (var room in rooms.Where(r => r.Info.Uses == RoomUses.None))
         {

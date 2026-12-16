@@ -804,8 +804,9 @@ public static class Furniture
         var hobBay = n >= 3 ? n - 1 : -1;
         var layout = new string(Enumerable.Range(0, n).Select(i => i == sinkBay ? 'S' : i == hobBay || i == 0 ? 'T' : 'K').ToArray());
 
-        // Plinth set back under the fronts, carcass, fronts, worktop and upstand.
+        // Plinth set back under the fronts with its floor seal, carcass, fronts, worktop and upstand.
         r.Box(-hw, hw, 0, toe, -hd, hd - 0.08, "cabinets");
+        r.Box(-hw, hw, 0, 0.008, hd - 0.08, hd - 0.074, "metal");
         Carcass(r, -hw, hw, toe, h - top, -hd, hd - 0.04, "cabinets");
         Bays(r, -hw, hw, toe, h - top, hd - 0.04, hd - 0.02, "cabinets", "metal", layout);
         r.Box(-hw, hw, h - top, h, -hd, hd, "counter").Belt(h - 0.012, faint: true);
@@ -836,6 +837,33 @@ public static class Furniture
                 r.Cyl(kx, zc + 0.205, 0.015, h + 0.006, h + 0.022, "metal", 10, PartFlags.Detail).Spokes(10, 0, faint: false);
             }
         }
+        return r;
+    }
+
+    /// <summary>
+    /// A plain base counter: plinth and its floor seal, carcass, fronts, worktop and upstand, with no sink and no hob. Bays are
+    /// about 60 cm: a drawer stack at the start, a drawer over a door (or over a pair in a wide bay) between,
+    /// and two pan drawers at the end of a run of three or more.
+    /// </summary>
+    private static List<Part> Counter(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var toe = Math.Min(0.1, h * 0.11);
+        const double top = 0.04;
+        var n = Math.Max(1, (int)Math.Floor(w / 0.6 + 0.25));
+        var wide = w / n > 0.75;
+        var layout = new string(Enumerable.Range(0, n).Select(i =>
+            n >= 2 && i == 0 ? 'T'
+            : n >= 3 && i == n - 1 ? 'D'
+            : wide ? 'Q' : 'K').ToArray());
+
+        r.Box(-hw, hw, 0, toe, -hd, hd - 0.08, "cabinets");
+        r.Box(-hw, hw, 0, 0.008, hd - 0.08, hd - 0.074, "metal");
+        Carcass(r, -hw, hw, toe, h - top, -hd, hd - 0.04, "cabinets");
+        Bays(r, -hw, hw, toe, h - top, hd - 0.04, hd - 0.02, "cabinets", "metal", layout);
+        r.Box(-hw, hw, h - top, h, -hd, hd, "counter").Belt(h - 0.012, faint: true);
+        r.Box(-hw, hw, h, h + 0.08, -hd, -hd + 0.015, "counter").Across(Face.Front, [h + 0.078], faint: true);
         return r;
     }
 
@@ -1215,6 +1243,12 @@ public static class Furniture
         return r;
     }
 
+    /// <summary>Plain counter widths in centimetres, each a library piece <c>counter-{cm}</c>. Declared before <see cref="All"/>, which reads it.</summary>
+    public static readonly IReadOnlyList<int> CounterPresets = [60, 90, 120, 180, 240];
+
+    /// <summary>A plain counter: worktop and cabinets, no sink and no hob.</summary>
+    public static bool IsPlainCounter(string catalogId) => catalogId.StartsWith("counter-", StringComparison.Ordinal);
+
     public static readonly IReadOnlyList<FurnitureDef> All =
     [
         new("sofa", "Sofa", "Seating", 2.2, 0.92, 0.82, true, Placement.Floor, 0, false, 0,
@@ -1286,9 +1320,12 @@ public static class Furniture
             [new("body", "Body", "white-lacquer")],
             CeilingLight),
 
-        new("kitchen-run", "Kitchen counter", "Kitchen & bath", 2.4, 0.62, 0.92, true, Placement.Floor, 0, true, 0,
+        new("kitchen-run", "Sink & stove", "Kitchen & bath", 2.4, 0.62, 0.92, true, Placement.Floor, 0, true, 0,
             [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Sink & tap", "steel")],
             KitchenRun),
+        .. CounterPresets.Select(cm => new FurnitureDef($"counter-{cm}", "Counter", "Kitchen & bath", cm / 100.0, 0.62, 0.92, true, Placement.Floor, 0, true, 0,
+            [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Handles", "black-metal")],
+            Counter)),
         new("wall-cabinets", "Wall cabinets", "Kitchen & bath", 2.4, 0.35, 0.72, true, Placement.Wall, 1.45, false, 0,
             [new("cabinets", "Cabinets", "sage-lacquer"), new("metal", "Handles", "black-metal")],
             WallCabinets),

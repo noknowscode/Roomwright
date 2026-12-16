@@ -31,9 +31,12 @@ public sealed record InteriorStyle(
         : uses.HasFlag(RoomUses.Sleeping) && !uses.HasFlag(RoomUses.Living) ? BedroomWalls
         : Walls;
 
-    /// <summary>The material for a furniture slot, or null where the style leaves the catalogue default.</summary>
+    /// <summary>
+    /// The material for a furniture slot, or null where the style leaves the catalogue default. Plain counters
+    /// take the sink run's finishes, so a run of them matches it.
+    /// </summary>
     public string? ForSlot(string catalogId, string slot, string defaultMaterial) =>
-        Pieces.TryGetValue($"{catalogId}:{slot}", out var piece) ? piece
+        Pieces.TryGetValue($"{(Furniture.IsPlainCounter(catalogId) ? "kitchen-run" : catalogId)}:{slot}", out var piece) ? piece
         : Remap.TryGetValue(defaultMaterial, out var mapped) ? mapped
         : null;
 
