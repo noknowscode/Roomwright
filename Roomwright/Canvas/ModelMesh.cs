@@ -33,7 +33,8 @@ public sealed class MeshFace
     public Vec3[][]? Holes { get; init; }
     /// <summary>
     /// Wall faces this face sits just in front of (skirting, architraves, a frame on the wall). The
-    /// painter draws it after them: centroid depth alone can put a tall wall tile over thin trim.
+    /// painter draws it after them: centroid depth alone can put a tall wall tile over thin trim. All
+    /// of them lie in one column of wall tiles, so it draws no later than the tiles right behind it.
     /// </summary>
     public MeshFace[]? Hosts { get; set; }
     /// <summary>
@@ -150,7 +151,7 @@ public sealed class ModelMesh
                 shadows.Add((kept, height));
             }
         }
-        FindHosts(faces);
+        FindHosts(faces, scene);
         return new ModelMesh { Faces = faces, Shadows = shadows, Bounds = BoundsOf(faces) };
     }
 
@@ -164,8 +165,9 @@ public sealed class ModelMesh
     /// Sorts faces near a wall by which side of each wall tile's plane they lie on. A thin face standing on a wall
     /// face (within <see cref="HostReach"/>) is linked to the tiles behind it, and a face wholly behind a tile's
     /// plane (a frame set back in its opening) to that tile. Plane separation is exact where centroids are not.
+    /// Trim that spans several columns of tiles is replaced by one piece per column.
     /// </summary>
-    private static void FindHosts(List<MeshFace> faces)
+    private static void FindHosts(List<MeshFace> faces, RenderScene scene)
     {
         const double cell = 1.0;
         var grid = new Dictionary<(int, int), List<MeshFace>>();
@@ -205,8 +207,10 @@ public sealed class ModelMesh
         {
             return;
         }
-        foreach (var f in faces)
+        List<(int Index, List<MeshFace> Pieces)>? splits = null;
+        for (var fi = 0; fi < faces.Count; fi++)
         {
+            var f = faces[fi];
             if (f.Role is not (FaceRole.Solid or FaceRole.Glass or FaceRole.Glow))
             {
                 continue;
@@ -238,6 +242,56 @@ public sealed class ModelMesh
             }
             f.Hosts = hosts?.ToArray();
             f.Behind = behind?.ToArray();
+            // Only the building's own trim is split. A piece of furniture on a wall is a stack of thin layers (a print
+            // on its mount) kept in step by being pulled to the same tiles; pieces of different extents would not be.
+            if (hosts is { Count: > 1 } && f.Entity >= 0 && scene.Entities[f.Entity].Kind is EntityKind.Wall or EntityKind.Opening
+                && SplitAtColumns(f, hosts) is { } pieces)
+            {
+                (splits ??= []).Add((fi, pieces));
+            }
+        }
+        for (var k = (splits?.Count ?? 0) - 1; k >= 0; k--)
+        {
+            faces.RemoveAt(splits![k].Index);
+            faces.InsertRange(splits[k].Index, splits[k].Pieces);
+        }
+
+        // Trim running across several columns of wall tiles is cut where the columns meet, so each piece is
+        // pulled forward only to the tiles right behind it. Pulled to the nearest tile of a long run, the whole
+        // strip would draw over furniture standing in front of its far end.
+        static List<MeshFace>? SplitAtColumns(MeshFace f, List<MeshFace> hosts)
+        {
+            if (f.Points.Length > MaxSliced)
+            {
+                return null;
+            }
+            var n = hosts[0].Normal;
+            var o = hosts[0].Points[0];
+            var u = new Vec3(-n.Z, 0, n.X);
+            double U(Vec3 p) => Vec3.Dot(p - o, u);
+            var fu0 = f.Points.Min(U);
+            var fu1 = f.Points.Max(U);
+            var cuts = new List<double>();
+            foreach (var w in hosts)
+            {
+                if (Vec3.Dot(w.Normal, n) < 0.999)
+                {
+                    return null;
+                }
+                AddCut(cuts, w.Points.Min(U), fu0, fu1, 1e-4);
+                AddCut(cuts, w.Points.Max(U), fu0, fu1, 1e-4);
+            }
+            if (cuts.Count == 0)
+            {
+                return null;
+            }
+            var pieces = Slice(f, o, u, cuts);
+            foreach (var piece in pieces)
+            {
+                var own = hosts.Where(w => SideOf(piece, w) == 1).ToArray();
+                piece.Hosts = own.Length > 0 ? own : null;
+            }
+            return pieces.Count > 1 ? pieces : null;
         }
 
         // 1: the face stands on the wall face; -1: it lies wholly behind it, close by; 0: neither.
@@ -289,6 +343,108 @@ public sealed class ModelMesh
             f1 - f0 < 1e-4
                 ? f0 > w0 + 1e-4 && f1 < w1 - 1e-4
                 : Math.Min(f1, w1) - Math.Max(f0, w0) > 1e-4;
+    }
+
+    /// <summary>Two parallel cuts add at most two corners to a face, and a piece keeps one bit per edge in <see cref="MeshFace.Edges"/>.</summary>
+    private const int MaxSliced = 6;
+
+    /// <summary>Adds a cut at <paramref name="c"/> if it falls inside (lo, hi) and isn't within <paramref name="merge"/> of another.</summary>
+    private static void AddCut(List<double> cuts, double c, double lo, double hi, double merge)
+    {
+        if (c > lo + 1e-3 && c < hi - 1e-3 && !cuts.Exists(x => Math.Abs(x - c) < merge))
+        {
+            cuts.Add(c);
+        }
+    }
+
+    /// <summary>
+    /// Cuts a convex face across a level axis at offsets along it from <paramref name="origin"/>. A piece keeps the
+    /// face's edges, their neighbours and its marks where it runs along them; the cuts draw no line.
+    /// </summary>
+    private static List<MeshFace> Slice(MeshFace f, Vec3 origin, Vec3 axis, List<double> cuts)
+    {
+        double U(Vec3 p) => Vec3.Dot(p - origin, axis);
+        cuts.Sort();
+        var pieces = new List<MeshFace>(cuts.Count + 1);
+        var rest = f.Points;
+        var edgeOf = Enumerable.Range(0, rest.Length).ToArray();
+        var from = -1e9;
+        foreach (var c in cuts)
+        {
+            var (below, belowEdges) = Keep(rest, edgeOf, p => c - U(p));
+            Add(below, belowEdges, from, c, last: false);
+            (rest, edgeOf) = Keep(rest, edgeOf, p => U(p) - c);
+            from = c;
+        }
+        Add(rest, edgeOf, from, 1e9, last: true);
+        return pieces;
+
+        void Add(Vec3[] pts, int[] edgeOf, double u0, double u1, bool last)
+        {
+            if (pts.Length < 3)
+            {
+                return;
+            }
+            // Edge k of a piece lies on edge edgeOf[k] of the face, or on a cut (−1).
+            byte edges = 0;
+            var neighbors = f.Neighbors is null ? null : new EdgeNeighbor[pts.Length];
+            for (var k = 0; k < pts.Length; k++)
+            {
+                if (edgeOf[k] < 0)
+                {
+                    continue;
+                }
+                if (((f.Edges >> edgeOf[k]) & 1) != 0)
+                {
+                    edges |= (byte)(1 << k);
+                }
+                if (neighbors is not null && edgeOf[k] < f.Neighbors!.Length)
+                {
+                    neighbors[k] = f.Neighbors[edgeOf[k]];
+                }
+            }
+            pieces.Add(new MeshFace
+            {
+                Points = pts,
+                Normal = f.Normal,
+                Albedo = f.Albedo,
+                Emission = f.Emission,
+                Role = f.Role,
+                Entity = f.Entity,
+                Material = f.Material,
+                Edges = edges,
+                Center = Average(pts),
+                Neighbors = neighbors,
+                Marks = f.Marks is null ? null : ClipMarks([.. f.Marks], new Vec2(origin.X, origin.Z), new Vec2(axis.X, axis.Z), u0, u1, -1e9, 1e9, last, true),
+                Behind = f.Behind,
+            });
+        }
+    }
+
+    /// <summary>Sutherland–Hodgman against one half-plane (inside ≥ 0), carrying which edge of the face each edge lies on.</summary>
+    private static (Vec3[] Points, int[] EdgeOf) Keep(Vec3[] pts, int[] edgeOf, Func<Vec3, double> inside)
+    {
+        var points = new List<Vec3>(pts.Length + 1);
+        var edges = new List<int>(pts.Length + 1);
+        for (var i = 0; i < pts.Length; i++)
+        {
+            var a = pts[i];
+            var b = pts[(i + 1) % pts.Length];
+            var da = inside(a);
+            var db = inside(b);
+            if (da >= 0)
+            {
+                points.Add(a);
+                // A corner on the cut whose edge leaves the half-plane starts the run along the cut.
+                edges.Add(db >= 0 || da > 0 ? edgeOf[i] : -1);
+            }
+            if ((da > 0 && db < 0) || (da < 0 && db > 0))
+            {
+                points.Add(Vec3.Lerp(a, b, da / (da - db)));
+                edges.Add(da > 0 ? -1 : edgeOf[i]);
+            }
+        }
+        return (points.ToArray(), edges.ToArray());
     }
 
     private static Vec3 AlbedoOf(Surface s) =>
@@ -391,12 +547,12 @@ public sealed class ModelMesh
                         cover ??= new SideCover(n, wall);
                         cover.FlushTop[i] |= wall && Math.Abs(o.Y1 - w.Y1) < 1e-4 && o.Y0 <= w.Y0 + 1e-4;
                     }
-                    if (wall || o.Y0 > w.Y0 + 1e-4)
+                    if (o.Y0 > w.Y0 + 1e-4)
                     {
                         continue;
                     }
-                    // Stacked blocks side by side: where the other prism's sides carry on in line with this one's,
-                    // the two read as one face up to the lower top.
+                    // Stacked blocks side by side, or the wall beside the low slice under a window: where the other
+                    // prism's sides carry on in line with this one's, the two read as one face up to the lower top.
                     var m = o.Polygon.Length;
                     var flushTo = Math.Min(o.Y1, w.Y1);
                     if (InLine(w.Polygon[(i + n - 1) % n], w.Polygon[i], o.Polygon[(j + 2) % m]))
@@ -417,7 +573,7 @@ public sealed class ModelMesh
                     cover ??= new SideCover(n, wall);
                     cover.Covered[i] = true;
                 }
-                else if (!wall && reach > w.Y0 + 1e-4)
+                else if (reach > w.Y0 + 1e-4)
                 {
                     cover ??= new SideCover(n, wall);
                     cover.Base[i] = reach;
@@ -637,7 +793,7 @@ public sealed class ModelMesh
             }
         }
 
-        FindHosts(faces);
+        FindHosts(faces, scene);
         return new ModelMesh { Faces = faces, Shadows = shadows, Bounds = BoundsOf(faces) };
     }
 
@@ -721,9 +877,11 @@ public sealed class ModelMesh
                 : joins is { } j && j.FlushTop[i] ? new EdgeNeighbor(Vec3.UnitY, true)
                 : new EdgeNeighbor(sideNormals[i], false);
         }
+        var maxU = isWall ? 0.5 : 0.6;
+        var maxV = isWall ? 0.9 : 0.6;
         if (joins is not { TopHidden: true })
         {
-            faces.Add(new MeshFace
+            var topFace = new MeshFace
             {
                 Points = top,
                 Normal = Vec3.UnitY,
@@ -735,7 +893,52 @@ public sealed class ModelMesh
                 Center = Average(top),
                 Neighbors = topNeighbors,
                 Marks = topMarks?.ToArray(),
-            });
+            };
+            if (isWall && n <= MaxSliced && WallTopCuts(out var along) is { Count: > 0 } cuts)
+            {
+                faces.AddRange(Slice(topFace, top[0], along, cuts));
+            }
+            else
+            {
+                faces.Add(topFace);
+            }
+        }
+
+        // A wall's top is cut where the columns of its side tiles meet, so each cell sorts where it is: one strip
+        // sorted by its middle draws under the trim pieces standing behind the near end of a cut-down wall.
+        List<double> WallTopCuts(out Vec3 along)
+        {
+            var longest = 0;
+            for (var i = 1; i < n; i++)
+            {
+                if ((poly[(i + 1) % n] - poly[i]).Length > (poly[(longest + 1) % n] - poly[longest]).Length)
+                {
+                    longest = i;
+                }
+            }
+            var e = (poly[(longest + 1) % n] - poly[longest]).Normalized();
+            along = new Vec3(e.X, 0, e.Y);
+            double U(Vec2 q) => Vec2.Dot(q - poly[0], e);
+            var lo = poly.Min(U);
+            var hi = poly.Max(U);
+            var cuts = new List<double>();
+            for (var i = 0; i < n; i++)
+            {
+                var a = poly[i];
+                var b = poly[(i + 1) % n];
+                var len = (b - a).Length;
+                if (len < 1e-5 || joins is { } jn && jn.Covered[i])
+                {
+                    continue;
+                }
+                var nu = (int)Math.Ceiling(len / maxU);
+                for (var iu = 1; iu < nu; iu++)
+                {
+                    // The two faces' columns line up unless the ends are mitred: no sliver between near cuts.
+                    AddCut(cuts, U(a + (b - a) * ((double)iu / nu)), lo, hi, 0.02);
+                }
+            }
+            return cuts;
         }
         if (lifted && joins is not { BottomHidden: true })
         {
@@ -794,15 +997,14 @@ public sealed class ModelMesh
             {
                 below = new EdgeNeighbor(Vec3.UnitY, false);
             }
-            var maxU = isWall ? 0.5 : 0.6;
-            var maxV = isWall ? 0.9 : 0.6;
             var nu = Math.Max(1, (int)Math.Ceiling(len / maxU));
             // Rows of cells, broken where the side stops running flush into a neighbour, so the edge
-            // between them goes only as high as they are flush.
+            // between them goes only as high as they are flush. A wall keeps its rows and breaks only the
+            // end column: the tiles a picture or a frame stands on stay where they were.
             var startFlush = joins?.StartFlush[i] ?? 0;
             var endFlush = joins?.EndFlush[i] ?? 0;
             var breaks = new List<double> { y0Side };
-            foreach (var y in new[] { startFlush, endFlush }.Where(y => y > y0Side + 1e-4 && y < p.Y1 - 1e-4).Order())
+            foreach (var y in (isWall ? [] : new[] { startFlush, endFlush }).Where(y => y > y0Side + 1e-4 && y < p.Y1 - 1e-4).Order())
             {
                 if (y > breaks[^1] + 1e-4)
                 {
@@ -819,7 +1021,6 @@ public sealed class ModelMesh
                     rows.Add((breaks[r] + (breaks[r + 1] - breaks[r]) * iv / nb, breaks[r] + (breaks[r + 1] - breaks[r]) * (iv + 1) / nb));
                 }
             }
-            var nv = rows.Count;
             var onSide = sideMarks?[i];
             for (var iu = 0; iu < nu; iu++)
             {
@@ -827,9 +1028,21 @@ public sealed class ModelMesh
                 var u1 = len * (iu + 1) / nu;
                 var p0 = a + dir * u0;
                 var p1 = a + dir * u1;
+                var cells = rows;
+                if (isWall)
+                {
+                    foreach (var y in new[] { iu == 0 ? startFlush : 0, iu == nu - 1 ? endFlush : 0 })
+                    {
+                        if (cells.FindIndex(r => y > r.Y0 + 1e-4 && y < r.Y1 - 1e-4) is var k and >= 0)
+                        {
+                            cells = [.. cells[..k], (cells[k].Y0, y), (y, cells[k].Y1), .. cells[(k + 1)..]];
+                        }
+                    }
+                }
+                var nv = cells.Count;
                 for (var iv = 0; iv < nv; iv++)
                 {
-                    var (y0, y1) = rows[iv];
+                    var (y0, y1) = cells[iv];
                     Vec3[] q = [new(p0.X, y0, p0.Y), new(p1.X, y0, p1.Y), new(p1.X, y1, p1.Y), new(p0.X, y1, p0.Y)];
                     byte edges = 0;
                     if (iv == 0) edges |= 1;

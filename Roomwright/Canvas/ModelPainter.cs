@@ -75,6 +75,7 @@ public sealed partial class ModelPainter : IDisposable
         public SKPoint[] Points;
         public double Depth;
         public int Layer;
+        public int Index;
     }
 
     public void Paint(SKCanvas c, ModelFrame f, float width, float height)
@@ -126,8 +127,9 @@ public sealed partial class ModelPainter : IDisposable
         }
 
         _list.Clear();
-        foreach (var face in mesh.Faces)
+        for (var index = 0; index < mesh.Faces.Count; index++)
         {
+            var face = mesh.Faces[index];
             var toEye = cam.Eye - face.Center;
             if (face.Role != FaceRole.Glass && Vec3.Dot(face.Normal, toEye) <= 0)
             {
@@ -169,9 +171,14 @@ public sealed partial class ModelPainter : IDisposable
                 Points = pts,
                 Depth = depth,
                 Layer = face.Role switch { FaceRole.Floor => 0, FaceRole.Rug => 1, _ => BelowFloor(face) ? -1 : 2 },
+                Index = index,
             });
         }
-        _list.Sort((a, b) => a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer) : b.Depth.CompareTo(a.Depth));
+        // Faces pulled to the same wall tiles tie. They keep the order they were built in, where an unstable
+        // sort would reorder them differently whenever any other face is added to the model.
+        _list.Sort((a, b) => a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer)
+            : a.Depth != b.Depth ? b.Depth.CompareTo(a.Depth)
+            : a.Index.CompareTo(b.Index));
         LastFaceCount = _list.Count;
 
         var shadowsDrawn = false;
