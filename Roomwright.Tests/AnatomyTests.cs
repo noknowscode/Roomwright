@@ -112,12 +112,19 @@ public class AnatomyTests
             }
             default:
             {
-                // Turn the point back into the box's own axes, then measure to the nearest face.
-                var (sin, cos) = Math.SinCos(-host.Turn);
-                var (dx, dz) = (p.X - host.Center.X, p.Z - host.Center.Z);
-                var q = new Vec3(host.Center.X + dx * cos - dz * sin, p.Y, host.Center.Z + dx * sin + dz * cos);
-                var outside = Math.Max(Math.Max(host.Min.X - q.X, q.X - host.Max.X), Math.Max(Math.Max(host.Min.Y - q.Y, q.Y - host.Max.Y), Math.Max(host.Min.Z - q.Z, q.Z - host.Max.Z)));
-                var nearest = new[] { q.X - host.Min.X, host.Max.X - q.X, q.Y - host.Min.Y, host.Max.Y - q.Y, q.Z - host.Min.Z, host.Max.Z - q.Z }.Min(Math.Abs);
+                // A box or a wedge: the same test against the plan polygon its corners make, turned with it.
+                var corners = host.PlanCorners();
+                var outside = Math.Max(host.Min.Y - p.Y, p.Y - host.Max.Y);
+                var nearest = Math.Min(Math.Abs(p.Y - host.Min.Y), Math.Abs(p.Y - host.Max.Y));
+                for (var i = 0; i < corners.Length; i++)
+                {
+                    var (v0, v1) = (corners[i], corners[(i + 1) % corners.Length]);
+                    var edge = v1 - v0;
+                    var normal = new Vec2(edge.Y, -edge.X) * (1 / edge.Length);
+                    var signed = Vec2.Dot(new Vec2(p.X, p.Z) - v0, normal);
+                    outside = Math.Max(outside, signed);
+                    nearest = Math.Min(nearest, Math.Abs(signed));
+                }
                 return Math.Max(outside, nearest);
             }
         }

@@ -39,13 +39,18 @@ public static class Clearances
         // The working side faces the counter run (the island's back); its other sides are walkways.
         ["island"] = new(0, "work aisle", Back: 1.0),
         ["fridge"] = new(0.9, "door swing"),
+        ["oven-tower"] = new(1.0, "oven door"),
+        ["range"] = new(1.0, "oven door"),
+        ["washer"] = new(0.9, "loading"),
+        ["dryer"] = new(0.9, "loading"),
+        ["pantry"] = new(0.9, "doors"),
         ["bathtub"] = new(0.6, "getting in"),
         ["vanity"] = new(0.7, "standing at the basin"),
         ["wc"] = new(0.6, "seating", Sides: 0.2),
         ["shower"] = new(0.6, "stepping out"),
     };
 
-    /// <summary>The space a piece needs in front of it; a plain counter needs the same work aisle as the sink run.</summary>
+    /// <summary>The space a piece needs in front of it; a variant needs what its base piece needs (<see cref="Furniture.BaseOf"/>).</summary>
     public static Clearance? For(string catalogId) =>
-        ById.TryGetValue(Furniture.IsPlainCounter(catalogId) ? "kitchen-run" : catalogId, out var c) ? c : null;
+        ById.TryGetValue(Furniture.BaseOf(catalogId), out var c) ? c : null;
 }

@@ -45,18 +45,18 @@ public sealed record CanvasTheme(
         }
 
         return new CanvasTheme(
-            C("BackgroundColor", isDark ? "#151719" : "#F2F0EB"),
-            C("SurfaceColor", isDark ? "#1C1F22" : "#FAF9F6"),
-            C("SurfaceVariantColor", isDark ? "#262A2E" : "#E8E5DE"),
-            C("OnSurfaceColor", isDark ? "#E6E3DD" : "#1D2023"),
-            C("OnSurfaceVariantColor", isDark ? "#A3A7AC" : "#5D6166"),
-            C("PrimaryColor", isDark ? "#9DB0FF" : "#2E4BB8"),
-            C("OnPrimaryColor", isDark ? "#0E1E5C" : "#FFFFFF"),
-            C("PrimaryContainerColor", isDark ? "#26345F" : "#DCE2F7"),
+            C("BackgroundColor", isDark ? "#161310" : "#F2F0EB"),
+            C("SurfaceColor", isDark ? "#1F1C19" : "#FAF9F6"),
+            C("SurfaceVariantColor", isDark ? "#2F2B25" : "#E8E5DE"),
+            C("OnSurfaceColor", isDark ? "#E6E3DD" : "#211D19"),
+            C("OnSurfaceVariantColor", isDark ? "#B3ADA4" : "#655F58"),
+            C("PrimaryColor", isDark ? "#B9C58A" : "#596423"),
+            C("OnPrimaryColor", isDark ? "#242A0A" : "#FFFFFF"),
+            C("PrimaryContainerColor", isDark ? "#383F17" : "#E3EBC9"),
             C("TertiaryColor", isDark ? "#E1C17E" : "#8A6A2C"),
             C("ErrorColor", isDark ? "#FFB4A3" : "#B3361F"),
-            C("OutlineColor", isDark ? "#5E6369" : "#A39E93"),
-            C("OutlineVariantColor", isDark ? "#2F3337" : "#DAD6CD"),
+            C("OutlineColor", isDark ? "#68625B" : "#A39E93"),
+            C("OutlineVariantColor", isDark ? "#39352F" : "#DAD6CD"),
             isDark);
     }
 

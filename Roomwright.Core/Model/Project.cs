@@ -311,6 +311,12 @@ public sealed record Stair(string Id, Vec2 Position, double Rotation, double Wid
     /// <summary>The middle of the far end.</summary>
     public Vec2 End => Position + Travel * (Length / 2);
 
+    /// <summary>
+    /// How far along the stair, from the end on this floor, a side entry is open when a wall closes that end:
+    /// a square beside the end step, or the whole stair when it is shorter than wide.
+    /// </summary>
+    public double SideEntry => Math.Min(Width, Length);
+
     public Vec2 LocalToPlan(Vec2 local) => Position + local.Rotate(RotationRadians);
 
     public Vec2[] Footprint()

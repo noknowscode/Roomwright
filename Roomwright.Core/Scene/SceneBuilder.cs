@@ -346,7 +346,7 @@ public static class SceneBuilder
 
                 switch (part.Kind)
                 {
-                    case PartKind.Box:
+                    case PartKind.Box or PartKind.Wedge:
                     {
                         var local = part.PlanCorners();
                         host = AddPrism(prims, local.Select(item.LocalToPlan).ToArray(), elevation + part.Min.Y, elevation + part.Max.Y, surface);

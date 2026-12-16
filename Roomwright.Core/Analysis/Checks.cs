@@ -145,10 +145,14 @@ public static class Checks
         foreach (var room in rooms.Where(r => r.Info.Uses.HasFlag(RoomUses.Kitchen)))
         {
             bool Has(Func<string, bool> match) => items.Any(i => match(i.CatalogId) && Polygon.Contains(room.Polygon, i.Position));
-            if (!Has(id => id == "kitchen-run"))
+            if (!Has(id => id is "kitchen-run" or "sink-counter"))
             {
                 var title = Has(Furniture.IsPlainCounter) ? $"{room.Info.Name} has no sink" : $"{room.Info.Name} has no counter or sink";
                 issues.Add(new($"brief:counter:{room.Info.Id}", Severity.Fix, CheckGroup.Brief, title, "", room.LabelPoint, [room.Info.Id]));
+            }
+            if (Has(id => id == "sink-counter") && !Has(id => id is "kitchen-run" or "island-cooktop" or "range"))
+            {
+                issues.Add(new($"brief:cooktop:{room.Info.Id}", Severity.Review, CheckGroup.Brief, $"{room.Info.Name} has no cooktop", "", room.LabelPoint, [room.Info.Id]));
             }
             if (!Has(id => id == "fridge")) issues.Add(new($"brief:fridge:{room.Info.Id}", Severity.Review, CheckGroup.Brief, $"{room.Info.Name} has no fridge", "", room.LabelPoint, [room.Info.Id]));
         }
@@ -294,15 +298,18 @@ public static class Checks
             {
                 Add("width", "Stair is narrow", $"{Mm(s, st.Width)} · needs {Mm(s, Standards.StairMinWidth)}");
             }
-            // Something to step onto at the end on this floor: the foot going up, the head going down.
+            // Something to step onto at the end on this floor: the foot going up, the head going down. Straight on, or
+            // from either side beside the end step, as an older stair set against a wall is entered.
             var hw = st.Width / 2;
-            var foot = new[]
-            {
-                st.LocalToPlan(new Vec2(-hw + 0.01, -st.Length / 2 - 0.005)), st.LocalToPlan(new Vec2(hw - 0.01, -st.Length / 2 - 0.005)),
-                st.LocalToPlan(new Vec2(hw - 0.01, -st.Length / 2 - Standards.StairLanding)), st.LocalToPlan(new Vec2(-hw + 0.01, -st.Length / 2 - Standards.StairLanding)),
-            };
-            var blocker = s.Walls.Concat(s.Obstacles).FirstOrDefault(o => o.Id != st.Id && Polygon.ConvexOverlap(foot, o.Shape));
-            if (blocker is not null)
+            var end = -st.Length / 2;
+            var beside = end + st.SideEntry;
+            Vec2[] Box(double x0, double x1, double y0, double y1) =>
+                [st.LocalToPlan(new Vec2(x0, y0)), st.LocalToPlan(new Vec2(x1, y0)), st.LocalToPlan(new Vec2(x1, y1)), st.LocalToPlan(new Vec2(x0, y1))];
+            Obstacle? Blocking(Vec2[] area) => s.Walls.Concat(s.Obstacles).FirstOrDefault(o => o.Id != st.Id && Polygon.ConvexOverlap(area, o.Shape));
+            var blocker = Blocking(Box(-hw + 0.01, hw - 0.01, end - Standards.StairLanding, end - 0.005));
+            if (blocker is not null
+                && Blocking(Box(hw + 0.005, hw + Standards.StairLanding, end + 0.01, beside - 0.01)) is not null
+                && Blocking(Box(-hw - Standards.StairLanding, -hw - 0.005, end + 0.01, beside - 0.01)) is not null)
             {
                 Add("landing", $"No landing at the {(st.GoesDown ? "head" : "foot")} of the stair", $"the {blocker.Name.ToLowerInvariant()} is in the way · needs {Mm(s, Standards.StairLanding)}", Severity.Fix);
             }

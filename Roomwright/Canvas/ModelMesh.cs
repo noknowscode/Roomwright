@@ -41,6 +41,9 @@ public sealed class MeshFace
     /// the two overlap on screen the wall is in front, so the painter draws this face before them.
     /// </summary>
     public MeshFace[]? Behind { get; set; }
+    /// <summary>How many hosts stand behind this face, one behind another (a button on a panel on a door is 2). The mesh
+    /// lists faces by it, so the painter meets every host before the faces standing on it.</summary>
+    public int HostLevel { get; set; }
 }
 
 /// <summary>Faces for the painter's-algorithm preview, built once per <see cref="RenderScene"/>.</summary>
@@ -151,6 +154,7 @@ public sealed class ModelMesh
             }
         }
         FindHosts(faces);
+        FindPartHosts(faces);
         return new ModelMesh { Faces = faces, Shadows = shadows, Bounds = BoundsOf(faces) };
     }
 
@@ -283,13 +287,167 @@ public sealed class ModelMesh
             return Overlaps(fu0, fu1, wu0, wu1) && Overlaps(fy0, fy1, wy0, wy1) ? 1 : 0;
         }
 
-        // A face seen edge-on along an axis (a jamb's front against its reveal, the top of a skirting)
-        // overlaps where it falls inside the wall face's span.
-        static bool Overlaps(double f0, double f1, double w0, double w1) =>
-            f1 - f0 < 1e-4
-                ? f0 > w0 + 1e-4 && f1 < w1 - 1e-4
-                : Math.Min(f1, w1) - Math.Max(f0, w0) > 1e-4;
     }
+
+    /// <summary>How far in front of another face of the same piece a part may stand and count as mounted on it, in metres.</summary>
+    private const double PartReach = 0.08;
+
+    /// <summary>
+    /// Links each face of a piece to the faces of the same piece it stands wholly in front of, close by: a knob on
+    /// its control rail, an oven door on the carcass behind it. A face can never hide what lies wholly on its
+    /// viewer's side, so the painter draws the part after it, where centroid depth alone can put a wide panel's
+    /// centre nearer the eye than the door in front of it. Faces end up ordered so every host comes before its parts.
+    /// </summary>
+    private static void FindPartHosts(List<MeshFace> faces)
+    {
+        var byEntity = new Dictionary<int, List<(MeshFace Face, Vec3 Min, Vec3 Max)>>();
+        foreach (var f in faces)
+        {
+            // A section cut shares faces with the whole mesh: keep only the wall hosts FindHosts just set.
+            if (f.Hosts is { } linked && Array.Exists(linked, h => h.Role != FaceRole.WallSide))
+            {
+                var walls = Array.FindAll(linked, h => h.Role == FaceRole.WallSide);
+                f.Hosts = walls.Length > 0 ? walls : null;
+            }
+            f.HostLevel = f.Hosts is null ? 0 : 1;
+            if (f.Entity < 0 || f.Role is not (FaceRole.Solid or FaceRole.Glow) || f.Points.Length < 3)
+            {
+                continue;
+            }
+            if (!byEntity.TryGetValue(f.Entity, out var list))
+            {
+                byEntity[f.Entity] = list = [];
+            }
+            var (min, max) = BoundsOf(f.Points);
+            list.Add((f, min, max));
+        }
+        foreach (var list in byEntity.Values)
+        {
+            var n = list.Count;
+            var on = new List<int>?[n];
+            for (var i = 0; i < n; i++)
+            {
+                var (a, aMin, aMax) = list[i];
+                for (var j = i + 1; j < n; j++)
+                {
+                    var (b, bMin, bMax) = list[j];
+                    if (aMin.X > bMax.X + PartReach || aMax.X < bMin.X - PartReach
+                        || aMin.Y > bMax.Y + PartReach || aMax.Y < bMin.Y - PartReach
+                        || aMin.Z > bMax.Z + PartReach || aMax.Z < bMin.Z - PartReach)
+                    {
+                        continue;
+                    }
+                    // Each in front of the other (a concave corner): neither can hide the other, so no order.
+                    var ab = StandsOn(a, b);
+                    if (ab == StandsOn(b, a))
+                    {
+                        continue;
+                    }
+                    if (ab)
+                    {
+                        (on[i] ??= []).Add(j);
+                    }
+                    else
+                    {
+                        (on[j] ??= []).Add(i);
+                    }
+                }
+            }
+            var state = new byte[n];
+            for (var i = 0; i < n; i++)
+            {
+                Level(i);
+                if (on[i] is { } hosts)
+                {
+                    var f = list[i].Face;
+                    var parts = hosts.Select(h => list[h].Face);
+                    f.Hosts = f.Hosts is { } walls ? [.. walls, .. parts] : parts.ToArray();
+                }
+            }
+
+            // Longest chain of hosts behind a face; a cycle (never between parallel faces) counts as none.
+            int Level(int i)
+            {
+                var f = list[i].Face;
+                if (state[i] != 0)
+                {
+                    return state[i] == 2 ? f.HostLevel : 0;
+                }
+                state[i] = 1;
+                if (on[i] is { } hosts)
+                {
+                    foreach (var h in hosts)
+                    {
+                        f.HostLevel = Math.Max(f.HostLevel, Level(h) + 1);
+                    }
+                }
+                state[i] = 2;
+                return f.HostLevel;
+            }
+        }
+        faces.Sort((a, b) => a.HostLevel.CompareTo(b.HostLevel));
+
+        // The part lies on the face's front side, within reach, and over it when seen square on.
+        static bool StandsOn(MeshFace f, MeshFace w)
+        {
+            var n = w.Normal;
+            var o = w.Points[0];
+            var dMax = double.MinValue;
+            foreach (var p in f.Points)
+            {
+                var d = Vec3.Dot(p - o, n);
+                if (d < -1e-4 || d > PartReach)
+                {
+                    return false;
+                }
+                dMax = Math.Max(dMax, d);
+            }
+            if (dMax <= 1e-4)
+            {
+                return false;
+            }
+            var u = (w.Points[1] - o).Normalized();
+            var v = Vec3.Cross(n, u);
+            var (fu0, fu1, fv0, fv1) = Span(f.Points, o, u, v);
+            var (wu0, wu1, wv0, wv1) = Span(w.Points, o, u, v);
+            return Overlaps(fu0, fu1, wu0, wu1) && Overlaps(fv0, fv1, wv0, wv1);
+        }
+
+        static (double, double, double, double) Span(Vec3[] pts, Vec3 o, Vec3 u, Vec3 v)
+        {
+            double u0 = double.MaxValue, u1 = double.MinValue, v0 = double.MaxValue, v1 = double.MinValue;
+            foreach (var p in pts)
+            {
+                var r = p - o;
+                var pu = Vec3.Dot(r, u);
+                var pv = Vec3.Dot(r, v);
+                u0 = Math.Min(u0, pu);
+                u1 = Math.Max(u1, pu);
+                v0 = Math.Min(v0, pv);
+                v1 = Math.Max(v1, pv);
+            }
+            return (u0, u1, v0, v1);
+        }
+    }
+
+    private static (Vec3 Min, Vec3 Max) BoundsOf(Vec3[] pts)
+    {
+        var min = new Vec3(double.MaxValue, double.MaxValue, double.MaxValue);
+        var max = new Vec3(double.MinValue, double.MinValue, double.MinValue);
+        foreach (var p in pts)
+        {
+            min = new Vec3(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
+            max = new Vec3(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
+        }
+        return (min, max);
+    }
+
+    // A face seen edge-on along an axis (a jamb's front against its reveal, the top of a skirting)
+    // overlaps where it falls inside the wall face's span.
+    private static bool Overlaps(double f0, double f1, double w0, double w1) =>
+        f1 - f0 < 1e-4
+            ? f0 > w0 + 1e-4 && f1 < w1 - 1e-4
+            : Math.Min(f1, w1) - Math.Max(f0, w0) > 1e-4;
 
     private static Vec3 AlbedoOf(Surface s) =>
         s.HasTint ? s.Tint : s.Material >= 0 ? Textures.Average(Materials.All[s.Material]) : Vec3.One * 0.7;
@@ -638,6 +796,7 @@ public sealed class ModelMesh
         }
 
         FindHosts(faces);
+        FindPartHosts(faces);
         return new ModelMesh { Faces = faces, Shadows = shadows, Bounds = BoundsOf(faces) };
     }
 

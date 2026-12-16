@@ -70,7 +70,8 @@ public sealed partial class PlanPainter
     private void DrawItem(SKCanvas c, PlanCamera cam, CanvasTheme t, Item item, FurnitureDef def, Scheme? scheme, Mark mark, bool ghost, bool conflict)
     {
         var parts = PartCache.For(def, item.Width, item.Depth, item.Height);
-        var overhead = def.Placement == Placement.Ceiling;
+        // Hung above the plan's cut (ceiling lights, wall cabinets, a hood): drawn dashed over what stands beneath.
+        var overhead = def.Placement == Placement.Ceiling || item.Elevation >= PlanCutHeight;
         var ink = Graphite(t);
         var fade = MarkFade(cam);
 
@@ -155,7 +156,7 @@ public sealed partial class PlanPainter
             }
             var lineInk = CanvasTheme.WithAlpha(ink, 0.45 * fade);
             var faintInk = CanvasTheme.WithAlpha(ink, 0.22 * fade);
-            var surface = part.Kind is PartKind.Box or PartKind.Cylinder ? part.Max.Y : double.NaN;
+            var surface = part.Kind is PartKind.Box or PartKind.Wedge or PartKind.Cylinder ? part.Max.Y : double.NaN;
             for (var k = first; k < first + count; k++)
             {
                 var m = parts[k];
@@ -286,7 +287,8 @@ public sealed partial class PlanPainter
 
     /// <summary>
     /// A down stair's well as the 3D view builds it: a closed string inside each side, and the guard at
-    /// floor level along each side without a wall and across the far end, its rail a double line.
+    /// floor level along each side without a wall and across the far end, its rail a double line. A head
+    /// closed by a wall leaves the sides open beside the head step.
     /// </summary>
     private void DrawWellSides(SKCanvas c, PlanFrame f, PlanCamera cam, CanvasTheme t, Stair stair)
     {
@@ -304,11 +306,12 @@ public sealed partial class PlanPainter
         }
 
         var parts = new List<Vec2[]> { Rect(-hw - post, hw + post, hl, hl + post) };
+        var y0 = f.Plan.WallAcrossEnd(stair) ? -hl + stair.SideEntry - post / 2 : -hl;
         foreach (var s in new[] { -1, 1 })
         {
             if (!f.Plan.WallAlongside(stair, s))
             {
-                parts.Add(Rect(s < 0 ? -hw - post : hw, s < 0 ? -hw : hw + post, -hl, hl + post));
+                parts.Add(Rect(s < 0 ? -hw - post : hw, s < 0 ? -hw : hw + post, y0, hl + post));
             }
         }
         var guard = PolyPath(parts[0], cam);

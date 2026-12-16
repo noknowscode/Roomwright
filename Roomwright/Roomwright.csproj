@@ -14,14 +14,13 @@
 
     <!--
       Material + Toolkit for the shell, Mvvm for the editor view models,
-      Skia/SkiaRenderer for the SKCanvasElement plan, 3D preview and render views.
+      Skia for the SKCanvasElement plan, 3D preview and render views.
     -->
     <UnoFeatures>
       Material;
       Toolkit;
       Mvvm;
       Skia;
-      SkiaRenderer;
     </UnoFeatures>
 
     <!-- Treat "not implemented in Uno Platform" as an error (scaffolding rule). -->

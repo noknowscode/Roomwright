@@ -1087,8 +1087,9 @@ internal sealed class Fabric
 
     /// <summary>
     /// A guard at floor level round a down stair's well: along each side without a wall and across the
-    /// far end, leaving the head open. Posts at the corners and no more than 1.2 m apart; in each bay a
-    /// top rail at 1.0 m in the tread finish, a bottom rail, and balusters with gaps under 100 mm.
+    /// far end, leaving the head open. When a wall closes the head, each guarded side also stays open
+    /// beside the head step, where the stair is entered. Posts at the corners and no more than 1.2 m apart;
+    /// in each bay a top rail at 1.0 m in the tread finish, a bottom rail, and balusters with gaps under 100 mm.
     /// </summary>
     private void WellGuard(Stair st, int treadMaterial, int entity)
     {
@@ -1115,12 +1116,13 @@ internal sealed class Fabric
         // The guard's line runs over the well's edge, its inner face flush with the lining's.
         var xg = hw + post / 2;
         var yg = hl + post / 2;
+        var y0 = _plan.WallAcrossEnd(st) ? -hl + st.SideEntry : -hl + post / 2;
         var runs = new List<(Vec2 A, Vec2 B)>();
         foreach (var s in new[] { -1, 1 })
         {
             if (!_plan.WallAlongside(st, s))
             {
-                runs.Add((new Vec2(s * xg, -hl + post / 2), new Vec2(s * xg, yg)));
+                runs.Add((new Vec2(s * xg, y0), new Vec2(s * xg, yg)));
             }
         }
         runs.Add((new Vec2(-xg, yg), new Vec2(xg, yg)));

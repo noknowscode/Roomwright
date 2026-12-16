@@ -29,6 +29,11 @@ public sealed class Rig
     public Rig Box(double x0, double x1, double y0, double y1, double z0, double z1, string slot, PartFlags flags = PartFlags.None, Vec3? tint = null) =>
         Add(new Part(PartKind.Box, new Vec3(x0, y0, z0), new Vec3(x1, y1, z1), slot, Flags: flags, Tint: tint));
 
+    /// <summary>A right-triangle prism: the box from its extents with the plan corner <paramref name="drop"/> cut away
+    /// (see <see cref="PartKind.Wedge"/>). Marks go on its full faces only: the top and the two sides it keeps whole.</summary>
+    public Rig Wedge(double x0, double x1, double y0, double y1, double z0, double z1, int drop, string slot) =>
+        Add(new Part(PartKind.Wedge, new Vec3(x0, y0, z0), new Vec3(x1, y1, z1), slot, Sides: drop));
+
     private Rig Add(Part part)
     {
         var size = part.Max - part.Min;
@@ -155,6 +160,25 @@ public sealed class Rig
         }
         return Dot(On(face, u0 + inset, v0 + inset)).Dot(On(face, u1 - inset, v0 + inset))
             .Dot(On(face, u1 - inset, v1 - inset)).Dot(On(face, u0 + inset, v1 - inset));
+    }
+
+    /// <summary>
+    /// A closed circle of <paramref name="n"/> segments on a face of the last box, centred at (<paramref name="cu"/>,
+    /// <paramref name="cv"/>) in that face's coordinates: a porthole, a dial bezel, a duct. Each segment ends on the next.
+    /// </summary>
+    public Rig Circle(Face face, double cu, double cv, double r, int n = 24, bool faint = false)
+    {
+        if (r < 1e-3)
+        {
+            return this;
+        }
+        for (var i = 0; i < n; i++)
+        {
+            var (s0, c0) = Math.SinCos(i * 2 * Math.PI / n);
+            var (s1, c1) = Math.SinCos((i + 1) * 2 * Math.PI / n);
+            Line(On(face, cu + c0 * r, cv + s0 * r), On(face, cu + c1 * r, cv + s1 * r), faint);
+        }
+        return this;
     }
 
     /// <summary>Lines across a face of the last box at each <paramref name="v"/>, edge to edge (planks, slats, grain).</summary>
