@@ -1,0 +1,116 @@
+using NUnit.Framework;
+using Roomwright.Core.Analysis;
+using Roomwright.Core.Catalog;
+using Roomwright.Core.Geometry;
+using Roomwright.Core.Model;
+using Roomwright.Core.Plan;
+using Roomwright.Core.Samples;
+
+namespace Roomwright.Tests;
+
+public class KitchenPieceTests
+{
+    private static readonly string[] Ids = ["sink-counter", "island-cooktop", "oven-tower", "pantry"];
+
+    private static List<Part> Raised(FurnitureDef def) =>
+        def.Build(def.Width, def.Depth, def.Height).Where(p => !p.IsMark && p.Slot == "metal" && p.Min.Y >= def.Height - 1e-6).ToList();
+
+    [Test]
+    public void The_four_pieces_are_in_the_kitchen_library()
+    {
+        foreach (var id in Ids)
+        {
+            Assert.That(Furniture.Get(id).Category, Is.EqualTo("Kitchen & bath"), id);
+        }
+        Assert.That(Furniture.Get("island-cooktop").HugsWall, Is.False);
+        foreach (var id in new[] { "oven-tower", "pantry" })
+        {
+            var def = Furniture.Get(id);
+            Assert.That((def.HugsWall, def.IsSurface, def.Height > 2), Is.EqualTo((true, false, true)), id);
+        }
+    }
+
+    [Test]
+    public void The_sink_counter_holds_a_sink_and_tap_in_one_bay_and_no_hob()
+    {
+        var def = Furniture.Get("sink-counter");
+        var raised = Raised(def);
+        Assert.That(raised, Is.Not.Empty);
+
+        // Two 60 cm bays: everything on the worktop stands over the first.
+        Assert.That(raised.All(p => p.Max.X <= 0 + 1e-6), Is.True);
+        Assert.That(raised.Count, Is.LessThan(Raised(Furniture.Get("kitchen-run")).Count), "the sink run adds a hob");
+    }
+
+    [Test]
+    public void The_cooktop_island_has_a_hob_with_its_knobs_on_the_working_side()
+    {
+        Assert.That(Raised(Furniture.Get("island")), Is.Empty);
+        var raised = Raised(Furniture.Get("island-cooktop"));
+        var knobs = raised.Where(p => p.Kind == PartKind.Cylinder && p.Radius < 0.02).ToList();
+        var burners = raised.Where(p => p.Kind == PartKind.Cylinder && p.Radius >= 0.04).ToList();
+        Assert.That((knobs.Count, burners.Count), Is.EqualTo((4, 4)));
+        Assert.That(knobs.Max(p => p.Center.Z), Is.LessThan(burners.Min(p => p.Center.Z)), "the knobs face the cook at -Z");
+    }
+
+    [Test]
+    public void Variants_are_spaced_and_finished_like_their_base_piece()
+    {
+        Assert.That(Clearances.For("sink-counter"), Is.EqualTo(Clearances.For("kitchen-run")));
+        Assert.That(Clearances.For("island-cooktop"), Is.EqualTo(Clearances.For("island")));
+        Assert.That(Clearances.For("oven-tower")!.Front, Is.EqualTo(1.0));
+        Assert.That(Clearances.For("pantry")!.Front, Is.EqualTo(0.9));
+
+        var farmhouse = InteriorStyles.Find("farmhouse")!;
+        Assert.That(farmhouse.ForSlot("island-cooktop", "cabinets", "sage-lacquer"), Is.EqualTo(farmhouse.ForSlot("island", "cabinets", "sage-lacquer")));
+        Assert.That(farmhouse.ForSlot("sink-counter", "metal", "steel"), Is.EqualTo("black-metal"));
+    }
+
+    [Test]
+    public void Kitchen_cabinetry_resizes_on_the_cabinet_module()
+    {
+        foreach (var id in Ids)
+        {
+            Assert.That(Snapper.ModuleFor(id, UnitSystem.Metres), Is.EqualTo(0.15), id);
+        }
+    }
+
+    [Test]
+    public void A_sink_counter_and_a_cooktop_island_make_a_working_kitchen()
+    {
+        var sample = SampleProject.Create();
+        var run = sample.Items.Single(i => i.CatalogId == "kitchen-run");
+        var island = sample.Items.Single(i => i.CatalogId == "island");
+        bool Flags(Project p, string key) => Checks.For(p).Any(i => i.Key.StartsWith(key));
+
+        var sinkOnly = sample.ReplaceItem(run with { CatalogId = "sink-counter" });
+        Assert.That(Flags(sinkOnly, "brief:counter:"), Is.False);
+        var cooktop = Checks.For(sinkOnly).Single(i => i.Key.StartsWith("brief:cooktop:"));
+        Assert.That(cooktop.Severity, Is.EqualTo(Severity.Review));
+        Assert.That(cooktop.Title, Does.EndWith("has no cooktop"));
+
+        var both = sinkOnly.ReplaceItem(island with { CatalogId = "island-cooktop" });
+        Assert.That(Flags(both, "brief:counter:") || Flags(both, "brief:cooktop:"), Is.False);
+        Assert.That(Flags(sample, "brief:cooktop:"), Is.False, "the sink run has its own hob");
+    }
+
+    [Test]
+    public void A_run_that_turns_a_corner_does_not_block_its_own_aisle()
+    {
+        var sample = SampleProject.Create();
+        var run = sample.Items.Single(i => i.CatalogId == "kitchen-run");
+        var island = sample.Items.Single(i => i.CatalogId == "island");
+        var before = Checks.For(sample).Single(i => i.Key == $"clear:{island.Id}|{run.Id}");
+
+        // A counter down the partition, butted against the run's front at the corner.
+        var corner = new Item("i-corner", "counter-90", new Vec2(5.95 - 0.31, run.Position.Y + 0.31 + 0.45), 90, 0.9, 0.62, 0.92, Fixed: true);
+        var l = sample with { Items = sample.Items.Add(corner) };
+        var issues = Checks.For(l);
+        Assert.That(issues.Any(i => i.Key == $"clear:{corner.Id}|{run.Id}" || i.Key == $"clear:{run.Id}|{corner.Id}"), Is.False);
+        Assert.That(issues.Single(i => i.Key == $"clear:{island.Id}|{run.Id}").Figure, Is.EqualTo(before.Figure), "the island still pinches the run's aisle");
+
+        // A counter facing the run across a 50 cm aisle is still in the way.
+        var galley = sample with { Items = sample.Items.Remove(island).Add(new Item("i-galley", "counter-120", new Vec2(run.Position.X, run.Position.Y + 0.31 + 0.5 + 0.31), 180, 1.2, 0.62, 0.92)) };
+        Assert.That(Checks.For(galley).Any(i => i.Key is "clear:i-galley|i-kitchen" or "clear:i-kitchen|i-galley"), Is.True);
+    }
+}

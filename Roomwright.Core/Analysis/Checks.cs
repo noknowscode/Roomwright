@@ -145,10 +145,14 @@ public static class Checks
         foreach (var room in rooms.Where(r => r.Info.Uses.HasFlag(RoomUses.Kitchen)))
         {
             bool Has(Func<string, bool> match) => items.Any(i => match(i.CatalogId) && Polygon.Contains(room.Polygon, i.Position));
-            if (!Has(id => id == "kitchen-run"))
+            if (!Has(id => id is "kitchen-run" or "sink-counter"))
             {
                 var title = Has(Furniture.IsPlainCounter) ? $"{room.Info.Name} has no sink" : $"{room.Info.Name} has no counter or sink";
                 issues.Add(new($"brief:counter:{room.Info.Id}", Severity.Fix, CheckGroup.Brief, title, "", room.LabelPoint, [room.Info.Id]));
+            }
+            if (Has(id => id == "sink-counter") && !Has(id => id is "kitchen-run" or "island-cooktop"))
+            {
+                issues.Add(new($"brief:cooktop:{room.Info.Id}", Severity.Review, CheckGroup.Brief, $"{room.Info.Name} has no cooktop", "", room.LabelPoint, [room.Info.Id]));
             }
             if (!Has(id => id == "fridge")) issues.Add(new($"brief:fridge:{room.Info.Id}", Severity.Review, CheckGroup.Brief, $"{room.Info.Name} has no fridge", "", room.LabelPoint, [room.Info.Id]));
         }

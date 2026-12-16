@@ -792,78 +792,93 @@ public static class Furniture
         }
     }
 
-    private static List<Part> KitchenRun(double w, double d, double h)
+    /// <summary>
+    /// A run of base cabinets: plinth set back under the fronts with its floor seal, carcass, fronts in
+    /// <paramref name="layout"/>, worktop and upstand.
+    /// </summary>
+    private static Rig BaseRun(double w, double d, double h, string layout)
     {
         var r = new Rig();
         var (hw, hd) = (w / 2, d / 2);
         var toe = Math.Min(0.1, h * 0.11);
         const double top = 0.04;
-        var n = Math.Max(1, (int)Math.Round(w / 0.6));
-        var bw = w / n;
-        var sinkBay = n >= 2 ? 1 : 0;
-        var hobBay = n >= 3 ? n - 1 : -1;
-        var layout = new string(Enumerable.Range(0, n).Select(i => i == sinkBay ? 'S' : i == hobBay || i == 0 ? 'T' : 'K').ToArray());
-
-        // Plinth set back under the fronts with its floor seal, carcass, fronts, worktop and upstand.
         r.Box(-hw, hw, 0, toe, -hd, hd - 0.08, "cabinets");
         r.Box(-hw, hw, 0, 0.008, hd - 0.08, hd - 0.074, "metal");
         Carcass(r, -hw, hw, toe, h - top, -hd, hd - 0.04, "cabinets");
         Bays(r, -hw, hw, toe, h - top, hd - 0.04, hd - 0.02, "cabinets", "metal", layout);
         r.Box(-hw, hw, h - top, h, -hd, hd, "counter").Belt(h - 0.012, faint: true);
         r.Box(-hw, hw, h, h + 0.08, -hd, -hd + 0.015, "counter").Across(Face.Front, [h + 0.078], faint: true);
+        return r;
+    }
 
-        // An inset sink with its rim and bowl, a strainer, and the tap behind it.
-        var xs = -hw + (sinkBay + 0.5) * bw;
-        var sw = Math.Min(0.55, bw - 0.1);
+    /// <summary>An inset sink centred at <paramref name="xs"/> on a worktop at <paramref name="h"/>: rim, bowl, strainer, and the tap behind it.</summary>
+    private static void Sink(Rig r, double xs, double sw, double hd, double h, string slot)
+    {
         var (zs0, zs1) = (-hd + 0.12, hd - 0.08);
-        r.Box(xs - sw / 2, xs + sw / 2, h, h + 0.005, zs0, zs1, "metal").Panel(Face.Top, 0.035).Panel(Face.Top, 0.045, faint: true);
-        r.Cyl(xs, (zs0 + zs1) / 2, 0.035, h + 0.005, h + 0.007, "metal", 12, PartFlags.Detail).TopRing(0.5).TopCenter();
-        Tap(r, xs, -hd + 0.07, h, 0.3, 0.2, false, "metal");
+        r.Box(xs - sw / 2, xs + sw / 2, h, h + 0.005, zs0, zs1, slot).Panel(Face.Top, 0.035).Panel(Face.Top, 0.045, faint: true);
+        r.Cyl(xs, (zs0 + zs1) / 2, 0.035, h + 0.005, h + 0.007, slot, 12, PartFlags.Detail).TopRing(0.5).TopCenter();
+        Tap(r, xs, -hd + 0.07, h, 0.3, 0.2, false, slot);
+    }
 
-        // A hob over the drawers of the last bay: four burners and their knobs.
+    private static readonly (double X, double Z, double R)[] Burners = [(-0.25, -0.12, 0.06), (0.25, -0.12, 0.045), (-0.25, 0.08, 0.045), (0.25, 0.08, 0.05)];
+
+    /// <summary>
+    /// A hob on a worktop at <paramref name="y"/>: a plate, four burners and a row of knobs along the edge the cook
+    /// stands at, +Z when <paramref name="dir"/> is 1 and -Z when it is -1. Laid out for a 50 cm deep plate.
+    /// </summary>
+    private static void Hob(Rig r, double xc, double zc, double width, double depth, double y, int dir, string slot)
+    {
+        var k = depth / 0.5;
+        r.Box(xc - width / 2, xc + width / 2, y, y + 0.006, zc - depth / 2, zc + depth / 2, slot).Panel(Face.Top, 0.012, faint: true);
+        foreach (var (bx, bz, br) in Burners)
+        {
+            r.Cyl(xc + bx * width, zc + dir * bz * k, br * Math.Min(1, k), y + 0.006, y + 0.016, slot, 12, PartFlags.Detail).TopRing(0.6).TopCenter();
+        }
+        for (var i = 0; i < 4; i++)
+        {
+            r.Cyl(xc + (i - 1.5) * width * 0.18, zc + dir * 0.205 * k, 0.015, y + 0.006, y + 0.022, slot, 10, PartFlags.Detail).Spokes(10, 0, faint: false);
+        }
+    }
+
+    private static List<Part> KitchenRun(double w, double d, double h)
+    {
+        var (hw, hd) = (w / 2, d / 2);
+        var n = Math.Max(1, (int)Math.Round(w / 0.6));
+        var bw = w / n;
+        var sinkBay = n >= 2 ? 1 : 0;
+        var hobBay = n >= 3 ? n - 1 : -1;
+        var r = BaseRun(w, d, h, new string(Enumerable.Range(0, n).Select(i => i == sinkBay ? 'S' : i == hobBay || i == 0 ? 'T' : 'K').ToArray()));
+        Sink(r, -hw + (sinkBay + 0.5) * bw, Math.Min(0.55, bw - 0.1), hd, h, "metal");
+        // A hob over the drawers of the last bay.
         if (hobBay >= 0)
         {
-            var xc = -hw + (hobBay + 0.5) * bw;
-            var hwid = Math.Min(0.58, bw - 0.04);
-            var zc = (-hd + 0.06 + hd - 0.04) / 2;
-            r.Box(xc - hwid / 2, xc + hwid / 2, h, h + 0.006, zc - 0.25, zc + 0.25, "metal").Panel(Face.Top, 0.012, faint: true);
-            foreach (var (bx, bz, br) in new[] { (-0.25, -0.12, 0.06), (0.25, -0.12, 0.045), (-0.25, 0.08, 0.045), (0.25, 0.08, 0.05) })
-            {
-                r.Cyl(xc + bx * hwid, zc + bz, br, h + 0.006, h + 0.016, "metal", 12, PartFlags.Detail).TopRing(0.6).TopCenter();
-            }
-            for (var k = 0; k < 4; k++)
-            {
-                var kx = xc + (k - 1.5) * hwid * 0.18;
-                r.Cyl(kx, zc + 0.205, 0.015, h + 0.006, h + 0.022, "metal", 10, PartFlags.Detail).Spokes(10, 0, faint: false);
-            }
+            Hob(r, -hw + (hobBay + 0.5) * bw, (-hd + 0.06 + hd - 0.04) / 2, Math.Min(0.58, bw - 0.04), 0.5, h, 1, "metal");
         }
         return r;
     }
 
     /// <summary>
-    /// A plain base counter: plinth and its floor seal, carcass, fronts, worktop and upstand, with no sink and no hob. Bays are
-    /// about 60 cm: a drawer stack at the start, a drawer over a door (or over a pair in a wide bay) between,
-    /// and two pan drawers at the end of a run of three or more.
+    /// A plain base counter, with no sink and no hob. Bays are about 60 cm: a drawer stack at the start, a drawer over
+    /// a door (or over a pair in a wide bay) between, and two pan drawers at the end of a run of three or more.
     /// </summary>
     private static List<Part> Counter(double w, double d, double h)
     {
-        var r = new Rig();
-        var (hw, hd) = (w / 2, d / 2);
-        var toe = Math.Min(0.1, h * 0.11);
-        const double top = 0.04;
         var n = Math.Max(1, (int)Math.Floor(w / 0.6 + 0.25));
         var wide = w / n > 0.75;
-        var layout = new string(Enumerable.Range(0, n).Select(i =>
+        return BaseRun(w, d, h, new string(Enumerable.Range(0, n).Select(i =>
             n >= 2 && i == 0 ? 'T'
             : n >= 3 && i == n - 1 ? 'D'
-            : wide ? 'Q' : 'K').ToArray());
+            : wide ? 'Q' : 'K').ToArray()));
+    }
 
-        r.Box(-hw, hw, 0, toe, -hd, hd - 0.08, "cabinets");
-        r.Box(-hw, hw, 0, 0.008, hd - 0.08, hd - 0.074, "metal");
-        Carcass(r, -hw, hw, toe, h - top, -hd, hd - 0.04, "cabinets");
-        Bays(r, -hw, hw, toe, h - top, hd - 0.04, hd - 0.02, "cabinets", "metal", layout);
-        r.Box(-hw, hw, h - top, h, -hd, hd, "counter").Belt(h - 0.012, faint: true);
-        r.Box(-hw, hw, h, h + 0.08, -hd, -hd + 0.015, "counter").Across(Face.Front, [h + 0.078], faint: true);
+    /// <summary>A sink counter: base cabinets with the sink over a sink front in the middle bay (the first of two), and no hob.</summary>
+    private static List<Part> SinkCounter(double w, double d, double h)
+    {
+        var n = Math.Max(1, (int)Math.Round(w / 0.6));
+        var bw = w / n;
+        var sinkBay = (n - 1) / 2;
+        var r = BaseRun(w, d, h, new string(Enumerable.Range(0, n).Select(i => i == sinkBay ? 'S' : i == 0 ? 'T' : 'K').ToArray()));
+        Sink(r, -w / 2 + (sinkBay + 0.5) * bw, Math.Min(0.55, bw - 0.1), d / 2, h, "metal");
         return r;
     }
 
@@ -882,16 +897,25 @@ public static class Furniture
         return r;
     }
 
-    private static List<Part> Island(double w, double d, double h)
+    /// <summary>
+    /// A kitchen island: drawers and doors on the working side (-Z), panelled ends and seating side, and knee brackets
+    /// under the overhang. With a cooktop the overhang shrinks to leave room under the hob, the middle bay becomes a
+    /// cooktop base (a false front over a pair of doors), and the hob's knobs face the cook.
+    /// </summary>
+    private static List<Part> Island(double w, double d, double h, bool cooktop)
     {
         var r = new Rig();
         var (hw, hd) = (w / 2, d / 2);
         var toe = Math.Min(0.1, h * 0.11);
         const double top = 0.04;
-        var over = Math.Min(0.3, d * 0.32);
+        var over = cooktop ? Math.Clamp(d - 0.62, 0, 0.3) : Math.Min(0.3, d * 0.32);
         var zs = hd - over;
         var n = Math.Max(1, (int)Math.Round((w - 0.04) / 0.6));
-        var layout = new string(Enumerable.Range(0, n).Select(i => i == 0 || i == n - 1 ? 'T' : 'P').ToArray());
+        if (cooktop && n % 2 == 0)
+        {
+            n--;
+        }
+        var layout = new string(Enumerable.Range(0, n).Select(i => cooktop && i == n / 2 ? 'S' : i == 0 || i == n - 1 ? 'T' : 'P').ToArray());
 
         // Plinth, carcass with panelled ends and a panelled seating side, drawers facing the kitchen (-Z).
         r.Box(-hw + 0.04, hw - 0.04, 0, toe, -hd + 0.1, zs - 0.06, "cabinets");
@@ -907,16 +931,109 @@ public static class Furniture
         Bays(r, -hw + 0.02, hw - 0.02, toe, h - top, -hd + 0.04, -hd + 0.02, "cabinets", "metal", layout);
         r.Box(-hw, hw, h - top, h, -hd, hd, "counter").Belt(h - 0.012, faint: true);
 
-        // Steel knee brackets under the overhang, two screws each.
-        var brackets = Math.Max(2, (int)Math.Round(w / 0.8));
-        for (var i = 0; i < brackets; i++)
+        // Steel knee brackets under an overhang deep enough to sit at, two screws each.
+        if (over >= 0.15)
         {
-            var x = -hw + 0.12 + i * (w - 0.24) / (brackets - 1);
-            r.Box(x - 0.006, x + 0.006, h - top - 0.16, h - top, zs, zs + over * 0.75, "metal")
-                .Dot(r.On(Face.Right, zs + 0.03, h - top - 0.04))
-                .Dot(r.On(Face.Right, zs + 0.03, h - top - 0.12));
+            var brackets = Math.Max(2, (int)Math.Round(w / 0.8));
+            for (var i = 0; i < brackets; i++)
+            {
+                var x = -hw + 0.12 + i * (w - 0.24) / (brackets - 1);
+                r.Box(x - 0.006, x + 0.006, h - top - 0.16, h - top, zs, zs + over * 0.75, "metal")
+                    .Dot(r.On(Face.Right, zs + 0.03, h - top - 0.04))
+                    .Dot(r.On(Face.Right, zs + 0.03, h - top - 0.12));
+            }
+        }
+        if (cooktop)
+        {
+            var (z0, z1) = (-hd + 0.04, zs);
+            Hob(r, 0, (z0 + z1) / 2, Math.Min(0.76, w - 0.24), Math.Min(0.52, z1 - z0 - 0.04), h, -1, "metal");
         }
         return r;
+    }
+
+    /// <summary>
+    /// A tall oven housing: a pan drawer, a wall oven with its control strip and a windowed door, a microwave with a
+    /// keypad, doors over them and a crown.
+    /// </summary>
+    private static List<Part> OvenTower(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var (toe, crown) = (Math.Min(0.1, h * 0.05), Math.Min(0.08, h * 0.04));
+        var y1 = toe + h * 0.12;
+        var y2 = y1 + h * 0.34;
+        var y3 = y2 + h * 0.2;
+        var y4 = h - crown;
+        var (zIn, zOut) = (hd - 0.04, hd - 0.02);
+        TallCarcass(r, w, d, h, toe, crown);
+        Bays(r, -hw, hw, toe, y1, zIn, zOut, "cabinets", "metal", "X");
+        Bays(r, -hw, hw, y3, y4, zIn, zOut, "cabinets", "metal", w > 0.5 ? "P" : "L", doorPullY: y3 + 0.1);
+
+        // The appliances sit between the carcass sides, standing out to the face of the fronts.
+        var ax = hw - Math.Min(0.03, w * 0.05);
+        var aw = 2 * ax;
+
+        // Wall oven: control strip with a display and two knobs, a door with its window and a bar handle.
+        var strip = Math.Min(0.1, (y2 - y1) * 0.15);
+        r.Box(-ax, ax, y2 - strip - Gap, y2 - Gap, zIn, zOut, "metal")
+            .Rect(Face.Front, -aw * 0.14, aw * 0.14, y2 - strip * 0.75, y2 - strip * 0.3)
+            .Dot(r.On(Face.Front, -aw * 0.34, y2 - strip * 0.52))
+            .Dot(r.On(Face.Front, aw * 0.34, y2 - strip * 0.52));
+        var (od0, od1) = (y1 + Gap, y2 - strip - Gap * 2);
+        r.Box(-ax, ax, od0, od1, zIn, zOut, "metal")
+            .Rect(Face.Front, -ax + aw * 0.12, ax - aw * 0.12, od0 + (od1 - od0) * 0.18, od1 - (od1 - od0) * 0.24)
+            .Rect(Face.Front, -ax + aw * 0.12 + 0.01, ax - aw * 0.12 - 0.01, od0 + (od1 - od0) * 0.18 + 0.01, od1 - (od1 - od0) * 0.24 - 0.01, faint: true)
+            .Across(Face.Front, [od0 + 0.02], faint: true);
+        Pull(r, 0, od1 - (od1 - od0) * 0.1, zOut, 1, aw * 0.7, false, "metal");
+
+        // Microwave: a door with its window on the left, a keypad of buttons and a start bar on the right.
+        var (m0, m1) = (y2 + Gap, y3 - Gap);
+        var mh = m1 - m0;
+        var door = -ax + aw * 0.72;
+        r.Box(-ax, ax, m0, m1, zIn, zOut, "metal")
+            .Along(Face.Front, [door], faint: false)
+            .Rect(Face.Front, -ax + aw * 0.08, door - aw * 0.08, m0 + mh * 0.16, m1 - mh * 0.16)
+            .Rect(Face.Front, -ax + aw * 0.08 + 0.01, door - aw * 0.08 - 0.01, m0 + mh * 0.16 + 0.01, m1 - mh * 0.16 - 0.01, faint: true)
+            .Rect(Face.Front, door + aw * 0.04, ax - aw * 0.04, m1 - mh * 0.24, m1 - mh * 0.1);
+        var (kx0, kx1) = (door + aw * 0.07, ax - aw * 0.07);
+        for (var row = 0; row < 4; row++)
+        {
+            for (var col = 0; col < 3; col++)
+            {
+                r.Dot(r.On(Face.Front, kx0 + (kx1 - kx0) * col / 2, m1 - mh * (0.36 + row * 0.11)));
+            }
+        }
+        r.Rect(Face.Front, door + aw * 0.04, ax - aw * 0.04, m0 + mh * 0.1, m0 + mh * 0.18);
+        Pull(r, door - aw * 0.05, (m0 + m1) / 2, zOut, 1, mh * 0.5, true, "metal");
+        return r;
+    }
+
+    /// <summary>A tall pantry: a lower and an upper door, pairs when the cabinet is wider than 60 cm, and a crown.</summary>
+    private static List<Part> Pantry(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var (toe, crown) = (Math.Min(0.1, h * 0.05), Math.Min(0.08, h * 0.04));
+        var split = toe + Math.Min(0.9, (h - toe - crown) * 0.42);
+        var doors = w > 0.65 ? "P" : "L";
+        TallCarcass(r, w, d, h, toe, crown);
+        Bays(r, -hw, hw, toe, split, hd - 0.04, hd - 0.02, "cabinets", "metal", doors);
+        Bays(r, -hw, hw, split, h - crown, hd - 0.04, hd - 0.02, "cabinets", "metal", doors, doorPullY: split + 0.14);
+        return r;
+    }
+
+    /// <summary>The body of a tall cabinet: plinth and floor seal, carcass, and a crown stepped out to the face of the fronts.</summary>
+    private static void TallCarcass(Rig r, double w, double d, double h, double toe, double crown)
+    {
+        var (hw, hd) = (w / 2, d / 2);
+        r.Box(-hw, hw, 0, toe, -hd, hd - 0.08, "cabinets");
+        r.Box(-hw, hw, 0, 0.008, hd - 0.08, hd - 0.074, "metal");
+        Carcass(r, -hw, hw, toe, h - crown, -hd, hd - 0.04, "cabinets");
+        var y = h - crown;
+        foreach (var (k0, k1, z) in new[] { (0.0, 0.35, hd - 0.03), (0.35, 0.7, hd - 0.015), (0.7, 1.0, hd) })
+        {
+            r.Box(-hw, hw, y + crown * k0, y + crown * k1, -hd, z, "cabinets").Belt(y + crown * (k0 + k1) / 2, faint: true);
+        }
     }
 
     private static List<Part> Fridge(double w, double d, double h)
@@ -1249,6 +1366,18 @@ public static class Furniture
     /// <summary>A plain counter: worktop and cabinets, no sink and no hob.</summary>
     public static bool IsPlainCounter(string catalogId) => catalogId.StartsWith("counter-", StringComparison.Ordinal);
 
+    /// <summary>
+    /// The piece this one is a variant of, which it is spaced and finished like: plain counters and the sink counter
+    /// are variants of the sink run, the cooktop island of the island. Any other piece is its own.
+    /// </summary>
+    public static string BaseOf(string catalogId) =>
+        IsPlainCounter(catalogId) || catalogId == "sink-counter" ? "kitchen-run"
+        : catalogId == "island-cooktop" ? "island"
+        : catalogId;
+
+    /// <summary>A piece fitted against the walls of a kitchen: the base run and its variants, tall cabinets and the fridge.</summary>
+    public static bool IsFitted(string catalogId) => BaseOf(catalogId) is "kitchen-run" or "oven-tower" or "pantry" or "fridge";
+
     public static readonly IReadOnlyList<FurnitureDef> All =
     [
         new("sofa", "Sofa", "Seating", 2.2, 0.92, 0.82, true, Placement.Floor, 0, false, 0,
@@ -1323,6 +1452,9 @@ public static class Furniture
         new("kitchen-run", "Sink & stove", "Kitchen & bath", 2.4, 0.62, 0.92, true, Placement.Floor, 0, true, 0,
             [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Sink & tap", "steel")],
             KitchenRun),
+        new("sink-counter", "Sink counter", "Kitchen & bath", 1.2, 0.62, 0.92, true, Placement.Floor, 0, true, 0,
+            [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Sink & tap", "steel")],
+            SinkCounter),
         .. CounterPresets.Select(cm => new FurnitureDef($"counter-{cm}", "Counter", "Kitchen & bath", cm / 100.0, 0.62, 0.92, true, Placement.Floor, 0, true, 0,
             [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Handles", "black-metal")],
             Counter)),
@@ -1331,10 +1463,19 @@ public static class Furniture
             WallCabinets),
         new("island", "Kitchen island", "Kitchen & bath", 1.8, 0.95, 0.92, false, Placement.Floor, 0, true, 0,
             [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Handles", "black-metal")],
-            Island),
+            (w, d, h) => Island(w, d, h, cooktop: false)),
+        new("island-cooktop", "Island with cooktop", "Kitchen & bath", 1.8, 0.95, 0.92, false, Placement.Floor, 0, true, 0,
+            [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Hob & handles", "black-metal")],
+            (w, d, h) => Island(w, d, h, cooktop: true)),
         new("fridge", "Refrigerator", "Kitchen & bath", 0.75, 0.7, 1.85, true, Placement.Floor, 0, false, 0,
             [new("body", "Finish", "steel")],
             Fridge),
+        new("oven-tower", "Oven tower", "Kitchen & bath", 0.76, 0.62, 2.13, true, Placement.Floor, 0, false, 0,
+            [new("cabinets", "Cabinets", "sage-lacquer"), new("metal", "Ovens & handles", "steel")],
+            OvenTower),
+        new("pantry", "Pantry", "Kitchen & bath", 0.6, 0.62, 2.13, true, Placement.Floor, 0, false, 0,
+            [new("cabinets", "Cabinets", "sage-lacquer"), new("metal", "Handles", "black-metal")],
+            Pantry),
         new("bathtub", "Bathtub", "Kitchen & bath", 1.7, 0.75, 0.56, true, Placement.Floor, 0, false, 0,
             [new("body", "Tub", "ceramic-white"), new("metal", "Tap", "chrome")],
             Bathtub),

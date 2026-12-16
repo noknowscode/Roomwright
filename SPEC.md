@@ -1294,3 +1294,69 @@ Five requests from one session, built in this order with one commit each:
 - Is 25 cm the right reach? A wall end left on purpose closer than that to another wall gets joined; undo puts it back.
 - Should Fix walls also merge a straight run split into several walls into one wall, so it selects as one?
 - Should two parallel wall ends that are set apart (a jog in a wall) be joined by a short wall?
+
+# Addendum: four kitchen pieces
+
+## Where it stands
+
+- The kitchen part of the catalogue has the sink run ("Sink & stove"), plain counters, wall cabinets, an island and a fridge.
+- That is not enough to draw a common North American kitchen: a sink with no hob beside it, a cooktop in the island, a wall oven with a microwave above it, and a tall pantry. Trying to draw a real kitchen from photos showed the gap.
+
+## Architecture Brief
+
+- Four library pieces in `Furniture.All`, category "Kitchen & bath":
+
+  | Id | Name | Default size (m) | Built from |
+  |---|---|---|---|
+  | `sink-counter` | Sink counter | 1.2 × 0.62 × 0.92 | the base run, a sink front in the middle bay, sink and tap |
+  | `island-cooktop` | Island with cooktop | 1.8 × 0.95 × 0.92 | the island, a cooktop base under a hob, knobs on the working side |
+  | `oven-tower` | Oven tower | 0.76 × 0.62 × 2.13 | plinth, pan drawer, wall oven, microwave with keypad, doors over, crown |
+  | `pantry` | Pantry | 0.6 × 0.62 × 2.13 | plinth, a lower and an upper door (pairs when wide), crown |
+
+- The base run, the sink and the hob become shared helpers, so the sink run and the new pieces draw them the same way. The sink run and plain counters keep exactly the parts they have today.
+- `Furniture.BaseOf(id)` names the piece another one is a variant of: plain counters and the sink counter → `kitchen-run`, the cooktop island → `island`. Clearances and style piece overrides read it in place of today's plain-counter special cases.
+- Clearances: the oven tower needs 1.0 m for its door, the pantry 0.9 m for its doors.
+- Checks, for a Kitchen room:
+  - **Fix**, "has no sink", when it has neither the sink run nor a sink counter.
+  - **Review**, "has no cooktop", when it has a sink counter but neither the sink run nor a cooktop island. A kitchen with no sink at all already has its Fix, so it isn't asked twice.
+- Corner fix in the clearance study: a fitted kitchen piece (`Furniture.IsFitted`: the run and its variants, the tall cabinets, the fridge) no longer counts another fitted piece butted against its face as standing in its aisle. Before, every L-shaped kitchen read "0 in to the counter" at its corner. A counter facing the run across the aisle still counts.
+- Snapping: the oven tower and the pantry resize on the 15 cm cabinet module, like every variant of the run and the island.
+- Persistence is unchanged: pieces are stored by catalogue id.
+- Tests: the anatomy suite covers part density and marks for free. New tests cover sizes, flags, where the sink and hob sit, the checks, clearances, style mapping and the resize module.
+
+## Design Brief
+
+- Same anatomy language as the rest of the kitchen: plinth with its floor seal, carcass with the back line, shaker fronts with a bevel line, bar pulls on posts.
+- The cooktop sits on a cooktop base: a fixed false front over a pair of doors, the same front a sink base has.
+- Appliances (oven, microwave, hob, sink and tap) take the `metal` slot, steel by default. The oven and the microwave show their windows as panels; the microwave has a dotted keypad, the oven a control strip with a display and knobs.
+- Tall pieces end in a three-step crown kept inside their depth, so they line up with wall cabinets and don't poke through a wall.
+
+## Interaction Brief
+
+- The pieces show in the Furnish library under Kitchen & bath and place, rotate, resize and snap like any other piece.
+- A kitchen drawn with a sink counter and a cooktop island passes the kitchen checks; a kitchen with only a sink counter is asked for a cooktop.
+- No new controls, states or motion.
+- Runtime verification: place each piece in 2D and 3D, check the kitchen checks list, and draw a real kitchen with them.
+
+## Implementation Plan
+
+1. Shared base-run, sink and hob helpers; the four builders and definitions.
+2. `BaseOf`, clearances, checks, resize module.
+3. Tests; full suite and a zero-warning build.
+4. Draw a kitchen in the app, check plan and 3D, commit and push.
+
+## As built
+
+- `sink-counter`, `island-cooktop`, `oven-tower` and `pantry` as specified. Parts per piece at default size: 127, 207, 113 and 48; every one clears the 40-part floor at half and double size.
+- `BaseRun`, `Sink` and `Hob` are shared. The sink run, the five plain counters and the island build exactly the parts they built before: their part lists were compared before and after at four sizes and are identical.
+- The cooktop island keeps the island's layout with an odd number of bays, so a cooktop base sits under the hob. Its overhang shrinks to `depth − 62 cm` (0 to 30 cm), and its knee brackets only appear on an overhang of 15 cm or more.
+- The cooktop check only asks a kitchen that has a sink counter: one with no sink at all already gets the Fix.
+- Corner fix: a zone ignores another fitted piece that lies within 3 cm of its face.
+- Tests: 7 new (225 in all), including an L-shaped run that no longer blocks itself and a galley counter 50 cm away that still does. The corner test fails without the fix.
+- Verified in the app with a kitchen drawn from photos: an L of sink counter and counters, uppers, an oven tower set at 45° across the corner, fridge, pantry, cooktop island and a dining table. Plan and 3D look right, and the app log shows no exceptions.
+
+## Unresolved Questions
+
+- No rounded or angled island ends yet: the parts are boxes and cylinders.
+- A dishwasher and a blind corner cabinet are still missing; a run of plain counters stands in for them.
+- No mirrored sink counter: the sink sits in the middle bay, or in the first of two.

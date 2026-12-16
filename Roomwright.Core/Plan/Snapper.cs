@@ -493,7 +493,7 @@ public static class Snapper
 
     /// <summary>The step a resize rounds to: the 15 cm cabinet module (3 in in imperial) for kitchen cabinetry, else 1 cm.</summary>
     public static double ModuleFor(string catalogId, UnitSystem units) =>
-        Furniture.IsPlainCounter(catalogId) || catalogId is "kitchen-run" or "wall-cabinets" or "island"
+        Furniture.BaseOf(catalogId) is "kitchen-run" or "wall-cabinets" or "island" or "oven-tower" or "pantry"
             ? units is UnitSystem.FeetInches or UnitSystem.Inches ? 3 * 0.0254 : 0.15
             : 0.01;
 

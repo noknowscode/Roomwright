@@ -293,8 +293,12 @@ public sealed class Study
         Vec2[] Rect(double t) => [a0, b0, b0 + normal * t, a0 + normal * t];
 
         var full = Rect(depth);
+        // Fitted kitchen pieces butted against this face (a run turning a corner) are part of the run, not in its way.
+        var fitted = Furniture.IsFitted(item.CatalogId);
+        var butted = Rect(0.03);
         var candidates = Walls.Concat(Obstacles)
             .Where(o => o.Id != item.Id && (o.CatalogId is null || !c.Allows(o.CatalogId)))
+            .Where(o => !(fitted && o.CatalogId is { } id && Furniture.IsFitted(id) && Polygon.ConvexOverlap(butted, o.Shape)))
             .Where(o => Polygon.ConvexOverlap(full, o.Shape))
             .ToList();
         if (candidates.Count == 0)
