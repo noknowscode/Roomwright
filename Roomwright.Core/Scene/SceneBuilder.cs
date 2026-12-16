@@ -108,9 +108,11 @@ public sealed class RenderScene
 
 /// <summary>
 /// Options for a cutaway build: walls in <see cref="CutWalls"/> (and their openings) are cut down to
-/// <see cref="CutHeight"/>, the way a dollhouse view lowers the walls between the camera and the room.
+/// <see cref="CutHeight"/>, the way a dollhouse view lowers the walls between the camera and the room, and
+/// walls in <see cref="HalfWalls"/> to <see cref="HalfHeight"/>.
 /// </summary>
-public sealed record SceneOptions(IReadOnlySet<string> CutWalls, double CutHeight = 0.25, bool Ceilings = true, IReadOnlySet<string>? HiddenItems = null)
+public sealed record SceneOptions(IReadOnlySet<string> CutWalls, double CutHeight = 0.25, bool Ceilings = true, IReadOnlySet<string>? HiddenItems = null,
+    IReadOnlySet<string>? HalfWalls = null, double HalfHeight = 1.2)
 {
     public static SceneOptions Full { get; } = new(new HashSet<string>());
 }
@@ -180,7 +182,9 @@ public static class SceneBuilder
                 continue;
             }
             var e = EntityOf(EntityKind.Wall, w.Id);
-            cap = options.CutWalls.Contains(w.Id) ? options.CutHeight : double.MaxValue;
+            cap = options.CutWalls.Contains(w.Id) ? options.CutHeight
+                : options.HalfWalls?.Contains(w.Id) == true ? options.HalfHeight
+                : double.MaxValue;
             fabric.Cap = cap;
             Surface WallSurface() => new() { Kind = SurfaceKind.Wall, Uv = UvMode.WallAlong, WallOrigin = w.A, WallDir = w.Direction, Entity = e };
 

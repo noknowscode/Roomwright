@@ -1160,11 +1160,14 @@ Five requests from one session, built in this order with one commit each:
 - Furniture tiles show sizes in inches in feet-and-inches mode: catalogs size furniture in inches, and two feet-and-inches values overflow a 110 px tile.
 - The scale bar steps in 2', 3', 5', 10', 20' and 50' in imperial.
 
+**Overview cutaway.** A wall between two rooms always turns one side away from an outside camera, so the old rule dropped every partition to the 25 cm curb and the rooms merged into one floor. Now only outside walls facing away drop to the curb (`Cutaway.CurbHeight`); a partition that hides a room stops at 1.2 m (`Cutaway.PartitionHeight`), the height the plan is cut at, so each room keeps its outline and the furniture behind it stays in view. Wall-mounted items are hidden only where they rise above their wall's cut, so a mirror on a cut partition goes and a low print stays. The preview and renders share the rule; Eye level and Walk still cut nothing.
+
 ## Unresolved Questions
 
 - "Collapsing doors" is built as bifold (folding) doors. If you meant something else, such as pocket doors that slide into the wall, that is a further type.
 - Sliding is built as a surface (barn-style) panel. Should pocket and two-panel patio sliders be types too?
 - Should a new project start in the last unit used, rather than metres?
+- Should the Overview have a walls control (up, cutaway, down) for when the automatic cut isn't the view you want?
 - Counter presets are metric modules (60–240 cm). Should imperial projects get 12–96 inch presets instead?
 - Should there be a sink-only counter and a hob-only counter beside the plain one and the full run?
 - Snapping now covers pieces along walls. Should doors and windows also snap to room corners and line up with each other?
