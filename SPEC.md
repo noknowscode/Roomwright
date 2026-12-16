@@ -1160,6 +1160,15 @@ Five requests from one session, built in this order with one commit each:
 - Furniture tiles show sizes in inches in feet-and-inches mode: catalogs size furniture in inches, and two feet-and-inches values overflow a 110 px tile.
 - The scale bar steps in 2', 3', 5', 10', 20' and 50' in imperial.
 
+**Stairs down.** `Stair.Direction` (Up, Down) is a last positional parameter with an Up default, so older files load as up stairs. Travel runs along local +y from the end on this floor, so `Start`, `End` and `Travel` (renamed from `Bottom`, `Top` and `Up`) mean the same for both directions; `Rise` is floor to floor either way. Changing direction is one undo step ("Make the stair go down").
+
+- 3D: `Fabric.Stair` builds a down flight as the up flight turned end for end and sunk by `Rise`, with its ceiling at this floor, so treads, strings and nosings are the same code. Closed strings run on both sides. A 30 mm trim lining boxes the well from this floor to the one below, and `Fabric.WellOf` (the footprint grown by the lining) is the hole cut from the room floors it reaches and from the ground. The guard stands on the well's edge along each side without a wall and across the far end: 70 mm posts at the corners and at most 1.2 m apart, and in each bay a top rail at 1.0 m in the tread finish, a bottom rail at 100 mm and balusters with gaps under 100 mm.
+- Path tracer: `FlatPolyPrim.Holes` and `GroundPrim.Holes` let rays through the well, where the lining stops them.
+- Preview: faces wholly below the floor draw first, clipped to the wells' openings on screen; floors draw over them with their holes cut out. Floor seams stop at the well. A board under 30 mm thick only counts as a rug at floor level, so tread boards below it keep their sides.
+- Plan: a down stair lies wholly below the 1.2 m cut, so every tread is solid and there is no break line. The walking line runs from a dot and "DN" at the head to the arrow at the far end. Closed strings line both sides, and the guard is a banded double line along the open sides and the far end.
+- Inspector: "Goes" (Up, Down) as a segmented switch at the head of the Flight section; the subtitle says "up" or "down". The stair tool still places an up stair.
+- Checks: the landing check tests the end on this floor and calls it the head of a down stair. Study, walk mode and test fits keep treating the footprint as solid; the guard's 70 mm outside it is not counted.
+
 **Overview cutaway.** A wall between two rooms always turns one side away from an outside camera, so the old rule dropped every partition to the 25 cm curb and the rooms merged into one floor. Now only outside walls facing away drop to the curb (`Cutaway.CurbHeight`); a partition that hides a room stops at 1.2 m (`Cutaway.PartitionHeight`), the height the plan is cut at, so each room keeps its outline and the furniture behind it stays in view. Wall-mounted items are hidden only where they rise above their wall's cut, so a mirror on a cut partition goes and a low print stays. The preview and renders share the rule; Eye level and Walk still cut nothing.
 
 ## Unresolved Questions
@@ -1168,6 +1177,8 @@ Five requests from one session, built in this order with one commit each:
 - Sliding is built as a surface (barn-style) panel. Should pocket and two-panel patio sliders be types too?
 - Should a new project start in the last unit used, rather than metres?
 - Should the Overview have a walls control (up, cutaway, down) for when the automatic cut isn't the view you want?
+- A down stair's well shows only through its opening, and nothing models the floor below. Should a section view through the well show the flight in elevation?
+- Should the stair tool offer Up and Down while placing, rather than only in the inspector?
 - Counter presets are metric modules (60–240 cm). Should imperial projects get 12–96 inch presets instead?
 - Should there be a sink-only counter and a hob-only counter beside the plain one and the full run?
 - Snapping now covers pieces along walls. Should doors and windows also snap to room corners and line up with each other?

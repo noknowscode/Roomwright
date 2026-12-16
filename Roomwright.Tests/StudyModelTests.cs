@@ -77,7 +77,7 @@ public class StudyModelTests
         var s = Stair.CreateDefault(Vec2.Zero, 3.0);
         Assert.That(s.RiserHeight, Is.EqualTo(0.1875).Within(1e-9));
         Assert.That(s.Going, Is.EqualTo(0.25).Within(1e-9));
-        Assert.That(s.Top.DistanceTo(s.Bottom), Is.EqualTo(s.Length).Within(1e-9));
+        Assert.That(s.End.DistanceTo(s.Start), Is.EqualTo(s.Length).Within(1e-9));
     }
 
     [TestCase("Bedroom 2", RoomUses.Sleeping)]

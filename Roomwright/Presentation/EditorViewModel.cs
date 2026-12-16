@@ -455,7 +455,7 @@ public sealed partial class EditorViewModel : ObservableObject
         {
             // A stair turns about its foot, so the first step stays where it was placed.
             var turned = stair with { Rotation = Snapper.NormalizeDegrees(stair.Rotation + 90) };
-            Commit(Committed.ReplaceStair(turned with { Position = stair.Bottom + turned.Up * (stair.Length / 2) }), "Rotate stair");
+            Commit(Committed.ReplaceStair(turned with { Position = stair.Start + turned.Travel * (stair.Length / 2) }), "Rotate stair");
         }
     }
 

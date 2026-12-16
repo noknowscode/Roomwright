@@ -203,6 +203,8 @@ public static class Inspector
         static string Mm(double metres) => Units.Fine(metres, step: 0.001);
         var flight = new List<Field>
         {
+            new ChoiceField("Goes", ["Up", "Down"], () => S().GoesDown ? 1 : 0,
+                i => Set(s => s with { Direction = i == 1 ? StairDirection.Down : StairDirection.Up }, i == 1 ? "Make the stair go down" : "Make the stair go up")),
             new LengthField("Width", () => S().Width, v => Set(s => s with { Width = Math.Clamp(v, 0.6, 2.4) }, "Set stair width"), 0.6, 2.4),
             new LengthField("Length", () => S().Length, v => Set(s => Edits.StretchStair(s, v), "Set stair length"), 0.5, 12),
             new LengthField("Floor to floor", () => S().Rise, v => Set(s => s with { Rise = Math.Clamp(v, 0.5, 6) }, "Set stair rise"), 0.5, 6),
@@ -217,7 +219,7 @@ public static class Inspector
             new NoteField("Comfortable: risers 150–190 mm, goings 250–300 mm, and 2R + G between 600 and 650 mm. Study flags a flight outside them."),
             new ActionsField([new InspectorAction("Delete stair", "\uE74D", () => vm.DeleteSelectionCommand.Execute(null), true)]),
         };
-        return new InspectorContent("stair:" + id, "Stair", $"Straight flight · {stair.Treads} treads", [new("Flight", flight), new("Steps", steps)]);
+        return new InspectorContent($"stair:{id}:{stair.Direction}", "Stair", $"Straight flight {(stair.GoesDown ? "down" : "up")} · {stair.Treads} treads", [new("Flight", flight), new("Steps", steps)]);
     }
 
     private static InspectorContent ForOpening(EditorViewModel vm, Opening opening)

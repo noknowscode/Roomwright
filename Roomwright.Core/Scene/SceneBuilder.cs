@@ -150,7 +150,8 @@ public static class SceneBuilder
         var doorMat = Materials.IndexOf(Finish(Scheme.DoorKey, Materials.DefaultDoor));
         var fabric = new Fabric(prims, plan) { TrimMaterial = doorMat, FrameMaterial = frameMat, GlassMaterial = Materials.IndexOf("glass") };
 
-        // Rooms: floors with their seams, and ceilings.
+        // Rooms: floors with their seams, and ceilings. A stair going down cuts its well through the floor.
+        var wells = project.Stairs.Where(st => st.GoesDown).Select(Fabric.WellOf).ToArray();
         var rooms = new List<(string, Vec2[], int)>();
         foreach (var r in plan.Rooms)
         {
@@ -162,6 +163,7 @@ public static class SceneBuilder
             var floor = new FlatPolyPrim(r.Polygon, 0, true)
             {
                 Surface = new Surface { Material = floorMat, Kind = SurfaceKind.Floor, Uv = UvMode.Plan, Entity = e },
+                Holes = wells.Where(w => Overlaps(w, r.Polygon)).ToArray(),
             };
             prims.Add(floor);
             fabric.FloorSeams(floor, Materials.Get(floorId));
@@ -409,7 +411,7 @@ public static class SceneBuilder
             Prims = prims,
             // Detail parts are for the preview: the tracer and picking work on the solids that matter.
             Bvh = new Bvh(prims.Where(p => !p.PreviewOnly)),
-            Ground = new GroundPrim { Surface = new Surface { Material = Materials.IndexOf("ground"), Kind = SurfaceKind.Ground, Uv = UvMode.Plan } },
+            Ground = new GroundPrim { Surface = new Surface { Material = Materials.IndexOf("ground"), Kind = SurfaceKind.Ground, Uv = UvMode.Plan }, Holes = wells },
             Lights = lights,
             Portals = portals,
             Rooms = rooms,
@@ -417,6 +419,19 @@ public static class SceneBuilder
             Entities = entities,
             ExteriorMaterial = Materials.IndexOf("exterior"),
         };
+    }
+
+    /// <summary>Whether a stairwell reaches into a room: their bounds meet and one has a corner in the other.</summary>
+    private static bool Overlaps(Vec2[] well, Vec2[] room)
+    {
+        var (ax0, ay0, ax1, ay1) = Polygon.Bounds(well);
+        var (bx0, by0, bx1, by1) = Polygon.Bounds(room);
+        if (ax1 < bx0 || bx1 < ax0 || ay1 < by0 || by1 < ay0)
+        {
+            return false;
+        }
+        return well.Any(v => Polygon.Contains(room, v)) || room.Any(v => Polygon.Contains(well, v))
+            || Polygon.Contains(room, Polygon.Average(well));
     }
 
     /// <summary>

@@ -222,6 +222,11 @@ public sealed partial class PlanPainter
     /// </summary>
     private void DrawStairSides(SKCanvas c, PlanFrame f, PlanCamera cam, CanvasTheme t, Stair stair)
     {
+        if (stair.GoesDown)
+        {
+            DrawWellSides(c, f, cam, t, stair);
+            return;
+        }
         var fade = MarkFade(cam);
         var ink = Graphite(t);
         var hw = stair.Width / 2;
@@ -277,6 +282,48 @@ public sealed partial class PlanPainter
                 Stroke(c, newel, CanvasTheme.WithAlpha(ink, 0.9), 0.9f);
             }
         }
+    }
+
+    /// <summary>
+    /// A down stair's well as the 3D view builds it: a closed string inside each side, and the guard at
+    /// floor level along each side without a wall and across the far end, its rail a double line.
+    /// </summary>
+    private void DrawWellSides(SKCanvas c, PlanFrame f, PlanCamera cam, CanvasTheme t, Stair stair)
+    {
+        var ink = Graphite(t);
+        var hw = stair.Width / 2;
+        var hl = stair.Length / 2;
+        const double post = 0.07;
+        SKPoint P(double x, double y) => cam.ToScreen(stair.LocalToPlan(new Vec2(x, y)));
+        Vec2[] Rect(double x0, double x1, double y0, double y1) =>
+            [stair.LocalToPlan(new Vec2(x0, y0)), stair.LocalToPlan(new Vec2(x1, y0)), stair.LocalToPlan(new Vec2(x1, y1)), stair.LocalToPlan(new Vec2(x0, y1))];
+
+        foreach (var s in new[] { -1, 1 })
+        {
+            Line(c, P(s * (hw - 0.03), -hl), P(s * (hw - 0.03), hl), CanvasTheme.WithAlpha(ink, 0.7), 0.85f);
+        }
+
+        var parts = new List<Vec2[]> { Rect(-hw - post, hw + post, hl, hl + post) };
+        foreach (var s in new[] { -1, 1 })
+        {
+            if (!f.Plan.WallAlongside(stair, s))
+            {
+                parts.Add(Rect(s < 0 ? -hw - post : hw, s < 0 ? -hw : hw + post, -hl, hl + post));
+            }
+        }
+        var guard = PolyPath(parts[0], cam);
+        foreach (var part in parts.Skip(1))
+        {
+            using var next = PolyPath(part, cam);
+            if (guard.Op(next, SKPathOp.Union) is { } joined)
+            {
+                guard.Dispose();
+                guard = joined;
+            }
+        }
+        Fill(c, guard, TopPaper(t));
+        Stroke(c, guard, CanvasTheme.WithAlpha(ink, 0.8), 0.85f);
+        guard.Dispose();
     }
 
     // ── Columns ────────────────────────────────────────────────────────────

@@ -272,30 +272,44 @@ public sealed record Column(string Id, Vec2 Position, double Width, double Depth
     }
 }
 
+/// <summary>Which way a stair leaves this floor: up to the floor above, or down to the one below.</summary>
+public enum StairDirection
+{
+    Up,
+    Down,
+}
+
 /// <summary>
-/// A straight flight. Position is the centre of its footprint; it climbs along local +Y (rotated by
-/// <see cref="Rotation"/> degrees) from the bottom step at −Length/2. <see cref="Rise"/> is floor to floor.
+/// A straight flight. Position is the centre of its footprint. Travel runs along local +Y (rotated by
+/// <see cref="Rotation"/> degrees) from the end on this floor at −Length/2: an up stair climbs from its
+/// foot there, a down stair descends from its head there through a well in the floor.
+/// <see cref="Rise"/> is floor to floor.
 /// </summary>
-public sealed record Stair(string Id, Vec2 Position, double Rotation, double Width, double Length, int Risers, double Rise)
+public sealed record Stair(string Id, Vec2 Position, double Rotation, double Width, double Length, int Risers, double Rise,
+    StairDirection Direction = StairDirection.Up)
 {
     public static Stair CreateDefault(Vec2 position, double rise) =>
         new(Ids.New("s"), position, 0, 0.9, 3.75, 16, Math.Round(rise, 3));
 
     public double RotationRadians => Rotation * Math.PI / 180;
 
-    /// <summary>The plan direction of travel going up.</summary>
-    public Vec2 Up => new Vec2(0, 1).Rotate(RotationRadians);
+    public bool GoesDown => Direction == StairDirection.Down;
 
-    /// <summary>Treads between the floors: one fewer than the risers, the last riser landing on the floor above.</summary>
+    /// <summary>The plan direction of travel, away from the end on this floor.</summary>
+    public Vec2 Travel => new Vec2(0, 1).Rotate(RotationRadians);
+
+    /// <summary>Treads between the floors: one fewer than the risers, the last riser landing on the other floor.</summary>
     public int Treads => Math.Max(1, Risers - 1);
 
     public double RiserHeight => Rise / Math.Max(1, Risers);
 
     public double Going => Length / Treads;
 
-    public Vec2 Bottom => Position - Up * (Length / 2);
+    /// <summary>The middle of the end on this floor: the foot of an up stair, the head of a down stair.</summary>
+    public Vec2 Start => Position - Travel * (Length / 2);
 
-    public Vec2 Top => Position + Up * (Length / 2);
+    /// <summary>The middle of the far end.</summary>
+    public Vec2 End => Position + Travel * (Length / 2);
 
     public Vec2 LocalToPlan(Vec2 local) => Position + local.Rotate(RotationRadians);
 

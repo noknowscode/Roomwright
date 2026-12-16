@@ -536,7 +536,7 @@ public sealed partial class PlanPainter : IDisposable
         else if (f.Selection is { Kind: EntityKind.Stair } ss && f.Document.FindStair(ss.Id) is { } stair)
         {
             // The top of the flight drags to set its length; the foot stays put.
-            Handle(c, cam.ToScreen(stair.Top), t, square: false);
+            Handle(c, cam.ToScreen(stair.End), t, square: false);
         }
     }
 

@@ -29,6 +29,8 @@ public sealed class MeshFace
     public EdgeNeighbor[]? Neighbors { get; init; }
     /// <summary>Seams, joints and screws lying on this face, already clipped to it.</summary>
     public SurfaceMark[]? Marks { get; init; }
+    /// <summary>Openings through a floor face (stairwells), in the face's plane.</summary>
+    public Vec3[][]? Holes { get; init; }
     /// <summary>
     /// Wall faces this face sits just in front of (skirting, architraves, a frame on the wall). The
     /// painter draws it after them: centroid depth alone can put a tall wall tile over thin trim.
@@ -618,7 +620,8 @@ public sealed class ModelMesh
                 case FlatPolyPrim f when f.FacesUp:
                 {
                     var pts = f.Polygon.Select(v => new Vec3(v.X, f.Y, v.Y)).ToArray();
-                    faces.Add(new MeshFace { Points = pts, Normal = Vec3.UnitY, Albedo = albedo, Role = FaceRole.Floor, Entity = s.Entity, Material = MaterialOf(s), Center = Average(pts), Marks = f.Marks?.ToArray() });
+                    var holes = f.Holes.Count == 0 ? null : f.Holes.Select(h => h.Select(v => new Vec3(v.X, f.Y, v.Y)).ToArray()).ToArray();
+                    faces.Add(new MeshFace { Points = pts, Normal = Vec3.UnitY, Albedo = albedo, Role = FaceRole.Floor, Entity = s.Entity, Material = MaterialOf(s), Center = Average(pts), Marks = f.Marks?.ToArray(), Holes = holes });
                     break;
                 }
             }
@@ -664,7 +667,7 @@ public sealed class ModelMesh
             SurfaceKind.Glass => FaceRole.Glass,
             SurfaceKind.Shade or SurfaceKind.Emitter => FaceRole.Glow,
             SurfaceKind.Wall => FaceRole.WallSide,
-            _ => p.Y1 - p.Y0 < 0.03 && p.Y0 < 0.03 ? FaceRole.Rug : FaceRole.Solid,
+            _ => p.Y1 - p.Y0 < 0.03 && p.Y0 is > -0.005 and < 0.03 ? FaceRole.Rug : FaceRole.Solid,
         };
         var emission = s.Emission;
         var smooth = n > 8;

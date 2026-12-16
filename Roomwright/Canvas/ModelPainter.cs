@@ -168,15 +168,29 @@ public sealed partial class ModelPainter : IDisposable
                 Face = face,
                 Points = pts,
                 Depth = depth,
-                Layer = face.Role switch { FaceRole.Floor => 0, FaceRole.Rug => 1, _ => 2 },
+                Layer = face.Role switch { FaceRole.Floor => 0, FaceRole.Rug => 1, _ => BelowFloor(face) ? -1 : 2 },
             });
         }
         _list.Sort((a, b) => a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer) : b.Depth.CompareTo(a.Depth));
         LastFaceCount = _list.Count;
 
         var shadowsDrawn = false;
+        // Faces down a stairwell show only through the well's opening in the floor.
+        using var wells = WellOpenings(mesh, cam, Project);
+        var inWell = false;
         foreach (var p in _list)
         {
+            if (p.Layer == -1 && !inWell)
+            {
+                c.Save();
+                c.ClipPath(wells, antialias: true);
+                inWell = true;
+            }
+            else if (p.Layer != -1 && inWell)
+            {
+                c.Restore();
+                inWell = false;
+            }
             if (p.Layer == 2 && !shadowsDrawn)
             {
                 DrawSunPathGround(c, f.SunPath, cam, Project, t);
@@ -185,6 +199,10 @@ public sealed partial class ModelPainter : IDisposable
                 shadowsDrawn = true;
             }
             DrawAnatomyFace(c, f, p, cam, light, Project, t);
+        }
+        if (inWell)
+        {
+            c.Restore();
         }
         LastMarkCount = _marks;
         if (!shadowsDrawn)
@@ -1066,6 +1084,50 @@ public sealed partial class ModelPainter : IDisposable
     }
 
     /// <summary>Sets <see cref="_path"/> to the closed polygon; the previous path is released.</summary>
+    /// <summary>The floors' stairwell openings on screen, joined into one path.</summary>
+    private SKPath WellOpenings(ModelMesh mesh, Camera cam, Func<Vec3, SKPoint> project)
+    {
+        var wells = new SKPath();
+        foreach (var face in mesh.Faces)
+        {
+            if (face.Holes is not { } holes)
+            {
+                continue;
+            }
+            foreach (var hole in holes)
+            {
+                if (ClipAndProject(cam, hole, project) is not { } pts)
+                {
+                    continue;
+                }
+                _builder.AddPoly(pts, close: true);
+                using var opening = _builder.Detach();
+                if (wells.Op(opening, SKPathOp.Union) is { } joined)
+                {
+                    wells.Dispose();
+                    wells = joined;
+                }
+            }
+        }
+        return wells;
+    }
+
+    /// <summary>
+    /// A face wholly under the floor, down a stairwell. It draws before the floors, whose holes then
+    /// show it only through the well.
+    /// </summary>
+    private static bool BelowFloor(MeshFace face)
+    {
+        foreach (var q in face.Points)
+        {
+            if (q.Y > 1e-3)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void Polygon(SKPoint[] pts)
     {
         _builder.AddPoly(pts, close: true);

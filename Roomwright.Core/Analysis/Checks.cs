@@ -290,7 +290,7 @@ public static class Checks
             {
                 Add("width", "Stair is narrow", $"{Mm(s, st.Width)} · needs {Mm(s, Standards.StairMinWidth)}");
             }
-            // Something to step off onto at the foot.
+            // Something to step onto at the end on this floor: the foot going up, the head going down.
             var hw = st.Width / 2;
             var foot = new[]
             {
@@ -300,7 +300,7 @@ public static class Checks
             var blocker = s.Walls.Concat(s.Obstacles).FirstOrDefault(o => o.Id != st.Id && Polygon.ConvexOverlap(foot, o.Shape));
             if (blocker is not null)
             {
-                Add("landing", "No landing at the foot of the stair", $"the {blocker.Name.ToLowerInvariant()} is in the way · needs {Mm(s, Standards.StairLanding)}", Severity.Fix);
+                Add("landing", $"No landing at the {(st.GoesDown ? "head" : "foot")} of the stair", $"the {blocker.Name.ToLowerInvariant()} is in the way · needs {Mm(s, Standards.StairLanding)}", Severity.Fix);
             }
         }
         foreach (var room in s.Plan.Rooms)

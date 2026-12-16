@@ -378,6 +378,8 @@ public sealed class FlatPolyPrim : Prim
     public Vec2[] Polygon { get; }
     public double Y { get; }
     public bool FacesUp { get; }
+    /// <summary>Openings cut through it, such as a stairwell going down.</summary>
+    public IReadOnlyList<Vec2[]> Holes { get; init; } = [];
 
     public FlatPolyPrim(Vec2[] polygon, double y, bool facesUp)
     {
@@ -401,7 +403,8 @@ public sealed class FlatPolyPrim : Prim
             return false;
         }
         var p = ray.Origin + ray.Dir * t;
-        if (!Geometry.Polygon.Contains(Polygon, new Vec2(p.X, p.Z)))
+        var q = new Vec2(p.X, p.Z);
+        if (!Geometry.Polygon.Contains(Polygon, q) || InHole(Holes, q))
         {
             return false;
         }
@@ -412,12 +415,26 @@ public sealed class FlatPolyPrim : Prim
         hit.Prim = this;
         return true;
     }
+
+    internal static bool InHole(IReadOnlyList<Vec2[]> holes, Vec2 p)
+    {
+        foreach (var h in holes)
+        {
+            if (Geometry.Polygon.Contains(h, p))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 }
 
 /// <summary>The infinite ground outside, just below the floors.</summary>
 public sealed class GroundPrim : Prim
 {
     public double Y { get; init; } = -0.02;
+    /// <summary>Stairwells going down: the ground stops there so the flight shows through.</summary>
+    public IReadOnlyList<Vec2[]> Holes { get; init; } = [];
 
     public override bool Intersect(in Ray ray, double tMin, ref double tMax, ref Hit hit)
     {
@@ -430,9 +447,14 @@ public sealed class GroundPrim : Prim
         {
             return false;
         }
+        var p = ray.Origin + ray.Dir * t;
+        if (FlatPolyPrim.InHole(Holes, new Vec2(p.X, p.Z)))
+        {
+            return false;
+        }
         tMax = t;
         hit.T = t;
-        hit.Point = ray.Origin + ray.Dir * t;
+        hit.Point = p;
         hit.Normal = Vec3.UnitY;
         hit.Prim = this;
         return true;

@@ -233,8 +233,8 @@ public static class Edits
     public static Stair StretchStair(Stair stair, double length)
     {
         length = Math.Clamp(length, 0.5, 12);
-        var bottom = stair.Bottom;
-        return stair with { Length = length, Position = bottom + stair.Up * (length / 2) };
+        var start = stair.Start;
+        return stair with { Length = length, Position = start + stair.Travel * (length / 2) };
     }
 
     public static Project RotateItem(Project p, string itemId, double degrees)

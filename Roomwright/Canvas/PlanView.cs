@@ -279,7 +279,7 @@ public sealed partial class PlanView : UserControl
                 }
             }
         }
-        if (Vm.Selection is { Kind: EntityKind.Stair } ss && Vm.Document.FindStair(ss.Id) is { } stair && Near(screen, _camera.ToScreen(stair.Top)))
+        if (Vm.Selection is { Kind: EntityKind.Stair } ss && Vm.Document.FindStair(ss.Id) is { } stair && Near(screen, _camera.ToScreen(stair.End)))
         {
             return (HandleKind.StairEnd, 0);
         }
@@ -879,7 +879,7 @@ public sealed partial class PlanView : UserControl
     {
         var foot = SnapToGrid(world, alt);
         var stair = Edits.CreateStair(Vm.Committed, foot, _ghostStairRotation) with { Id = "ghost" };
-        return stair with { Position = foot + stair.Up * (stair.Length / 2) };
+        return stair with { Position = foot + stair.Travel * (stair.Length / 2) };
     }
 
     private PlanOverlay StairPreview(Vec2 world, bool alt)
@@ -1143,7 +1143,7 @@ public sealed partial class PlanView : UserControl
 
         public override void Move(Point screen, Vec2 world, bool alt, bool shift)
         {
-            var along = Vec2.Dot(world - original.Bottom, original.Up);
+            var along = Vec2.Dot(world - original.Start, original.Travel);
             var going = Snapper.RoundTo(Math.Max(0.12, along / original.Treads), alt ? 0.001 : 0.005);
             _current = Edits.StretchStair(original, going * original.Treads);
             Vm.Preview(Vm.Committed.ReplaceStair(_current));

@@ -31,8 +31,8 @@ public class StructureTests
         var stair = new Stair("s", new Vec2(2, 2), 90, 0.9, 3, 13, 2.6);
         var longer = Edits.StretchStair(stair, 3.6);
 
-        Assert.That(longer.Bottom.DistanceTo(stair.Bottom), Is.LessThan(1e-9));
-        Assert.That(longer.Top.DistanceTo(longer.Bottom), Is.EqualTo(3.6).Within(1e-9));
+        Assert.That(longer.Start.DistanceTo(stair.Start), Is.LessThan(1e-9));
+        Assert.That(longer.End.DistanceTo(longer.Start), Is.EqualTo(3.6).Within(1e-9));
         Assert.That(longer.Going, Is.EqualTo(0.3).Within(1e-9));
     }
 

@@ -113,7 +113,21 @@ internal sealed class Fabric
     {
         foreach (var (p, q, strong) in Textures.SeamsIn(material, floor.Polygon))
         {
-            floor.AddMark(new SurfaceMark(new Vec3(p.X, floor.Y, p.Y), new Vec3(q.X, floor.Y, q.Y), strong ? MarkKind.Line : MarkKind.Faint));
+            // A seam stops at a stairwell's edge and carries on past it.
+            var spans = new List<(double From, double To)> { (0, 1) };
+            foreach (var hole in floor.Holes)
+            {
+                foreach (var (h0, h1) in Polygon.Inside(hole, p, q))
+                {
+                    spans = spans.SelectMany(sp => h1 <= sp.From || h0 >= sp.To ? [sp] : new[] { (sp.From, h0), (h1, sp.To) }.Where(x => x.Item2 - x.Item1 > 1e-6)).ToList();
+                }
+            }
+            foreach (var (t0, t1) in spans)
+            {
+                var a = Vec2.Lerp(p, q, t0);
+                var b = Vec2.Lerp(p, q, t1);
+                floor.AddMark(new SurfaceMark(new Vec3(a.X, floor.Y, a.Y), new Vec3(b.X, floor.Y, b.Y), strong ? MarkKind.Line : MarkKind.Faint));
+            }
         }
     }
 
@@ -854,8 +868,38 @@ internal sealed class Fabric
     /// <summary>
     /// A straight flight: painted risers, tread boards with nosings and grip grooves, a closed string
     /// against each wall, and on each open side newels, two balusters a tread and a sloped handrail.
+    /// A stair going down runs through a well in the floor: the same flight turned end for end and sunk
+    /// by its rise, closed strings both sides, a lining round the well and a guard round its open edges.
     /// </summary>
     public void Stair(Stair st, double ceiling, int treadMaterial, int entity)
+    {
+        if (!st.GoesDown)
+        {
+            Flight(st, 0, ceiling, treadMaterial, entity, enclosed: false);
+            return;
+        }
+        // Climbing from the floor below back to the head, the flight's ceiling is this floor.
+        Flight(st with { Rotation = st.Rotation + 180 }, -st.Rise, st.Rise, treadMaterial, entity, enclosed: true);
+        WellLining(st, entity);
+        WellGuard(st, treadMaterial, entity);
+    }
+
+    /// <summary>How far a down stair's well lining stands outside its footprint.</summary>
+    public const double WellLiningThickness = 0.03;
+
+    /// <summary>The hole a down stair cuts in the floor and the ground: its footprint grown by the lining.</summary>
+    public static Vec2[] WellOf(Stair st)
+    {
+        var hw = st.Width / 2 + WellLiningThickness;
+        var hl = st.Length / 2 + WellLiningThickness;
+        return [st.LocalToPlan(new Vec2(-hw, -hl)), st.LocalToPlan(new Vec2(hw, -hl)), st.LocalToPlan(new Vec2(hw, hl)), st.LocalToPlan(new Vec2(-hw, hl))];
+    }
+
+    /// <summary>
+    /// The flight itself, standing on <paramref name="baseY"/>. <paramref name="ceiling"/> is measured
+    /// from there; an enclosed flight takes closed strings on both sides.
+    /// </summary>
+    private void Flight(Stair st, double baseY, double ceiling, int treadMaterial, int entity, bool enclosed)
     {
         var hw = st.Width / 2;
         var hl = st.Length / 2;
@@ -868,13 +912,15 @@ internal sealed class Fabric
         Vec3 W(double x, double y, double h)
         {
             var p = st.LocalToPlan(new Vec2(x, y));
-            return new Vec3(p.X, h, p.Y);
+            return new Vec3(p.X, baseY + h, p.Y);
         }
         Vec2[] Rect(double x0, double x1, double y0, double y1) =>
             [st.LocalToPlan(new Vec2(x0, y0)), st.LocalToPlan(new Vec2(x1, y0)), st.LocalToPlan(new Vec2(x1, y1)), st.LocalToPlan(new Vec2(x0, y1))];
 
-        // A side is closed when a wall runs along it.
-        var walled = new Dictionary<int, bool> { [-1] = _plan.WallAlongside(st, -1), [1] = _plan.WallAlongside(st, 1) };
+        PrismPrim? Raised(Vec2[] polygon, double y0, double y1, Surface surface) => Prism(polygon, baseY + y0, baseY + y1, surface);
+
+        // A side is closed when a wall runs along it, or the flight runs down a well.
+        var walled = new Dictionary<int, bool> { [-1] = enclosed || _plan.WallAlongside(st, -1), [1] = enclosed || _plan.WallAlongside(st, 1) };
         var x0 = -hw + (walled[-1] ? stringT : 0);
         var x1 = hw - (walled[1] ? stringT : 0);
         var trim = Solid(TrimMaterial, entity);
@@ -885,7 +931,7 @@ internal sealed class Fabric
         {
             var yk = -hl + k * going;
             var h = Top(k);
-            var block = Prism(Rect(x0, x1, yk, yk + going), 0, h - board, trim);
+            var block = Raised(Rect(x0, x1, yk, yk + going), 0, h - board, trim);
             // Matchboarding on the spandrel, three boards to a going. The blocks read as one panel, so the
             // joints fall between their seams and never on a block's edge.
             foreach (var xs in new[] { x0, x1 })
@@ -895,7 +941,7 @@ internal sealed class Fabric
                     Line(block, W(xs, yk + going * f, 0), W(xs, yk + going * f, h - board));
                 }
             }
-            var plank = Prism(Rect(x0, x1, yk - nose, yk + going), h - board, h, tread);
+            var plank = Raised(Rect(x0, x1, yk - nose, yk + going), h - board, h, tread);
             foreach (var g in new[] { 0.03, 0.045 })
             {
                 Line(plank, W(x0, yk - nose + g, h), W(x1, yk - nose + g, h));
@@ -906,7 +952,7 @@ internal sealed class Fabric
 
         // The pitch line through the nosings, and the slope along it.
         double Pitch(double y) => riser * (1 + (y + hl) / going);
-        var up = st.Up;
+        var up = st.Travel;
         var along = new Vec3(up.X * going, riser, up.Y * going).Normalized();
         var cos = going / Math.Sqrt(going * going + riser * riser);
         var sin = riser / Math.Sqrt(going * going + riser * riser);
@@ -968,9 +1014,9 @@ internal sealed class Fabric
             {
                 var foot = Top(k);
                 var tip = Math.Min(Pitch(y) + railH + 0.12, ceiling - 0.05);
-                var newel = Prism(Rect(xr - post / 2, xr + post / 2, y - post / 2, y + post / 2), foot, tip - 0.04, trim);
-                Prism(Rect(xr - post / 2 - 0.012, xr + post / 2 + 0.012, y - post / 2 - 0.012, y + post / 2 + 0.012), tip - 0.04, tip - 0.015, trim);
-                Prism(Rect(xr - post / 2 + 0.012, xr + post / 2 - 0.012, y - post / 2 + 0.012, y + post / 2 - 0.012), tip - 0.015, tip, trim);
+                var newel = Raised(Rect(xr - post / 2, xr + post / 2, y - post / 2, y + post / 2), foot, tip - 0.04, trim);
+                Raised(Rect(xr - post / 2 - 0.012, xr + post / 2 + 0.012, y - post / 2 - 0.012, y + post / 2 + 0.012), tip - 0.04, tip - 0.015, trim);
+                Raised(Rect(xr - post / 2 + 0.012, xr + post / 2 - 0.012, y - post / 2 + 0.012, y + post / 2 - 0.012), tip - 0.015, tip, trim);
                 // A chamfer stop line round the post under the cap, and one above its foot.
                 foreach (var hy in new[] { tip - 0.1, foot + 0.12 })
                 {
@@ -997,7 +1043,7 @@ internal sealed class Fabric
                     {
                         continue;
                     }
-                    Prism(Rect(xr - baluster / 2, xr + baluster / 2, y - baluster / 2, y + baluster / 2), Top(k), Pitch(y) + railUnder + 0.004, trim);
+                    Raised(Rect(xr - baluster / 2, xr + baluster / 2, y - baluster / 2, y + baluster / 2), Top(k), Pitch(y) + railUnder + 0.004, trim);
                 }
             }
 
@@ -1015,6 +1061,115 @@ internal sealed class Fabric
                 {
                     Line(rail, W(xr + dx, r0 - shift, Pitch(r0 - shift) + railH), W(xr + dx, r1 - shift, Pitch(r1 - shift) + railH));
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Boards lining a down stair's well from this floor to the one below. Their tops trim the hole's
+    /// edge; the sides run past the ends so the corners close.
+    /// </summary>
+    private void WellLining(Stair st, int entity)
+    {
+        var hw = st.Width / 2;
+        var hl = st.Length / 2;
+        const double t = WellLiningThickness;
+        var trim = Solid(TrimMaterial, entity);
+        Vec2[] Rect(double x0, double x1, double y0, double y1) =>
+            [st.LocalToPlan(new Vec2(x0, y0)), st.LocalToPlan(new Vec2(x1, y0)), st.LocalToPlan(new Vec2(x1, y1)), st.LocalToPlan(new Vec2(x0, y1))];
+        Prism(Rect(-hw - t, -hw, -hl - t, hl + t), -st.Rise, 0, trim);
+        Prism(Rect(hw, hw + t, -hl - t, hl + t), -st.Rise, 0, trim);
+        Prism(Rect(-hw, hw, -hl - t, -hl), -st.Rise, 0, trim);
+        Prism(Rect(-hw, hw, hl, hl + t), -st.Rise, 0, trim);
+    }
+
+    /// <summary>
+    /// A guard at floor level round a down stair's well: along each side without a wall and across the
+    /// far end, leaving the head open. Posts at the corners and no more than 1.2 m apart; in each bay a
+    /// top rail at 1.0 m in the tread finish, a bottom rail, and balusters with gaps under 100 mm.
+    /// </summary>
+    private void WellGuard(Stair st, int treadMaterial, int entity)
+    {
+        var hw = st.Width / 2;
+        var hl = st.Length / 2;
+        const double post = 0.07;
+        const double height = 1.0;
+        const double railD = 0.05;
+        const double railW = 0.06;
+        const double baseRail = 0.1;
+        const double baluster = 0.025;
+        const double pitch = 0.11;
+        var trim = Solid(TrimMaterial, entity);
+        var rail = Solid(treadMaterial, entity);
+        Vec3 W(Vec2 local, double h)
+        {
+            var p = st.LocalToPlan(local);
+            return new Vec3(p.X, h, p.Y);
+        }
+        Vec2[] Quad(Vec2 c0, Vec2 c1, Vec2 c2, Vec2 c3) => [st.LocalToPlan(c0), st.LocalToPlan(c1), st.LocalToPlan(c2), st.LocalToPlan(c3)];
+        Vec2[] Square(Vec2 c, double half) =>
+            Quad(c + new Vec2(-half, -half), c + new Vec2(half, -half), c + new Vec2(half, half), c + new Vec2(-half, half));
+
+        // The guard's line runs over the well's edge, its inner face flush with the lining's.
+        var xg = hw + post / 2;
+        var yg = hl + post / 2;
+        var runs = new List<(Vec2 A, Vec2 B)>();
+        foreach (var s in new[] { -1, 1 })
+        {
+            if (!_plan.WallAlongside(st, s))
+            {
+                runs.Add((new Vec2(s * xg, -hl + post / 2), new Vec2(s * xg, yg)));
+            }
+        }
+        runs.Add((new Vec2(-xg, yg), new Vec2(xg, yg)));
+
+        var posts = new List<Vec2>();
+        foreach (var (a, b) in runs)
+        {
+            var len = (b - a).Length;
+            var dir = (b - a) / len;
+            var across = new Vec2(-dir.Y, dir.X);
+            Vec2[] Bar(double u0, double u1, double half) =>
+                Quad(a + dir * u0 - across * half, a + dir * u1 - across * half, a + dir * u1 + across * half, a + dir * u0 + across * half);
+            var bays = Math.Max(1, (int)Math.Ceiling(len / 1.2));
+            for (var i = 0; i <= bays; i++)
+            {
+                var p = a + dir * (len * i / bays);
+                if (posts.All(q => (q - p).Length > 0.01))
+                {
+                    posts.Add(p);
+                }
+            }
+            for (var i = 0; i < bays; i++)
+            {
+                var u0 = len * i / bays + post / 2;
+                var u1 = len * (i + 1) / bays - post / 2;
+                var top = Prism(Bar(u0, u1, railW / 2), height - railD, height, rail);
+                foreach (var d in new[] { -railW / 2 + 0.01, railW / 2 - 0.01 })
+                {
+                    Line(top, W(a + dir * u0 + across * d, height), W(a + dir * u1 + across * d, height));
+                }
+                Prism(Bar(u0, u1, 0.02), baseRail - 0.04, baseRail, trim);
+                var count = Math.Max(1, (int)Math.Ceiling((u1 - u0) / pitch) - 1);
+                for (var k = 1; k <= count; k++)
+                {
+                    Prism(Square(a + dir * (u0 + (u1 - u0) * k / (count + 1)), baluster / 2), baseRail, height - railD, trim);
+                }
+            }
+        }
+
+        foreach (var p in posts)
+        {
+            var newel = Prism(Square(p, post / 2), 0, height + 0.04, trim);
+            Prism(Square(p, post / 2 + 0.01), height + 0.04, height + 0.06, trim);
+            // Stop lines round the post above the top rail and above the bottom one.
+            const double h = post / 2;
+            foreach (var y in new[] { height + 0.02, baseRail + 0.03 })
+            {
+                Line(newel, W(p + new Vec2(-h, -h), y), W(p + new Vec2(h, -h), y));
+                Line(newel, W(p + new Vec2(h, -h), y), W(p + new Vec2(h, h), y));
+                Line(newel, W(p + new Vec2(h, h), y), W(p + new Vec2(-h, h), y));
+                Line(newel, W(p + new Vec2(-h, h), y), W(p + new Vec2(-h, -h), y));
             }
         }
     }

@@ -90,6 +90,10 @@ public sealed partial class ModelPainter
     {
         var face = p.Face;
         Polygon(p.Points);
+        if (face.Holes is { } holes)
+        {
+            CutHoles(cam, holes, project);
+        }
         if (face.Role == FaceRole.Cut)
         {
             DrawCut(c, f, face, t);
@@ -188,6 +192,25 @@ public sealed partial class ModelPainter
             return;
         }
         DrawInk(c, p, face, cam, CanvasTheme.WithAlpha(ink, 0.85 * weight), 0.9f, CanvasTheme.WithAlpha(ink, 0.28 * weight), 0.6f);
+    }
+
+    /// <summary>Takes a floor's stairwells out of the current path.</summary>
+    private void CutHoles(Camera cam, Vec3[][] holes, Func<Vec3, SKPoint> project)
+    {
+        foreach (var hole in holes)
+        {
+            if (ClipAndProject(cam, hole, project) is not { } pts)
+            {
+                continue;
+            }
+            _builder.AddPoly(pts, close: true);
+            using var cut = _builder.Detach();
+            if (_path.Op(cut, SKPathOp.Difference) is { } rest)
+            {
+                _path.Dispose();
+                _path = rest;
+            }
+        }
     }
 
     /// <summary>The paper or graphite ink, whichever stands out on <paramref name="fill"/>, blended across mid tones.</summary>
