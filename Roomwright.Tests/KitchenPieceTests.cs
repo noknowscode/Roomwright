@@ -96,6 +96,8 @@ public class KitchenPieceTests
         Assert.That(Partners(sample with { Items = sample.Items.Add(stool) }, stool.Id), Does.Not.Contain(island.Id));
         Assert.That(Partners(sample with { Items = sample.Items.Add(chair) }, chair.Id), Does.Contain(island.Id));
         Assert.That(Clearances.For("island-sink"), Is.EqualTo(Clearances.For("island")));
+        Assert.That(Furniture.IsPlainCounter("counter-stool") || Furniture.IsFitted("counter-stool"), Is.False);
+        Assert.That(Clearances.For("counter-stool"), Is.Null);
         Assert.That(Snapper.ModuleFor("island-sink", UnitSystem.Metres), Is.EqualTo(0.15));
     }
 

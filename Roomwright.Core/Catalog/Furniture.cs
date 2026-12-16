@@ -1864,7 +1864,8 @@ public static class Furniture
     public static readonly IReadOnlyList<int> CounterPresets = [60, 90, 120, 180, 240];
 
     /// <summary>A plain counter: worktop and cabinets, no sink and no hob.</summary>
-    public static bool IsPlainCounter(string catalogId) => catalogId.StartsWith("counter-", StringComparison.Ordinal);
+    public static bool IsPlainCounter(string catalogId) =>
+        catalogId.StartsWith("counter-", StringComparison.Ordinal) && catalogId.Length > 8 && char.IsAsciiDigit(catalogId[8]);
 
     /// <summary>
     /// The piece this one is a variant of, which it is spaced and finished like: plain counters, the sink counter and
