@@ -1182,3 +1182,73 @@ Five requests from one session, built in this order with one commit each:
 - Counter presets are metric modules (60–240 cm). Should imperial projects get 12–96 inch presets instead?
 - Should there be a sink-only counter and a hob-only counter beside the plain one and the full run?
 - Snapping now covers pieces along walls. Should doors and windows also snap to room corners and line up with each other?
+
+# Addendum: Fix walls
+
+## Where it stands
+
+- Every wall edit goes through `WallGraph.Normalize`. It merges ends closer than 3 mm, splits walls where an end lands on another wall or where two walls cross, and drops zero-length and exact duplicate walls. Exact collinear overlaps are already split and deduplicated there.
+- Nothing joins ends that miss by more than 3 mm. A wall drawn with snapping off, or by a cursor just outside the snap radius, can stop a few centimetres short of a corner or another wall, or run a few centimetres past it. A room then fails to close, or a stub sticks out past the corner.
+- Two walls drawn side by side with less than their thickness between them overlap in plan and in 3D, and Normalize keeps both.
+
+## Architecture Brief
+
+- **`Roomwright.Core.Plan.WallFix` (new, pure):**
+  - `Fix(Project) → WallFixResult(Project Project, IReadOnlyList<WallFixMark> Marks)`. `WallFixMark(WallFixKind Kind, Vec2 At)`, with `WallFixKind { Gap, Overshoot, Overlap }`. The result carries counts and a one-line summary.
+  - `Reach = 0.25 m`: the farthest a wall end moves. It is larger than any wall thickness the app offers (5–60 cm walls are rare above 30 cm) and smaller than the narrowest passage a gap could stand for.
+  - Passes, each followed by `Normalize`, each repeated until it finds nothing (capped):
+    1. **Overlaps:** two walls within 3° of parallel whose centrelines are closer than half their thicknesses added, and whose spans overlap along the keeper by more than 2 cm. The keeper is the structural wall, then the longer one. The other wall's ends move square onto the keeper's centreline. Wall ends joined to them move too, so corners stay joined. Normalize then splits and deduplicates the collinear overlap, and openings on the merged wall go to the keeper.
+    2. **Overshoots:** a wall piece no longer than `Reach` with one loose end whose other end is a junction of three or more walls, one of which carries straight on from it (within 3°). It is the stub left past a corner or past a crossed wall, and is removed. A stub that holds an opening is kept.
+    3. **Gaps:** a loose end is a wall end no other wall touches. For each loose end, the candidates are:
+       - another loose end within `Reach` on a wall at least 10° off its own: both ends move to where the two centrelines cross, when that point is within `Reach` of both. Near-collinear ends meet at their midpoint; parallel ends set apart are left alone.
+       - a joined corner within `Reach`: the end moves onto it.
+       - another wall's body straight ahead within `Reach`: the end extends along its own wall onto that centreline. A hit within 15 cm of that wall's end defers to the corner or loose-end candidates, so no sliver wall is made.
+       The cheapest move over all loose ends wins (the summed distance the ends move). It is applied, and the search runs again, so the nearest gaps close first.
+    4. Overshoots once more, then a final `Normalize`.
+  - Moving a wall end keeps its openings where they are in the plan: their offset is re-measured from the new A end.
+  - Furniture, columns and stairs stay put. The largest move is 25 cm.
+  - **Decision:** a separate pass on demand, not tighter normalization on every edit.
+    - Reason: 25 cm is far too wide to apply silently while someone draws; the user asks for it, sees what moved and can undo it.
+    - Tradeoff: the plan can stay untidy until someone presses the button.
+- **App:**
+  - `EditorViewModel.WallFixPreview`: the result of `WallFix.Fix(Committed)`, cached against the committed walls, so the button knows whether there is anything to fix and what.
+  - `FixWallsCommand` commits the fixed project as one undo step ("Fix walls"), shows a toast with the summary and Undo, and flashes the marks on the plan.
+  - `WallFixMarks` (VM): the marks shown on the plan, set while the button is hovered or focused and for 1.6 s after a fix.
+
+## Design Brief
+
+- **Button:** a tile in the Construct library under a new "Tidy" section after Structure, in the same tile style as the tools: a wrench-style glyph, "Fix walls" and a caption that says what it would do ("2 gaps and 1 overlap to fix") or "Every wall end is joined" when there is nothing to do. When there is nothing to do the tile is disabled.
+- **Marks:** on the plan, a ring at each spot: 14 px radius, 2 px stroke with a soft 6 px halo, in the primary ink. A gap's ring sits where the ends met; an overshoot's at the junction it was trimmed back to; an overlap's at the middle of the shared span. A small mono label beside each ring says "gap", "overshoot" or "overlap".
+- Marks use the theme's primary ink, which reads on both paper tones.
+
+## Interaction Brief
+
+- **Flow:** Construct → hover "Fix walls" → rings show where it will act → click → the plan changes in one step, the rings pulse once and fade over 1.6 s, and the toast says "Fixed walls: closed 2 gaps, trimmed 1 overshoot · Undo".
+- **Empty state:** the tile is disabled with the caption "Every wall end is joined". It is never a dead click.
+- **Undo:** Ctrl+Z restores the walls as drawn, in one step.
+- **Keyboard:** the tile is a button in the tab order; focusing it shows the rings as hovering does. No new shortcut.
+- **Reduced motion:** the rings show and then disappear with no pulse or fade.
+- **Accessibility:** the tile's automation name includes the caption ("Fix walls, 2 gaps and 1 overlap to fix").
+- **Runtime verification:**
+  - Draw a room with snapping off so one corner misses by about 10 cm. Add a wall that stops short of another, one that overshoots a corner, and one drawn 3 cm beside another.
+  - Check the caption counts, the rings on hover, the fix, the toast, the rooms closing (room count and areas) and Undo.
+
+## Implementation Plan
+
+1. Core `WallFix` with tests:
+   - Corner gap and T gap.
+   - Corner overshoot and crossing overshoot.
+   - Parallel overlap.
+   - A clean plan is unchanged.
+   - A 40 cm gap is left alone.
+   - Openings keep their plan position.
+   - A freestanding wall far from everything is untouched.
+   - A room closes after the fix.
+2. View model command, preview and marks; the library tile; plan rings.
+3. Verify in the app, document, commit, push.
+
+## Unresolved Questions
+
+- Is 25 cm the right reach? A wall end left on purpose closer than that to another wall gets joined; undo puts it back.
+- Should Fix walls also merge a straight run split into several walls into one wall, so it selects as one?
+- Should two parallel wall ends that are set apart (a jog in a wall) be joined by a short wall?
