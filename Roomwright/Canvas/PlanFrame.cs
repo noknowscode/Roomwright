@@ -80,4 +80,8 @@ public sealed record PlanFrame(
     PlanCamera Camera,
     PlanOverlay Overlay,
     CanvasTheme Theme,
-    StudyMarkup? Study = null);
+    StudyMarkup? Study = null,
+    WallFixMarkup? WallFix = null);
+
+/// <summary>Fix walls' marks on the plan: the spots it will change or just changed, with their pulse (1 at rest) and opacity.</summary>
+public sealed record WallFixMarkup(IReadOnlyList<WallFixMark> Marks, double Pulse, double Alpha);

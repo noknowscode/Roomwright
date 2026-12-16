@@ -250,6 +250,7 @@ public sealed partial class EditorViewModel : ObservableObject
         OnPropertyChanged(nameof(HasSection));
         OnPropertyChanged(nameof(ShowsChecksStatus));
         OnPropertyChanged(nameof(ShowsEmptyState));
+        OnPropertyChanged(nameof(WallFixCaption));
         SyncTestFits();
         if (Tool == Tool.Select)
         {
@@ -712,6 +713,49 @@ public sealed partial class EditorViewModel : ObservableObject
         Commit(Edits.ApplyStyle(Committed, style.Id), reset ? $"Reset to {style.Name}" : $"Apply {style.Name}");
         ShowToast(reset ? $"Back to {style.Name}: {count} finish{(count == 1 ? "" : "es")} picked by hand cleared" : $"{style.Name} on this scheme",
             "Undo", () => UndoCommand.Execute(null));
+    }
+
+    // ── Fix walls ───────────────────────────────────────────────────────────
+
+    private WallFixResult? _wallFix;
+    private (ImmutableArray<Wall> Walls, ImmutableArray<Opening> Openings) _wallFixFor;
+
+    /// <summary>What Fix walls would do to the committed plan, worked out once per change of walls or openings. Its project is never committed.</summary>
+    public WallFixResult WallFixPreview
+    {
+        get
+        {
+            var c = Committed;
+            if (_wallFix is null || _wallFixFor.Walls != c.Walls || _wallFixFor.Openings != c.Openings)
+            {
+                _wallFix = WallFix.Fix(c);
+                _wallFixFor = (c.Walls, c.Openings);
+            }
+            return _wallFix;
+        }
+    }
+
+    /// <summary>The Fix walls caption: "2 gaps and 1 overlap to fix", or that every end is joined.</summary>
+    public string WallFixCaption => WallFixPreview.Pending;
+
+    /// <summary>Raised with the marks to ring on the plan, and whether they pulse and fade (after a fix) or stay (a preview).</summary>
+    public event Action<IReadOnlyList<WallFixMark>, bool>? WallFixMarksShown;
+
+    /// <summary>Rings what Fix walls would change while its button is hovered or focused; false clears them.</summary>
+    public void PreviewWallFix(bool show) => WallFixMarksShown?.Invoke(show ? WallFixPreview.Marks : [], false);
+
+    [RelayCommand]
+    private void FixWalls()
+    {
+        var fix = WallFix.Fix(Committed);
+        if (!fix.Changed)
+        {
+            ShowToast("Every wall end is already joined, with nothing overlapping", null, null);
+            return;
+        }
+        Commit(fix.Project, "Fix walls");
+        ShowToast($"Fixed walls: {fix.Done}", "Undo", () => UndoCommand.Execute(null));
+        WallFixMarksShown?.Invoke(fix.Marks, true);
     }
 
     // ── Toasts ──────────────────────────────────────────────────────────────

@@ -116,6 +116,7 @@ public sealed partial class PlanPainter : IDisposable
 
         DrawSection(c, f, cam, t, ui);
         DrawFocus(c, f, cam, t);
+        DrawWallFix(c, f, cam, t, mono);
         DrawOverlay(c, f, cam, t, mono);
         DrawSelectionHandles(c, f, cam, t);
         DrawScaleBar(c, cam, t, mono);
@@ -509,6 +510,38 @@ public sealed partial class PlanPainter : IDisposable
         using var font = new SKFont(d.Style == DimStyle.Quiet ? CanvasTheme.Mono : CanvasTheme.MonoMedium, mono.Size);
         Text(c, d.Text, 0, -5, font, color, SKTextAlign.Center);
         c.Restore();
+    }
+
+    // ── Fix walls ──────────────────────────────────────────────────────────
+
+    /// <summary>A primary ring at each spot Fix walls will change or just changed, labelled with what it does there.</summary>
+    private void DrawWallFix(SKCanvas c, PlanFrame f, PlanCamera cam, CanvasTheme t, SKFont mono)
+    {
+        if (f.WallFix is not { } fix)
+        {
+            return;
+        }
+        var ink = CanvasTheme.WithAlpha(t.Primary, fix.Alpha * fix.Pulse);
+        var radius = 14 + (float)(1 - fix.Pulse) * 10;
+        _stroke.PathEffect = null;
+        foreach (var mark in fix.Marks)
+        {
+            var at = cam.ToScreen(mark.At);
+            _stroke.Color = CanvasTheme.WithAlpha(t.Primary, fix.Alpha * fix.Pulse * 0.3);
+            _stroke.StrokeWidth = 6;
+            c.DrawCircle(at, radius + 4, _stroke);
+            _stroke.Color = ink;
+            _stroke.StrokeWidth = 2;
+            c.DrawCircle(at, radius, _stroke);
+            var label = mark.Kind switch
+            {
+                WallFixKind.Gap => "gap",
+                WallFixKind.Overshoot => "overshoot",
+                _ => "overlap",
+            };
+            Pill(c, label, at.X + radius + 6, at.Y - radius - 2, mono, CanvasTheme.WithAlpha(t.Primary, fix.Alpha),
+                CanvasTheme.WithAlpha(t.Surface, fix.Alpha), align: SKTextAlign.Left);
+        }
     }
 
     // ── Selection handles ──────────────────────────────────────────────────

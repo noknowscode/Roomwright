@@ -37,6 +37,8 @@ public sealed partial class PlanView : UserControl
     private DispatcherTimer? _pulseAnimation;
     /// <summary>The located issue's markup opacity: 1 at rest, dipping once to 0.4 after the camera arrives.</summary>
     private double _pulse = 1;
+    private WallFixMarkup? _wallFix;
+    private DispatcherTimer? _wallFixAnimation;
 
     public PlanView()
     {
@@ -98,6 +100,7 @@ public sealed partial class PlanView : UserControl
     {
         _vm = vm;
         vm.DocumentChanged += Redraw;
+        vm.WallFixMarksShown += ShowWallFix;
         vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(EditorViewModel.Tool))
@@ -192,6 +195,43 @@ public sealed partial class PlanView : UserControl
         });
     }
 
+    /// <summary>
+    /// Rings Fix walls' spots. A preview stays until cleared; after a fix the rings pulse once, hold, then fade,
+    /// 1.6 s in all (with reduced motion they hold still and then go), and previews wait until they have.
+    /// </summary>
+    private void ShowWallFix(IReadOnlyList<WallFixMark> marks, bool fade)
+    {
+        if (!fade && _wallFixAnimation is not null)
+        {
+            return; // the click that fixed also moves focus and hover: let the fix's rings play out
+        }
+        _wallFixAnimation?.Stop();
+        _wallFixAnimation = null;
+        _wallFix = marks.Count == 0 ? null : new WallFixMarkup(marks, 1, 1);
+        Redraw();
+        if (!fade || _wallFix is null)
+        {
+            return;
+        }
+        var reduce = Vm.ReduceMotion;
+        _wallFixAnimation = Motion.Animate(1600, t => t, t =>
+        {
+            if (reduce || _wallFix is null)
+            {
+                return;
+            }
+            var pulse = t < 0.35 ? 1 - 0.6 * Math.Sin(Math.PI * t / 0.35) : 1;
+            var alpha = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
+            _wallFix = _wallFix with { Pulse = pulse, Alpha = alpha };
+            Redraw();
+        }, () =>
+        {
+            _wallFix = null;
+            _wallFixAnimation = null;
+            Redraw();
+        });
+    }
+
     private void OnWheel(object sender, PointerRoutedEventArgs e)
     {
         var p = e.GetCurrentPoint(this);
@@ -215,7 +255,7 @@ public sealed partial class PlanView : UserControl
         var study = Vm.Stage == Stage.Study
             ? new StudyMarkup(Study.For(Vm.Document), Checks.For(Vm.Document), Vm.Layers, Vm.FocusedIssue, _pulse)
             : null;
-        var frame = new PlanFrame(Vm.Document, Vm.Plan, Vm.Stage, Vm.Tool, Vm.Selection, _hover, _camera, _overlay, CanvasTheme.Current(ActualTheme == ElementTheme.Dark), study);
+        var frame = new PlanFrame(Vm.Document, Vm.Plan, Vm.Stage, Vm.Tool, Vm.Selection, _hover, _camera, _overlay, CanvasTheme.Current(ActualTheme == ElementTheme.Dark), study, _wallFix);
         _surface.Show(frame);
         SelectionBoundsChanged?.Invoke(SelectionBounds());
     }

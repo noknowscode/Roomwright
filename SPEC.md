@@ -1217,14 +1217,14 @@ Five requests from one session, built in this order with one commit each:
 
 ## Design Brief
 
-- **Button:** a tile in the Construct library under a new "Tidy" section after Structure, in the same tile style as the tools: a wrench-style glyph, "Fix walls" and a caption that says what it would do ("2 gaps and 1 overlap to fix") or "Every wall end is joined" when there is nothing to do. When there is nothing to do the tile is disabled.
+- **Button:** a tile in the Construct library under a new "Tidy" section after Structure, in the same tile style as the tools: a wrench-style glyph, "Fix walls" and a caption that says what it would do ("2 gaps and 1 overlap to fix") or "Every wall end is joined" when there is nothing to do.
 - **Marks:** on the plan, a ring at each spot: 14 px radius, 2 px stroke with a soft 6 px halo, in the primary ink. A gap's ring sits where the ends met; an overshoot's at the junction it was trimmed back to; an overlap's at the middle of the shared span. A small mono label beside each ring says "gap", "overshoot" or "overlap".
 - Marks use the theme's primary ink, which reads on both paper tones.
 
 ## Interaction Brief
 
 - **Flow:** Construct → hover "Fix walls" → rings show where it will act → click → the plan changes in one step, the rings pulse once and fade over 1.6 s, and the toast says "Fixed walls: closed 2 gaps, trimmed 1 overshoot · Undo".
-- **Empty state:** the tile is disabled with the caption "Every wall end is joined". It is never a dead click.
+- **Empty state:** the caption says "Every wall end is joined", and a click says so in a toast. It is never a dead click.
 - **Undo:** Ctrl+Z restores the walls as drawn, in one step.
 - **Keyboard:** the tile is a button in the tab order; focusing it shows the rings as hovering does. No new shortcut.
 - **Reduced motion:** the rings show and then disappear with no pulse or fade.
@@ -1246,6 +1246,25 @@ Five requests from one session, built in this order with one commit each:
    - A room closes after the fix.
 2. View model command, preview and marks; the library tile; plan rings.
 3. Verify in the app, document, commit, push.
+
+## As built
+
+**Fix walls.** `WallFix.Fix(project)` returns the fixed project with a mark for each change (gap, overshoot, overlap) and the two phrases the app shows ("2 gaps and 1 overlap to fix", "closed 2 gaps and merged 1 overlap"). With nothing to fix it returns the input project unchanged.
+
+- Passes, as specified: overlaps merge onto the keeper's centreline; stubs past a junction are trimmed; loose ends join, cheapest first; stubs are trimmed again. Each step runs `Normalize`, so splits, duplicates and openings follow the existing rules. Moved ends re-measure their openings, so doors and windows stay put on the plan.
+- 14 tests cover:
+  - A corner gap, a T gap and a collinear gap.
+  - A corner overshoot and a crossing overshoot.
+  - A parallel overlap, and parallel walls with their faces touching (left apart).
+  - A 40 cm gap and a freestanding wall (both left alone).
+  - An end near a corner, and opening positions.
+  - A combined case, and the sample apartment (clean).
+- Library: a "Tidy" section after Structure with a Fix walls tile. Its caption is the pending phrase and its automation name includes it.
+  - Hover or keyboard focus rings the spots on the plan: a primary ring with a soft halo and a mono pill naming the fix.
+  - A click commits "Fix walls" as one step and toasts "Fixed walls: …" with Undo. The rings pulse once, hold, and fade by 1.6 s (with reduced motion they hold, then go). Hover and focus events from the click wait for the flash to finish.
+  - The view model caches the preview against the committed walls and openings and recomputes it only when they change. The command always fixes the committed project afresh.
+- Change from the Design Brief: the tile stays enabled when there is nothing to fix. Disabled tiles drop to 38% opacity, which made "Every wall end is joined" hard to read. A click then answers with a toast instead of being dead.
+- Verified in the app on a copy of the loft with each fault drawn in: a corner gap, a partition 11 cm short of a wall, a 14 cm overshoot and a wall 3 cm inside another. The caption, hover rings, fix, toast, room detection (1 room → 3), Undo, Redo and 3D all checked out, and the app log shows no exceptions.
 
 ## Unresolved Questions
 

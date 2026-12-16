@@ -25,6 +25,7 @@ public sealed partial class LibraryView : UserControl
     private string? _category;
     private readonly List<(Button Button, string Id)> _materialTiles = [];
     private readonly List<(Button Button, string Id)> _furnitureTiles = [];
+    private (Button Button, TextBlock Caption)? _fixWalls;
 
     public LibraryView()
     {
@@ -63,6 +64,9 @@ public sealed partial class LibraryView : UserControl
                 case nameof(EditorViewModel.PlacingCatalogId):
                     UpdateActiveTiles();
                     break;
+                case nameof(EditorViewModel.WallFixCaption):
+                    UpdateFixWalls();
+                    break;
             }
         };
         vm.DocumentChanged += () =>
@@ -96,6 +100,7 @@ public sealed partial class LibraryView : UserControl
         _body.Children.Clear();
         _materialTiles.Clear();
         _furnitureTiles.Clear();
+        _fixWalls = null;
         switch (Vm.Stage)
         {
             case Stage.Construct:
@@ -147,6 +152,11 @@ public sealed partial class LibraryView : UserControl
         structure.Children.Add(ToolTile("\uE73B", "Column", "Click to place · fixed, full height", "K", Tool.Column));
         structure.Children.Add(ToolTile("\uE7DE", "Stair", "Click the foot · R turns it", "T", Tool.Stair));
         _body.Children.Add(structure);
+
+        var tidy = new StackPanel { Spacing = 8 };
+        tidy.Children.Add(Section("Tidy"));
+        tidy.Children.Add(FixWallsTile());
+        _body.Children.Add(tidy);
 
         var study = new StackPanel { Spacing = 8 };
         study.Children.Add(Section("Section"));
@@ -204,6 +214,45 @@ public sealed partial class LibraryView : UserControl
         ToolTipService.SetToolTip(button, $"{title} ({key})");
         button.Click += (_, _) => Vm.Tool = tool;
         return button;
+    }
+
+    /// <summary>
+    /// Fix walls: its caption says what a click would do, and hovering or focusing it rings those spots on the plan.
+    /// It stays enabled when there is nothing to fix, so the caption reads at full contrast and a click still answers.
+    /// </summary>
+    private Button FixWallsTile()
+    {
+        var grid = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 10, 12, 10) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.Children.Add(new FontIcon { Glyph = "\uE90F", FontSize = 18, VerticalAlignment = VerticalAlignment.Center });
+        var text = new StackPanel { Spacing = 1 };
+        text.Children.Add(new TextBlock { Text = "Fix walls", FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.Medium });
+        var caption = new TextBlock { Style = StyleOf("CaptionTextStyle"), TextTrimming = TextTrimming.CharacterEllipsis };
+        text.Children.Add(caption);
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+        var button = new Button { Style = StyleOf("TileButtonStyle"), Content = grid, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        ToolTipService.SetToolTip(button, "Join wall ends that miss by up to 25 cm, trim ends that run past a corner and merge walls drawn over each other");
+        button.Command = Vm.FixWallsCommand;
+        button.PointerEntered += (_, _) => Vm.PreviewWallFix(true);
+        button.PointerExited += (_, _) => Vm.PreviewWallFix(button.FocusState == FocusState.Keyboard);
+        button.GotFocus += (_, _) => Vm.PreviewWallFix(button.FocusState == FocusState.Keyboard);
+        button.LostFocus += (_, _) => Vm.PreviewWallFix(false);
+        button.Unloaded += (_, _) => Vm.PreviewWallFix(false);
+        _fixWalls = (button, caption);
+        UpdateFixWalls();
+        return button;
+    }
+
+    private void UpdateFixWalls()
+    {
+        if (_fixWalls is not (var button, var caption))
+        {
+            return;
+        }
+        caption.Text = Vm.WallFixCaption;
+        AutomationProperties.SetName(button, $"Fix walls, {Vm.WallFixCaption}");
     }
 
     private static Button TextAction(string glyph, string label, Action run)
