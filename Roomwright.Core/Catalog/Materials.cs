@@ -120,6 +120,7 @@ public static class Materials
         M("black-metal", "Matte black", MaterialGroup.Metal, "#262626", 0.55, 0, 0.6, Pattern.None, "#1C1C1C"),
         M("steel", "Brushed steel", MaterialGroup.Metal, "#B8BBBE", 0.28, 0, 1, Pattern.Brushed, "#9FA2A5"),
         M("chrome", "Polished chrome", MaterialGroup.Metal, "#D8DADC", 0.05, 0, 1, Pattern.None, "#C8CACC"),
+        M("enamel-white", "White enamel", MaterialGroup.Metal, "#F0F0ED", 0.15, 0.6, 0, Pattern.None, "#E4E4E0"),
 
         // Fixed materials used by the scene builder
         M("mirror", "Mirror", MaterialGroup.Fixed, "#E8EAEB", 0.0, 0, 1, Pattern.None, "#E8EAEB"),

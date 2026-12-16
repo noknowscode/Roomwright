@@ -162,6 +162,25 @@ public sealed class Rig
             .Dot(On(face, u1 - inset, v1 - inset)).Dot(On(face, u0 + inset, v1 - inset));
     }
 
+    /// <summary>
+    /// A closed circle of <paramref name="n"/> segments on a face of the last box, centred at (<paramref name="cu"/>,
+    /// <paramref name="cv"/>) in that face's coordinates: a porthole, a dial bezel, a duct. Each segment ends on the next.
+    /// </summary>
+    public Rig Circle(Face face, double cu, double cv, double r, int n = 24, bool faint = false)
+    {
+        if (r < 1e-3)
+        {
+            return this;
+        }
+        for (var i = 0; i < n; i++)
+        {
+            var (s0, c0) = Math.SinCos(i * 2 * Math.PI / n);
+            var (s1, c1) = Math.SinCos((i + 1) * 2 * Math.PI / n);
+            Line(On(face, cu + c0 * r, cv + s0 * r), On(face, cu + c1 * r, cv + s1 * r), faint);
+        }
+        return this;
+    }
+
     /// <summary>Lines across a face of the last box at each <paramref name="v"/>, edge to edge (planks, slats, grain).</summary>
     public Rig Across(Face face, IEnumerable<double> v, bool faint = false)
     {

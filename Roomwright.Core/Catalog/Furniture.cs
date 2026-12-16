@@ -1134,6 +1134,368 @@ public static class Furniture
         return r;
     }
 
+    // ── Appliances ──────────────────────────────────────────────────────────
+
+    /// <summary>Four levelling feet in from the corners, between <paramref name="zBack"/> and <paramref name="zFront"/>, each with its lock ring.</summary>
+    private static void Feet(Rig r, double w, double y1, double zBack, double zFront, string slot)
+    {
+        var s = Math.Min(0.015, w * 0.03);
+        foreach (var (sx, sz) in Corners4)
+        {
+            r.Cyl(sx * (w / 2 - s * 3), sz < 0 ? zBack + s * 2 : zFront - s * 2, s, 0, y1, slot, 8, PartFlags.Detail).Ring(y1 * 0.5, faint: true);
+        }
+    }
+
+    /// <summary>Closed slots in a row across the last box's front between heights <paramref name="v0"/> and <paramref name="v1"/>.</summary>
+    private static void Slots(Rig r, double u0, double u1, double v0, double v1, double pitch)
+    {
+        var n = Math.Max(3, (int)Math.Round((u1 - u0) / pitch));
+        var p = (u1 - u0) / n;
+        for (var i = 0; i < n; i++)
+        {
+            r.Rect(Face.Front, u0 + i * p + p * 0.22, u0 + (i + 1) * p - p * 0.22, v0, v1);
+        }
+    }
+
+    /// <summary>
+    /// A built-in dishwasher under a run's worktop: feet behind a kick plate of closed vent slots, the tub, a door with
+    /// a bar handle, hinges and a badge, a control strip with a display, six buttons and a status light, and the
+    /// worktop and upstand over it, so a run with a dishwasher in it reads as one.
+    /// </summary>
+    private static List<Part> Dishwasher(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var toe = Math.Min(0.1, h * 0.11);
+        const double top = 0.04;
+        var (x0, x1) = (-hw + Math.Min(0.004, w * 0.01), hw - Math.Min(0.004, w * 0.01));
+        var (zIn, zOut) = (hd - 0.045, hd - 0.02);
+
+        // Feet on a base frame, and the kick plate set back like a plinth, with its vent slots.
+        Feet(r, w, toe * 0.4, -hd + 0.04, hd - 0.09, "body");
+        r.Box(x0, x1, toe * 0.4, toe, -hd + 0.04, hd - 0.09, "body");
+        r.Box(x0, x1, Math.Min(0.004, toe * 0.1), toe, hd - 0.09, hd - 0.08, "body");
+        Slots(r, x0 + w * 0.08, x1 - w * 0.08, toe * 0.3, toe * 0.75, 0.05);
+
+        // The tub, its side seam where the back panel meets it.
+        r.Box(x0, x1, toe, h - top - 0.004, -hd + 0.03, zIn, "body")
+            .Along(Face.Left, [-hd + d * 0.1], faint: true)
+            .Along(Face.Right, [-hd + d * 0.1], faint: true);
+
+        // The control strip: a display, a status light, then six buttons.
+        var yTop = h - top - 0.004;
+        var strip = Math.Min(0.09, (yTop - toe) * 0.12);
+        var ys = yTop - strip;
+        r.Box(x0 + Gap, x1 - Gap, ys, yTop, zIn, zOut, "body")
+            .Rect(Face.Front, -w * 0.3, -w * 0.08, ys + strip * 0.3, yTop - strip * 0.3)
+            .Rect(Face.Front, -w * 0.3 + strip * 0.06, -w * 0.08 - strip * 0.06, ys + strip * 0.36, yTop - strip * 0.36, faint: true)
+            .Dot(r.On(Face.Front, -w * 0.38, ys + strip / 2));
+        var bs = Math.Min(0.009, strip * 0.12);
+        for (var i = 0; i < 6; i++)
+        {
+            var bx = w * (0.04 + i * 0.065);
+            r.Detail(bx - bs, bx + bs, ys + strip / 2 - bs * 0.6, ys + strip / 2 + bs * 0.6, zOut, zOut + 0.003, "body");
+        }
+
+        // The door: a faint pressed panel, a badge near its foot, a bar handle, and the hinges at its foot.
+        var (d0, d1) = (toe + Gap, ys - Gap);
+        var dh = d1 - d0;
+        r.Box(x0 + Gap, x1 - Gap, d0, d1, zIn, zOut, "body")
+            .Panel(Face.Front, Math.Min(0.02, w * 0.035), faint: true)
+            .Rect(Face.Front, -w * 0.07, w * 0.07, d0 + dh * 0.05, d0 + dh * 0.08);
+        Pull(r, 0, d1 - dh * 0.07, zOut, 1, w * 0.62, false, "body");
+        foreach (var sx in new[] { -1, 1 })
+        {
+            var hx = sx * (hw - w * 0.05);
+            r.Detail(hx - w * 0.015, hx + w * 0.015, d0, d0 + dh * 0.05, zIn - 0.02, zIn, "body");
+        }
+
+        // The run's worktop and upstand, continued over the dishwasher.
+        r.Box(-hw, hw, h - top, h, -hd, hd, "counter").Belt(h - 0.012, faint: true);
+        r.Box(-hw, hw, h, h + 0.08, -hd, -hd + 0.015, "counter").Across(Face.Front, [h + 0.078], faint: true);
+        return r;
+    }
+
+    /// <summary>
+    /// A freestanding gas range with its cooktop at a counter's height: feet, a storage drawer, an oven door with its
+    /// window and bar handle, a control rail of five knobs in their bezels, four burners under two cast-iron grates,
+    /// and a backguard with a clock and a row of closed vent slots.
+    /// </summary>
+    private static List<Part> Range(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var ct = h * 0.82;
+        var kick = ct * 0.07;
+        var rail = ct * 0.11;
+        var (zf, zo) = (hd - 0.055, hd - 0.03);
+
+        // Feet, the toe recess, and the body with its side seams.
+        Feet(r, w, kick * 0.4, -hd + 0.04, zf - 0.04, "body");
+        r.Box(-hw + 0.01, hw - 0.01, kick * 0.4, kick, -hd + 0.03, zf - 0.03, "body");
+        r.Box(-hw, hw, kick, ct, -hd, zf, "body")
+            .Along(Face.Left, [-hd + d * 0.08, zf - d * 0.04], faint: true)
+            .Along(Face.Right, [-hd + d * 0.08, zf - d * 0.04], faint: true);
+
+        // A storage drawer, then the oven door: window, its inner glass, the door seal and a badge.
+        var y1 = kick + (ct - kick - rail) * 0.2;
+        var y2 = ct - rail;
+        var fx = hw - Math.Min(0.006, w * 0.01);
+        r.Box(-fx, fx, kick + Gap, y1 - Gap, zf, zo, "body").Panel(Face.Front, Math.Min(0.015, (y1 - kick) * 0.15), faint: true);
+        Pull(r, 0, (kick + y1) / 2, zo, 1, w * 0.5, false, "body");
+        var (o0, o1) = (y1 + Gap, y2 - Gap);
+        var oh = o1 - o0;
+        r.Box(-fx, fx, o0, o1, zf, zo, "body")
+            .Rect(Face.Front, -w * 0.32, w * 0.32, o0 + oh * 0.2, o1 - oh * 0.28)
+            .Rect(Face.Front, -w * 0.32 + oh * 0.02, w * 0.32 - oh * 0.02, o0 + oh * 0.22, o1 - oh * 0.3, faint: true)
+            .Across(Face.Front, [o0 + oh * 0.04], faint: true)
+            .Rect(Face.Front, -w * 0.06, w * 0.06, o0 + oh * 0.08, o0 + oh * 0.11);
+        Pull(r, 0, o1 - oh * 0.1, zo, 1, w * 0.78, false, "body");
+
+        // The control rail: five bezels, then the knobs standing in them, each with a pointer.
+        var ky = y2 + rail * 0.55;
+        var ks = Math.Min(0.02, rail * 0.25);
+        r.Box(-hw, hw, y2, ct, zf, zo, "body").Across(Face.Front, [y2 + rail * 0.1], faint: true);
+        for (var i = 0; i < 5; i++)
+        {
+            r.Circle(Face.Front, (i - 2) * w * 0.17, ky, ks * 1.35, 16, faint: true);
+        }
+        for (var i = 0; i < 5; i++)
+        {
+            var kx = (i - 2) * w * 0.17;
+            r.Box(kx - ks, kx + ks, ky - ks, ky + ks, zo, zo + 0.02, "grates")
+                .Circle(Face.Front, kx, ky, ks * 0.85, 16)
+                .Line(r.On(Face.Front, kx, ky), r.On(Face.Front, kx, ky + ks * 0.75));
+        }
+
+        // The cooktop over the rail, four burners, and two grates: a frame and a cross over each pair of burners.
+        var zb = -hd + Math.Min(0.07, d * 0.1);
+        var cy = ct + 0.01;
+        r.Box(-hw, hw, ct, cy, zb, zo, "body").Panel(Face.Top, Math.Min(0.015, w * 0.02), faint: true);
+        var zc = (zb + zo) / 2;
+        var dz = (zo - zb) * 0.25;
+        foreach (var (bx, bz, br) in new[] { (-1, 1, 0.055), (1, 1, 0.045), (-1, -1, 0.045), (1, -1, 0.06) })
+        {
+            var (x, z, rr) = (bx * w * 0.25, zc + bz * dz, br * Math.Min(1, w / 0.76));
+            r.Cyl(x, z, rr, cy, cy + 0.008, "grates", 16).TopRing(0.72, faint: true);
+            r.Cyl(x, z, rr * 0.55, cy + 0.008, cy + 0.013, "grates", 12, PartFlags.Detail).TopCenter();
+        }
+        var t = Math.Min(0.012, w * 0.016);
+        var (gz0, gz1) = (zb + (zo - zb) * 0.05, zo - (zo - zb) * 0.07);
+        var gh = cy + 0.026;
+        foreach (var sx in new[] { -1, 1 })
+        {
+            var (gx0, gx1) = sx < 0 ? (-hw + w * 0.03, -w * 0.008) : (w * 0.008, hw - w * 0.03);
+            r.Box(gx0, gx1, cy, gh, gz1 - t, gz1, "grates");
+            r.Box(gx0, gx1, cy, gh, gz0, gz0 + t, "grates");
+            r.Box(gx0, gx0 + t, cy, gh, gz0 + t, gz1 - t, "grates");
+            r.Box(gx1 - t, gx1, cy, gh, gz0 + t, gz1 - t, "grates");
+            r.Box(gx0 + t, gx1 - t, cy + 0.016, gh, zc - t / 2, zc + t / 2, "grates", PartFlags.Detail);
+            r.Box(sx * w * 0.25 - t / 2, sx * w * 0.25 + t / 2, cy + 0.016, gh, gz0 + t, gz1 - t, "grates", PartFlags.Detail);
+        }
+
+        // The backguard: a cap seam round it, a clock with a button each side, and vent slots along its foot.
+        var bg = h - cy;
+        r.Box(-hw, hw, cy, h, -hd, zb, "body")
+            .Belt(h - bg * 0.12, faint: true)
+            .Rect(Face.Front, -w * 0.11, w * 0.11, cy + bg * 0.42, cy + bg * 0.72)
+            .Rect(Face.Front, -w * 0.11 + bg * 0.04, w * 0.11 - bg * 0.04, cy + bg * 0.47, cy + bg * 0.67, faint: true)
+            .Dot(r.On(Face.Front, -w * 0.16, cy + bg * 0.57))
+            .Dot(r.On(Face.Front, w * 0.16, cy + bg * 0.57));
+        Slots(r, -hw + w * 0.08, hw - w * 0.08, cy + bg * 0.12, cy + bg * 0.24, 0.04);
+        return r;
+    }
+
+    /// <summary>
+    /// A wall chimney hood: two lamps under a slab canopy with a seam round it, a control strip of buttons with a power
+    /// light, and a chimney in two telescoping sections, the upper one vented by closed slots, up to a ceiling bracket.
+    /// </summary>
+    private static List<Part> RangeHood(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var ch = Math.Min(0.09, h * 0.12);
+        var lamp = Math.Min(0.006, ch * 0.08);
+        foreach (var sx in new[] { -1, 1 })
+        {
+            r.Cyl(sx * w * 0.25, hd * 0.3, Math.Min(0.03, w * 0.04), 0, lamp, "body", 12, PartFlags.Detail);
+        }
+        var ct = (lamp + ch) / 2;
+        var cs = (ch - lamp) * 0.22;
+        r.Box(-hw, hw, lamp, ch, -hd, hd - 0.003, "body")
+            .Belt(ch - (ch - lamp) * 0.25, faint: true)
+            .Panel(Face.Top, Math.Min(0.02, w * 0.03), faint: true)
+            .Rect(Face.Front, w * 0.08, w * 0.42, ct - cs * 1.4, ct + cs * 0.6)
+            .Dot(r.On(Face.Front, w * 0.38, ct - cs * 0.4));
+        for (var i = 0; i < 4; i++)
+        {
+            var bx = w * (0.12 + i * 0.06);
+            r.Detail(bx - w * 0.018, bx + w * 0.018, ct - cs, ct + cs * 0.2, hd - 0.003, hd, "body");
+        }
+
+        // The chimney: the lower section with its lip, the upper sliding inside it, the bracket at the ceiling.
+        var (cw, cd) = (Math.Min(0.32, w * 0.42), Math.Min(0.26, d * 0.52));
+        var mid = ch + (h - ch) * 0.48;
+        var cap = Math.Min(0.012, h * 0.015);
+        r.Box(-cw / 2, cw / 2, ch, mid, -hd, -hd + cd, "body").Belt(mid - Math.Min(0.01, (mid - ch) * 0.05), faint: true);
+        var (iw, id) = (cw / 2 - Math.Min(0.004, cw * 0.02), cd - Math.Min(0.004, cd * 0.02));
+        r.Box(-iw, iw, mid, h - cap, -hd, -hd + id, "body");
+        Slots(r, -iw * 0.7, iw * 0.7, h - cap - (h - mid) * 0.3, h - cap - (h - mid) * 0.1, 0.035);
+        r.Box(-cw / 2, cw / 2, h - cap, h, -hd, -hd + cd, "body")
+            .Dot(r.On(Face.Front, -cw * 0.38, h - cap / 2))
+            .Dot(r.On(Face.Front, cw * 0.38, h - cap / 2));
+        return r;
+    }
+
+    /// <summary>
+    /// An over-the-range microwave: grease filters with their louvres and two lamps underneath, the cabinet with its
+    /// side seams, a top vent of closed slots, a door with its window and bar handle, and a keypad panel with a
+    /// display, twelve keys and a start bar.
+    /// </summary>
+    private static List<Part> OtrMicrowave(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var under = Math.Min(0.012, h * 0.03);
+        var (zIn, zOut) = (hd - 0.055, hd - 0.03);
+        foreach (var sx in new[] { -1, 1 })
+        {
+            var (fx0, fx1) = sx < 0 ? (-w * 0.44, -w * 0.06) : (w * 0.06, w * 0.44);
+            r.Box(fx0, fx1, Math.Min(0.002, under * 0.2), under, -hd + d * 0.3, hd - d * 0.2, "body")
+                .Along(Face.Front, Steps(fx0, fx1, 8), faint: true);
+            r.Cyl(sx * w * 0.47, 0, Math.Min(0.02, w * 0.025), 0, under, "body", 12, PartFlags.Detail);
+        }
+        r.Box(-hw, hw, under, h, -hd, zIn, "body")
+            .Panel(Face.Top, Math.Min(0.02, w * 0.03), faint: true)
+            .Along(Face.Left, [-hd + d * 0.1], faint: true)
+            .Along(Face.Right, [-hd + d * 0.1], faint: true);
+
+        // The vent strip along the top of the face.
+        var yv = h - h * 0.14;
+        r.Box(-hw, hw, yv, h, zIn, zOut, "body");
+        Slots(r, -hw + w * 0.04, hw - w * 0.04, yv + (h - yv) * 0.3, h - (h - yv) * 0.3, 0.04);
+
+        // The door and its window, its handle, then the keypad panel.
+        var xd = -hw + w * 0.74;
+        var (y0, y1) = (under + Gap, yv - Gap);
+        var dh = y1 - y0;
+        r.Box(-hw + Gap, xd - Gap, y0, y1, zIn, zOut, "body")
+            .Rect(Face.Front, -hw + w * 0.06, xd - w * 0.1, y0 + dh * 0.14, y1 - dh * 0.14)
+            .Rect(Face.Front, -hw + w * 0.06 + dh * 0.03, xd - w * 0.1 - dh * 0.03, y0 + dh * 0.17, y1 - dh * 0.17, faint: true);
+        Pull(r, xd - w * 0.055, (y0 + y1) / 2, zOut, 1, dh * 0.7, true, "body");
+        r.Box(xd + Gap, hw - Gap, y0, y1, zIn, zOut, "body")
+            .Rect(Face.Front, xd + w * 0.03, hw - w * 0.03, y1 - dh * 0.2, y1 - dh * 0.07)
+            .Rect(Face.Front, xd + w * 0.03, hw - w * 0.03, y0 + dh * 0.06, y0 + dh * 0.16);
+        var (kx0, kx1) = (xd + w * 0.06, hw - w * 0.06);
+        for (var row = 0; row < 4; row++)
+        {
+            for (var col = 0; col < 3; col++)
+            {
+                r.Dot(r.On(Face.Front, kx0 + (kx1 - kx0) * col / 2, y1 - dh * (0.3 + row * 0.11)));
+            }
+        }
+        return r;
+    }
+
+    /// <summary>
+    /// A front-loading washer or dryer: feet, the cabinet with a kick seam round it and a service hatch, a lid, a
+    /// control panel with a programme dial in its ring of marks, a display and four buttons, and a porthole door drawn
+    /// on its bezel, with hinges and a handle. The washer has a detergent drawer and hose ports at the back; the dryer a
+    /// lint-filter slot in the lid, a label plate and an exhaust duct at the back.
+    /// </summary>
+    private static List<Part> FrontLoader(double w, double d, double h, bool washer)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var (feet, kick, top, panel) = (h * 0.02, h * 0.12, h * 0.02, h * 0.15);
+        var zb = hd - d * 0.07;
+        var zp = zb + d * 0.015;
+        var zd = hd - d * 0.03;
+        Feet(r, w, feet, -hd + d * 0.05, zb - d * 0.05, "body");
+
+        // The cabinet: kick seam, back-panel seams, the service hatch with its latch, and the ports at the back.
+        r.Box(-hw, hw, feet, h - top, -hd, zb, "body")
+            .Belt(kick, faint: true)
+            .Along(Face.Left, [-hd + d * 0.05], faint: true)
+            .Along(Face.Right, [-hd + d * 0.05], faint: true)
+            .Rect(Face.Front, hw - w * 0.24, hw - w * 0.06, feet + (kick - feet) * 0.2, kick - (kick - feet) * 0.2)
+            .Dot(r.On(Face.Front, hw - w * 0.15, (feet + kick) / 2));
+        if (washer)
+        {
+            r.Circle(Face.Back, -w * 0.32, h * 0.88, w * 0.02, 12)
+                .Circle(Face.Back, -w * 0.22, h * 0.88, w * 0.02, 12)
+                .Circle(Face.Back, w * 0.3, h * 0.2, w * 0.03, 12);
+        }
+        else
+        {
+            r.Circle(Face.Back, 0, h * 0.16, w * 0.075, 24)
+                .Circle(Face.Back, 0, h * 0.16, w * 0.06, 24, faint: true);
+        }
+
+        // The lid, with its screws at the back (and the dryer's lint slot at the front).
+        r.Box(-hw, hw, h - top, h, -hd, zp, "body")
+            .Panel(Face.Top, w * 0.04, faint: true)
+            .Dot(r.On(Face.Top, -hw + w * 0.06, -hd + d * 0.04))
+            .Dot(r.On(Face.Top, hw - w * 0.06, -hd + d * 0.04));
+        if (!washer)
+        {
+            r.Rect(Face.Top, -w * 0.2, w * 0.2, zp - d * 0.12, zp - d * 0.07);
+        }
+
+        // The control panel: the dial's ring of programme marks, a display and four buttons.
+        var (p0, p1) = (h - top - panel, h - top - Gap);
+        var (cx, cy) = (-w * 0.04, (p0 + p1) / 2);
+        var kr = panel * 0.24;
+        r.Box(-hw + Gap, hw - Gap, p0, p1, zb, zp, "body")
+            .Rect(Face.Front, w * 0.1, w * 0.3, p0 + panel * 0.35, p1 - panel * 0.3)
+            .Rect(Face.Front, w * 0.1 + panel * 0.04, w * 0.3 - panel * 0.04, p0 + panel * 0.39, p1 - panel * 0.34, faint: true);
+        for (var k = 0; k < 10; k++)
+        {
+            var a = Math.PI * 1.25 - k * Math.PI * 1.5 / 9;
+            r.Dot(r.On(Face.Front, cx + Math.Cos(a) * panel * 0.4, cy + Math.Sin(a) * panel * 0.4));
+        }
+        if (!washer)
+        {
+            // The label plate: its three rule lines run side to side inside it.
+            var (lx0, lx1) = (-hw + w * 0.06, -hw + w * 0.3);
+            r.Rect(Face.Front, lx0, lx1, p0 + panel * 0.25, p1 - panel * 0.25);
+            foreach (var f in new[] { 0.4, 0.5, 0.6 })
+            {
+                r.Line(r.On(Face.Front, lx0, p0 + panel * f), r.On(Face.Front, lx1, p0 + panel * f), faint: true);
+            }
+        }
+        r.Box(cx - kr, cx + kr, cy - kr, cy + kr, zp, zp + d * 0.03, "metal")
+            .Circle(Face.Front, cx, cy, kr * 0.9, 16)
+            .Circle(Face.Front, cx, cy, kr * 0.55, 16, faint: true)
+            .Line(r.On(Face.Front, cx, cy + kr * 0.55), r.On(Face.Front, cx, cy + kr * 0.9));
+        for (var i = 0; i < 4; i++)
+        {
+            var (bx, by) = (w * (0.36 + i % 2 * 0.07), cy + (i < 2 ? 1 : -1) * panel * 0.15);
+            r.Detail(bx - panel * 0.06, bx + panel * 0.06, by - panel * 0.05, by + panel * 0.05, zp, zp + 0.003, "body");
+        }
+        if (washer)
+        {
+            var (dx0, dx1) = (-hw + w * 0.04, -hw + w * 0.32);
+            r.Box(dx0, dx1, p0 + panel * 0.15, p1 - panel * 0.15, zp, zp + d * 0.01, "body")
+                .Rect(Face.Front, dx0 + w * 0.06, dx1 - w * 0.06, p1 - panel * 0.38, p1 - panel * 0.26);
+        }
+
+        // The door: its bezel, the porthole rim, the glass's edge and the inner drum ring; hinges left, handle right.
+        var (a0, a1) = (kick + h * 0.03, p0 - h * 0.03);
+        var ds = Math.Min(w * 0.78, a1 - a0);
+        var dc = (a0 + a1) / 2;
+        r.Box(-ds / 2, ds / 2, dc - ds / 2, dc + ds / 2, zb, zd, "metal")
+            .Circle(Face.Front, 0, dc, ds * 0.46, 32)
+            .Circle(Face.Front, 0, dc, ds * 0.37, 32)
+            .Circle(Face.Front, 0, dc, ds * 0.3, 32, faint: true);
+        foreach (var f in new[] { -0.3, 0.3 })
+        {
+            r.Detail(-ds / 2 - w * 0.03, -ds / 2, dc + ds * f - ds * 0.06, dc + ds * f + ds * 0.06, zb, zb + (zd - zb) * 0.6, "metal");
+        }
+        r.Box(ds / 2 - w * 0.05, ds / 2 - w * 0.012, dc - ds * 0.12, dc + ds * 0.12, zd, hd, "metal");
+        return r;
+    }
+
     private static List<Part> Bathtub(double w, double d, double h)
     {
         var r = new Rig();
@@ -1430,18 +1792,18 @@ public static class Furniture
     public static bool IsPlainCounter(string catalogId) => catalogId.StartsWith("counter-", StringComparison.Ordinal);
 
     /// <summary>
-    /// The piece this one is a variant of, which it is spaced and finished like: plain counters and the sink counter
-    /// are variants of the sink run, the cooktop island of the island, the corner units of the tall cabinets.
-    /// Any other piece is its own.
+    /// The piece this one is a variant of, which it is spaced and finished like: plain counters, the sink counter and
+    /// the dishwasher (under its stretch of worktop) are variants of the sink run, the cooktop island of the island,
+    /// the corner units of the tall cabinets. Any other piece is its own.
     /// </summary>
     public static string BaseOf(string catalogId) =>
-        IsPlainCounter(catalogId) || catalogId == "sink-counter" ? "kitchen-run"
+        IsPlainCounter(catalogId) || catalogId is "sink-counter" or "dishwasher" ? "kitchen-run"
         : catalogId == "island-cooktop" ? "island"
         : catalogId is "corner-oven-tower" or "corner-pantry" ? catalogId["corner-".Length..]
         : catalogId;
 
-    /// <summary>A piece fitted against the walls of a kitchen: the base run and its variants, tall cabinets and the fridge.</summary>
-    public static bool IsFitted(string catalogId) => BaseOf(catalogId) is "kitchen-run" or "oven-tower" or "pantry" or "fridge";
+    /// <summary>A piece fitted against the walls of a kitchen: the base run and its variants, tall cabinets, the fridge and the range.</summary>
+    public static bool IsFitted(string catalogId) => BaseOf(catalogId) is "kitchen-run" or "oven-tower" or "pantry" or "fridge" or "range";
 
     public static readonly IReadOnlyList<FurnitureDef> All =
     [
@@ -1547,6 +1909,24 @@ public static class Furniture
         new("corner-pantry", "Corner pantry", "Kitchen & bath", 1.16, 1.16, 2.13, true, Placement.Floor, 0, false, 0,
             [new("cabinets", "Cabinets", "sage-lacquer"), new("metal", "Handles", "black-metal")],
             (w, d, h) => Corner(w, d, h, Pantry)),
+        new("dishwasher", "Dishwasher", "Kitchen & bath", 0.6, 0.62, 0.92, true, Placement.Floor, 0, true, 0,
+            [new("body", "Finish", "steel"), new("counter", "Worktop", "marble")],
+            Dishwasher),
+        new("range", "Range", "Kitchen & bath", 0.76, 0.66, 1.12, true, Placement.Floor, 0, false, 0,
+            [new("body", "Finish", "steel"), new("grates", "Grates & knobs", "black-metal")],
+            Range),
+        new("range-hood", "Range hood", "Kitchen & bath", 0.76, 0.5, 0.84, true, Placement.Wall, 1.6, false, 0,
+            [new("body", "Finish", "steel")],
+            RangeHood),
+        new("otr-microwave", "Over-range microwave", "Kitchen & bath", 0.76, 0.4, 0.42, true, Placement.Wall, 1.42, false, 0,
+            [new("body", "Finish", "steel")],
+            OtrMicrowave),
+        new("washer", "Washer", "Kitchen & bath", 0.69, 0.78, 0.99, true, Placement.Floor, 0, false, 0,
+            [new("body", "Cabinet", "enamel-white"), new("metal", "Door & dial", "chrome")],
+            (w, d, h) => FrontLoader(w, d, h, washer: true)),
+        new("dryer", "Dryer", "Kitchen & bath", 0.69, 0.78, 0.99, true, Placement.Floor, 0, false, 0,
+            [new("body", "Cabinet", "enamel-white"), new("metal", "Door & dial", "chrome")],
+            (w, d, h) => FrontLoader(w, d, h, washer: false)),
         new("bathtub", "Bathtub", "Kitchen & bath", 1.7, 0.75, 0.56, true, Placement.Floor, 0, false, 0,
             [new("body", "Tub", "ceramic-white"), new("metal", "Tap", "chrome")],
             Bathtub),

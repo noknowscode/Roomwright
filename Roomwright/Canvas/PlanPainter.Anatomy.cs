@@ -70,7 +70,8 @@ public sealed partial class PlanPainter
     private void DrawItem(SKCanvas c, PlanCamera cam, CanvasTheme t, Item item, FurnitureDef def, Scheme? scheme, Mark mark, bool ghost, bool conflict)
     {
         var parts = PartCache.For(def, item.Width, item.Depth, item.Height);
-        var overhead = def.Placement == Placement.Ceiling;
+        // Hung above the plan's cut (ceiling lights, wall cabinets, a hood): drawn dashed over what stands beneath.
+        var overhead = def.Placement == Placement.Ceiling || item.Elevation >= PlanCutHeight;
         var ink = Graphite(t);
         var fade = MarkFade(cam);
 

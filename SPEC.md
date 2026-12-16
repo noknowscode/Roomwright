@@ -1415,3 +1415,70 @@ Five requests from one session, built in this order with one commit each:
 - The clearance zone of a corner unit lies in front of its square footprint, not in front of its diagonal face.
 - When the unit is not square (w ≠ d), a thin sliver behind the body stays open.
 - An up stair entered from the side keeps its balustrade along the first tread.
+
+# Addendum: common appliances
+
+## Where it stands
+
+- The kitchen library had counters, islands, an oven tower and a fridge, and nothing for the other appliances a remodel plans around: a dishwasher, a freestanding range, a hood, an over-the-range microwave, a washer and a dryer.
+- In the 3D view, small parts standing off to one side of a wide face (the range's knobs on its control rail, the dishwasher's buttons) could sort behind that face and vanish. A carcass face set just behind a door could also paint over the door, hiding its window.
+
+## Architecture Brief
+
+- Six catalogue pieces under Kitchen & bath, all hugging the wall:
+
+  | Id | Size (W × D × H) | Placement | Slots |
+  |---|---|---|---|
+  | `dishwasher` | 0.60 × 0.62 × 0.92 | Floor, surface | Finish (steel), Worktop (marble) |
+  | `range` | 0.76 × 0.66 × 1.12 | Floor | Finish (steel), Grates & knobs (black metal) |
+  | `range-hood` | 0.76 × 0.50 × 0.84 | Wall, 1.60 m | Finish (steel) |
+  | `otr-microwave` | 0.76 × 0.40 × 0.42 | Wall, 1.42 m | Finish (steel) |
+  | `washer`, `dryer` | 0.69 × 0.78 × 0.99 | Floor | Cabinet (white enamel), Door & dial (chrome) |
+
+- The dishwasher is a variant of the run: `BaseOf("dishwasher")` is `kitchen-run`, so it shares the run's clearance, style overrides, fitted status and 15 cm module.
+- The range is fitted. It satisfies the cooktop check and has a 1.0 m oven-door clearance; the washer and dryer have 0.9 m loading clearances.
+- A new `enamel-white` material in the Metal group. Appliances avoid `white-lacquer`, which some styles remap to wood.
+- `Rig.Circle(face, cu, cv, r, n)`: a closed ring of line marks on a face, for burner rings, dials, bezels and portholes. Cylinders stay vertical, so a washer's door is a square bezel carrying round rings.
+- **Plan:** a piece whose elevation reaches the plan's cut height (1.2 m) draws dashed, like ceiling fixtures. This covers the hood, the microwave and wall cabinets.
+- **3D depth order:**
+  - `ModelMesh.FindPartHosts` links each face of a piece to the faces of the same piece it stands wholly in front of, within 8 cm. Pairs where each stands in front of the other are skipped: a concave corner, where neither can hide the other.
+  - `MeshFace.HostLevel` is the longest chain of hosts behind a face, and the mesh lists faces by it.
+  - The painter clamps a face's sort depth to just under its host's own sort depth for that frame, so a button stays after its panel even when the panel moved for the door behind it.
+  - Section cuts reuse faces, so the linker first drops part hosts left from an earlier run.
+- Tests: placement, footprints, the range's burners, cooktop height, knobs and backguard, the dishwasher as a run variant, clearances, the cooktop check, washer against dryer, and `Circle` closure.
+
+## Design Brief
+
+- Same anatomy language as the cabinets: feet or a toe recess, side seams, closed vent slots, buttons and knobs as real boxes with a pointer line and a bezel ring.
+- **Range:** a storage drawer with a pull, then an oven door with a window, inner glass, a door seal, a badge and a bar pull. Above them, a control rail with five knobs, a cooktop with four burners of three sizes under two cast grates, and a backguard with a clock and vents.
+- **Hood:** a canopy with lamps, a control strip and buttons, then a two-part chimney with vents and a wall bracket.
+- **Microwave:** filter plates with louvres, a vent strip, a door with a window and a vertical pull, and a keypad.
+- **Washer and dryer:** a kick belt, a service hatch, a dial with ticks and a display. The washer has a detergent drawer and hose ports; the dryer has a lint slot, an exhaust duct and a label plate. Each door is a chrome bezel with a rim, glass and an inner ring, on two hinges with a handle.
+- Steel, black metal, white enamel and chrome; style changes leave them as they are.
+
+## Interaction Brief
+
+- The appliances sit in the Furnish library under Kitchen & bath. They place, rotate, resize and snap like the counters. The dishwasher clicks into a run in 15 cm steps.
+- A range beside a sink counter clears the "no cooktop" check.
+- No new controls.
+- Runtime verification: an appliance test room, at 2× density in Light and Dark, close up in Walk mode, and on the plan. The Loft sample was checked for regressions from the depth-order change in Overview and close up.
+
+## Implementation Plan
+
+1. `Circle` mark, `enamel-white`, the six builders and definitions, `BaseOf` and `IsFitted`, clearances and the cooktop check; tests.
+2. Plan: dashed pieces above the cut.
+3. 3D: part hosts and host-first ordering in the mesh, host-relative sort depth in the painter.
+4. Verify in the app, document, commit.
+
+## As built
+
+- Parts at default size (solids + marks): dishwasher 118, range 411, hood 53, microwave 127, washer 253, dryer 271.
+- All five range knobs, the dishwasher's six buttons and the whole oven window draw at eye level. The same view on the previous build hid knobs 1 and 4 and the window's top third.
+- Linking costs about 20–40 ms per mesh build in a Debug build for 3,000–5,500 faces, beside 40–80 ms for the existing wall hosts. Meshes rebuild only when the scene changes.
+- Tests: 7 new (236 in all).
+
+## Unresolved Questions
+
+- Washer and dryer doors are square bezels with round rings, since cylinders are vertical only.
+- The hood's default 0.84 m height ends below a 2.8 m ceiling; a taller chimney is a resize away.
+- The preset eye-level camera in the Loft sample stands inside the living-room plant, whose leaf fills the view. This predates the appliances: the previous build shows the same frame.
