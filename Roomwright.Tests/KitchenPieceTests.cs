@@ -54,6 +54,54 @@ public class KitchenPieceTests
     }
 
     [Test]
+    public void The_sink_island_has_its_bowl_toward_the_cook_and_its_tap_behind_it()
+    {
+        var raised = Raised(Furniture.Get("island-sink"));
+        var rim = raised.Where(p => p.Kind == PartKind.Box).MaxBy(p => p.Max.X - p.Min.X)!;
+        var column = raised.Single(p => p.Kind == PartKind.Cylinder && Math.Abs(p.Radius - 0.014) < 1e-9);
+        var spout = raised.Where(p => p.Kind == PartKind.Box && p.Max.Y > rim.Max.Y + 0.2).MaxBy(p => p.Max.Z - p.Min.Z)!;
+
+        Assert.That(rim.Center.Z, Is.LessThan(column.Center.Z), "the bowl is on the working side, -Z");
+        Assert.That(spout.Min.Z, Is.LessThan(column.Center.Z - 0.1), "the spout reaches toward the cook");
+        Assert.That(spout.Min.Z, Is.GreaterThan(rim.Min.Z), "and ends over the bowl");
+    }
+
+    [Test]
+    public void A_sink_island_is_the_kitchens_sink_and_still_wants_a_cooktop()
+    {
+        var sample = SampleProject.Create();
+        var run = sample.Items.Single(i => i.CatalogId == "kitchen-run");
+        var island = sample.Items.Single(i => i.CatalogId == "island");
+        bool Flags(Project p, string key) => Checks.For(p).Any(i => i.Key.StartsWith(key));
+
+        var sinkIsland = sample.ReplaceItem(run with { CatalogId = "counter-240" }).ReplaceItem(island with { CatalogId = "island-sink" });
+        Assert.That(Flags(sinkIsland, "brief:counter:"), Is.False);
+        Assert.That(Flags(sinkIsland, "brief:cooktop:"), Is.True);
+
+        var range = new Item("i-range", "range", new Vec2(run.Position.X + 0.8, run.Position.Y), 0, 0.76, 0.66, 0.92, Fixed: true);
+        Assert.That(Flags(sinkIsland with { Items = sinkIsland.Items.Add(range) }, "brief:cooktop:"), Is.False);
+    }
+
+    [Test]
+    public void Stools_tuck_under_the_islands_overhang_but_chairs_do_not()
+    {
+        var sample = SampleProject.Create();
+        var island = sample.Items.Single(i => i.CatalogId == "island");
+        var at = new Vec2(island.Position.X, island.Position.Y + island.Depth / 2 + 0.21 - 0.15);
+        var stool = new Item("i-stool", "counter-stool", at, 180, 0.42, 0.42, 0.86);
+        var chair = stool with { Id = "i-chair-x", CatalogId = "dining-chair", Depth = 0.5 };
+        IEnumerable<string> Partners(Project p, string id) =>
+            Study.For(p).Overlaps.Where(o => o.A.Id == id || o.B.Id == id).Select(o => o.A.Id == id ? o.B.Id : o.A.Id);
+
+        Assert.That(Partners(sample with { Items = sample.Items.Add(stool) }, stool.Id), Does.Not.Contain(island.Id));
+        Assert.That(Partners(sample with { Items = sample.Items.Add(chair) }, chair.Id), Does.Contain(island.Id));
+        Assert.That(Clearances.For("island-sink"), Is.EqualTo(Clearances.For("island")));
+        Assert.That(Furniture.IsPlainCounter("counter-stool") || Furniture.IsFitted("counter-stool"), Is.False);
+        Assert.That(Clearances.For("counter-stool"), Is.Null);
+        Assert.That(Snapper.ModuleFor("island-sink", UnitSystem.Metres), Is.EqualTo(0.15));
+    }
+
+    [Test]
     public void Variants_are_spaced_and_finished_like_their_base_piece()
     {
         Assert.That(Clearances.For("sink-counter"), Is.EqualTo(Clearances.For("kitchen-run")));
