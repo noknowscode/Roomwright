@@ -42,6 +42,11 @@ public sealed class MeshFace
     /// the two overlap on screen the wall is in front, so the painter draws this face before them.
     /// </summary>
     public MeshFace[]? Behind { get; set; }
+    /// <summary>
+    /// Part of a piece lying wholly on a wall (a picture, a flat TV): every face of it shares <see cref="Hosts"/> and
+    /// draws at their depth, layered by how far it stands off the wall.
+    /// </summary>
+    public bool Layered { get; set; }
 }
 
 /// <summary>Faces for the painter's-algorithm preview, built once per <see cref="RenderScene"/>.</summary>
@@ -254,6 +259,21 @@ public sealed class ModelMesh
         {
             faces.RemoveAt(splits![k].Index);
             faces.InsertRange(splits[k].Index, splits[k].Pieces);
+        }
+
+        // A piece lying wholly on a wall is pulled as one. Pulled face by face, each to the tiles its own extent
+        // covers, a mount spanning two rows of tiles would draw over the frame standing in front of it.
+        foreach (var piece in faces.Where(f => f.Entity >= 0 && scene.Entities[f.Entity].Kind == EntityKind.Item).GroupBy(f => f.Entity))
+        {
+            if (piece.All(f => f.Hosts is not null))
+            {
+                MeshFace[] shared = [.. piece.SelectMany(f => f.Hosts!).Distinct()];
+                foreach (var f in piece)
+                {
+                    f.Hosts = shared;
+                    f.Layered = true;
+                }
+            }
         }
 
         // Trim running across several columns of wall tiles is cut where the columns meet, so each piece is
