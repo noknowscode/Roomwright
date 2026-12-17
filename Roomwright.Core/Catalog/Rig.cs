@@ -46,6 +46,42 @@ public sealed class Rig
         return this;
     }
 
+    /// <summary>
+    /// A moulding along a path in the X/Y plane: on each leg a bar <paramref name="width"/> wide and from
+    /// <paramref name="z0"/> to <paramref name="z1"/> deep, tilted to follow it (<see cref="Part.Roll"/>) and lengthened
+    /// to meet its neighbours at a mitre, the way an arch's trim is joined. A closed path mitres its last leg into its first.
+    /// </summary>
+    public Rig Bead(IReadOnlyList<Vec2> path, bool closed, double width, double z0, double z1, string slot)
+    {
+        var n = path.Count;
+        var legs = closed ? n : n - 1;
+        Vec2? Leg(int i) => closed || (i >= 0 && i < legs) ? path[((i + 1) % n + n) % n] - path[(i % n + n) % n] : null;
+        double Mitre(Vec2 a, Vec2? b)
+        {
+            if (b is not { } other || other.Length < 1e-9)
+            {
+                return 0;
+            }
+            var turn = Math.Acos(Math.Clamp(Vec2.Dot(a, other) / (a.Length * other.Length), -1, 1));
+            return width / 2 * Math.Tan(Math.Min(turn, 2.0) / 2);
+        }
+        for (var i = 0; i < legs; i++)
+        {
+            var d = Leg(i)!.Value;
+            var len = d.Length;
+            if (len < 1e-6)
+            {
+                continue;
+            }
+            var dir = d * (1 / len);
+            var (e0, e1) = (Mitre(d, Leg(i - 1)), Mitre(d, Leg(i + 1)));
+            var c = (path[i] + path[(i + 1) % n]) * 0.5 + dir * ((e1 - e0) / 2);
+            var half = len / 2 + (e0 + e1) / 2;
+            Add(new Part(PartKind.Box, new Vec3(c.X - half, c.Y - width / 2, z0), new Vec3(c.X + half, c.Y + width / 2, z1), slot, Roll: Math.Atan2(dir.Y, dir.X)));
+        }
+        return this;
+    }
+
     /// <summary>A small solid only the preview draws: glides, posts, hinges, beads.</summary>
     public Rig Detail(double x0, double x1, double y0, double y1, double z0, double z1, string slot) => Box(x0, x1, y0, y1, z0, z1, slot, PartFlags.Detail);
 
@@ -99,11 +135,17 @@ public sealed class Rig
     /// <summary>A point given on the last solid as if it weren't turned, turned with it.</summary>
     private Vec3 Place(Vec3 p)
     {
-        if (_last.Turn == 0)
+        if (_last.Turn == 0 && _last.Roll == 0)
         {
             return p;
         }
         var c = _last.Center;
+        if (_last.Roll != 0)
+        {
+            var (rs, rc) = Math.SinCos(_last.Roll);
+            var (rx, ry) = (p.X - c.X, p.Y - c.Y);
+            p = new Vec3(c.X + rx * rc - ry * rs, c.Y + rx * rs + ry * rc, p.Z);
+        }
         var (sin, cos) = Math.SinCos(_last.Turn);
         var (dx, dz) = (p.X - c.X, p.Z - c.Z);
         return new Vec3(c.X + dx * cos - dz * sin, p.Y, c.Z + dx * sin + dz * cos);

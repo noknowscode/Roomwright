@@ -6,12 +6,13 @@ using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
 using Roomwright.Core.Plan;
 using Roomwright.Core.Samples;
+using Roomwright.Core.Scene;
 
 namespace Roomwright.Tests;
 
 public class KitchenPieceTests
 {
-    private static readonly string[] Ids = ["sink-counter", "island-cooktop", "oven-tower", "pantry", "corner-oven-tower", "corner-pantry"];
+    private static readonly string[] Ids = ["sink-counter", "island-cooktop", "oven-tower", "pantry", "corner-oven-tower", "corner-pantry", "corner-pantry-arched"];
 
     private static List<Part> Raised(FurnitureDef def) =>
         def.Build(def.Width, def.Depth, def.Height).Where(p => !p.IsMark && p.Slot == "metal" && p.Min.Y >= def.Height - 1e-6).ToList();
@@ -136,7 +137,8 @@ public class KitchenPieceTests
         Assert.That(Clearances.For("pantry")!.Front, Is.EqualTo(0.9));
         Assert.That(Clearances.For("corner-oven-tower"), Is.EqualTo(Clearances.For("oven-tower")));
         Assert.That(Clearances.For("corner-pantry"), Is.EqualTo(Clearances.For("pantry")));
-        Assert.That(Furniture.IsFitted("corner-oven-tower") && Furniture.IsFitted("corner-pantry"), Is.True);
+        Assert.That(Clearances.For("corner-pantry-arched"), Is.EqualTo(Clearances.For("pantry")));
+        Assert.That(Furniture.IsFitted("corner-oven-tower") && Furniture.IsFitted("corner-pantry") && Furniture.IsFitted("corner-pantry-arched"), Is.True);
 
         var farmhouse = InteriorStyles.Find("farmhouse")!;
         Assert.That(farmhouse.ForSlot("island-cooktop", "cabinets", "sage-lacquer"), Is.EqualTo(farmhouse.ForSlot("island", "cabinets", "sage-lacquer")));
@@ -214,6 +216,7 @@ public class KitchenPieceTests
 
     [TestCase("corner-oven-tower")]
     [TestCase("corner-pantry")]
+    [TestCase("corner-pantry-arched")]
     public void A_corner_unit_puts_its_face_between_the_front_corners_of_its_neighbours(string id)
     {
         var def = Furniture.Get(id);
@@ -234,7 +237,47 @@ public class KitchenPieceTests
         Assert.That(corners.All(c => Math.Abs(c.X) <= w / 2 + 1e-6 && Math.Abs(c.Y) <= d / 2 + 1e-6), Is.True);
 
         // The cabinet behind the face is turned onto the diagonal; the corner behind it is closed by wedges.
-        Assert.That(solids.Count(p => Math.Abs(p.Turn + Math.PI / 4) < 1e-6 || Math.Abs(p.Turn - 3 * Math.PI / 4) < 1e-6), Is.GreaterThan(20));
+        // Every solid but the wedges belongs to it: at 1.16 m the returns are all wedge, their boxes empty.
+        Assert.That(solids.Count(p => Math.Abs(p.Turn + Math.PI / 4) < 1e-6 || Math.Abs(p.Turn - 3 * Math.PI / 4) < 1e-6), Is.EqualTo(solids.Count - 3));
         Assert.That(solids.Count(p => p.Kind == PartKind.Wedge), Is.EqualTo(3));
+    }
+
+    [Test]
+    public void The_arched_corner_pantry_closes_its_doors_in_one_arch()
+    {
+        // The arch is a bead applied to the doors: its legs on the curve are tilted, neither level nor plumb.
+        static List<Part> OnTheCurve(string id)
+        {
+            var def = Furniture.Get(id);
+            return def.Build(def.Width, def.Depth, def.Height)
+                .Where(p => !p.IsMark && Math.Abs(Math.Sin(2 * p.Roll)) > 1e-3)
+                .ToList();
+        }
+        Assert.That(OnTheCurve("corner-pantry"), Is.Empty);
+
+        var arch = OnTheCurve("corner-pantry-arched");
+        Assert.That(arch, Has.Count.GreaterThanOrEqualTo(16), "an arch over each of the pair");
+        // It rises to just under the crown, from a spring line above the door's middle.
+        var h = Furniture.Get("corner-pantry-arched").Height;
+        Assert.That(arch.Max(p => p.Center.Y), Is.InRange(h - 0.2, h - 0.08));
+        Assert.That(arch.Min(p => p.Center.Y), Is.GreaterThan(h / 2));
+    }
+
+    [Test]
+    public void A_tilted_bead_reaches_the_renderer_as_joined_boxes_in_the_face_plane()
+    {
+        var sample = SampleProject.Create();
+        var pantry = new Item("i-arched", "corner-pantry-arched", new Vec2(2, 2), 30, 1.16, 1.16, 2.13);
+        var scene = SceneBuilder.Build(sample with { Items = sample.Items.Add(pantry) });
+        var bead = scene.Prims.OfType<BoxPrim>().Where(b => b.Surface.Slot == "cabinets").ToList();
+
+        Assert.That(bead, Has.Count.GreaterThanOrEqualTo(20));
+        // Each leg lies in the doors' plane, which stands upright: its depth axis is level.
+        Assert.That(bead.All(b => Math.Abs(b.Axes[2].Y) < 1e-9), Is.True);
+        // Round the curve the legs run on into each other: no end face or ink across the moulding.
+        Assert.That(bead.Count(b => b.JoinStart && b.JoinEnd), Is.GreaterThanOrEqualTo(bead.Count / 2));
+        // In plan the legs keep to the cabinet's footprint.
+        var footprint = pantry.Footprint();
+        Assert.That(bead.All(b => Polygon.Contains(footprint, new Vec2(b.Center.X, b.Center.Z))), Is.True);
     }
 }
