@@ -1110,8 +1110,8 @@ public static class Furniture
     }
 
     /// <summary>
-    /// A shelf's stock from <paramref name="x0"/> to <paramref name="x1"/>: storage jars with lids, tins with their
-    /// seams, and boxes with a label, in a run that leaves gaps the way a stocked shelf does.
+    /// A shelf's stock from <paramref name="x0"/> to <paramref name="x1"/>: storage jars with lids, tins with a
+    /// lid seam, and boxes with a label, in a run that leaves gaps the way a stocked shelf does.
     /// </summary>
     private static void Stock(Rig r, double x0, double x1, double y, double room, double z0, double z1, ref int seed)
     {
@@ -1133,14 +1133,14 @@ public static class Furniture
                         return;
                     }
                     var cz = z1 - jr - 0.01;
-                    r.Cyl(x + jr, cz, jr, y, y + jh, "canisters", 14).Ring(y + jh * 0.6, faint: true);
-                    r.Cyl(x + jr, cz, jr * 1.02, y + jh, y + jh + 0.025, "shelves", 14).Ring(y + jh + 0.012, faint: true).TopCenter();
+                    r.Cyl(x + jr, cz, jr, y, y + jh, "canisters", 12).Ring(y + jh * 0.6, faint: true);
+                    r.Cyl(x + jr, cz, jr * 1.02, y + jh, y + jh + 0.025, "shelves", 12).TopCenter();
                     x += 2 * jr + gap;
                     break;
                 }
                 case 1:
                 {
-                    // A tin: rolled seams at foot and lid, and a paper band round it.
+                    // A tin with the rolled seam of its lid.
                     var tr = Math.Min(0.04, Math.Min(depth / 2 - 0.005, (x1 - x) / 2));
                     var th = Math.Min(room - 0.01, 0.1 + 0.05 * Textures.Hash(seed, 3));
                     if (tr < 0.015 || th < 0.04)
@@ -1148,10 +1148,7 @@ public static class Furniture
                         return;
                     }
                     var cz = z1 - tr - 0.01;
-                    r.Cyl(x + tr, cz, tr, y, y + th, "tins", 12)
-                        .Ring(y + 0.006).Ring(y + th - 0.006)
-                        .Ring(y + th * 0.3, faint: true).Ring(y + th * 0.7, faint: true)
-                        .TopRing(0.8, faint: true);
+                    r.Cyl(x + tr, cz, tr, y, y + th, "tins", 12).Ring(y + th - 0.006);
                     x += 2 * tr + gap;
                     break;
                 }
