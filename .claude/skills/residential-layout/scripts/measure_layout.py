@@ -511,6 +511,8 @@ def kitchen(h, r, routes):
         for dw in dws:
             d = min(max(0.0, seg_dist(s[0], *nearest_edge(dw.poly, s[0])) - s[3] / 2) for s in sinks)
             r.add("ok" if d <= 36 * IN + 0.005 else "low", "NKBA 13", f"dishwasher {dw.id} edge {m(d)} from the sink edge; within 36\"", value=round(d, 3))
+            # One finding per dishwasher: a run split into several pieces is still one run at a right angle.
+            tightest = None
             for j in h.items:
                 if j is dw or not (is_fitted(j.cat) or j.cat in ISLANDS) or abs(dot(j.front, dw.front)) > 0.1 or poly_dist(dw.poly, j.poly) > 0.7:
                     continue
@@ -519,6 +521,11 @@ def kitchen(h, r, routes):
                 if max(ahead) <= 0.01:
                     continue
                 stand = max(0.0, min(a for a in ahead if a > -0.01))
+                key = (round(stand, 3), poly_dist(dw.poly, j.poly))
+                if tightest is None or key < tightest[0]:
+                    tightest = (key, stand, j)
+            if tightest is not None:
+                _, stand, j = tightest
                 r.add("ok" if stand >= 21 * IN - 0.005 else "low", "NKBA 13", f"dishwasher {dw.id} door is {m(stand)} from the face of {who(j)} at a right angle; 21\" of standing space", value=round(stand, 3))
 
     # NKBA 20: no cooking surface under a window.
