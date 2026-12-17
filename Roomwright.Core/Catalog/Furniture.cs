@@ -2165,6 +2165,9 @@ public static class Furniture
     /// <summary>A piece fitted against the walls of a kitchen: the base run and its variants, tall cabinets, the fridge and the range.</summary>
     public static bool IsFitted(string catalogId) => BaseOf(catalogId) is "kitchen-run" or "oven-tower" or "pantry" or "fridge" or "range";
 
+    /// <summary>A piece that runs along the walls and turns a corner as one run: the fitted kitchen pieces and pantry shelving.</summary>
+    public static bool RunsAlongWalls(string catalogId) => IsFitted(catalogId) || catalogId == "pantry-shelves";
+
     public static readonly IReadOnlyList<FurnitureDef> All =
     [
         new("sofa", "Sofa", "Seating", 2.2, 0.92, 0.82, true, Placement.Floor, 0, false, 0,

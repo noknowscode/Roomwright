@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using Roomwright.Core.Analysis;
 using Roomwright.Core.Catalog;
+using Roomwright.Core.Editing;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
 using Roomwright.Core.Plan;
@@ -100,5 +101,20 @@ public class SinkAndShelvesTests
             Assert.That(solids.Any(p => p.Slot is "canisters" or "tins" or "stock" && Math.Abs(p.Min.Y - y) < 1e-3), Is.True, $"stock on the shelf at {y}");
         }
         Assert.That(solids.Count(p => p.Slot == "basket" && p.Max.Y < levels[0]), Is.EqualTo(4), "a basket and its rim under the first shelf of each bay");
+    }
+
+    [Test]
+    public void Pantry_shelves_that_turn_a_corner_do_not_block_their_own_reach()
+    {
+        // A 2 × 2 m pantry with a door on its south wall: shelves along the north wall, and a second run down the east
+        // wall butted against their front.
+        var p = Edits.AddRoomRectangle(SampleProject.CreateBlank("Test"), new Vec2(0, 0), new Vec2(2, 2));
+        var south = p.Walls.Single(w => Math.Abs(w.A.Y) < 1e-6 && Math.Abs(w.B.Y) < 1e-6);
+        p = Edits.AddOpening(p, new Opening("d", south.Id, OpeningKind.Door, 0.6, 0.8, 2.0, 0));
+        var t = p.Walls.Max(w => w.Thickness) / 2;
+        p = Edits.AddItem(p, new Item("north", "pantry-shelves", new Vec2(1, 2 - t - 0.2), 180, 2 - 2 * t, 0.4, 2.3));
+        p = Edits.AddItem(p, new Item("east", "pantry-shelves", new Vec2(2 - t - 0.2, (2 - t - 0.4 + 0.6) / 2), 90, 2 - t - 0.4 - 0.6, 0.4, 2.3));
+        var issues = Checks.For(p).Where(i => i.Related.Contains("north") || i.Related.Contains("east")).Select(i => i.Key).ToList();
+        Assert.That(issues, Is.Empty);
     }
 }
