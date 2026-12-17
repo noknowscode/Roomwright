@@ -1505,6 +1505,7 @@ Five requests from one session, built in this order with one commit each:
 - The island's clearance lists `counter-stool` as a companion: stools tucked under the overhang are not overlaps, as chairs at a table are not.
 - Checks: a sink island counts as the kitchen's sink. "No cooktop" fires for any kitchen with a sink and no cooktop (sink run, cooktop island or range).
 - Stools count toward the brief's dining seats, one each, as dining chairs do: a household that eats at the island or a peninsula sits on them. (First built so that only chairs counted; changed when a remodel put its dining at a counter-height peninsula.)
+- A stool is a companion of the dining table, as a chair is: at a counter-height table the stools stand in its pull-out, so Study raises no "tight chair pull-out" for them.
 
 ## Design Brief
 

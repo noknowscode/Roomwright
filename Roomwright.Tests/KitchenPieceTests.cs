@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using Roomwright.Core.Analysis;
 using Roomwright.Core.Catalog;
+using Roomwright.Core.Editing;
 using Roomwright.Core.Geometry;
 using Roomwright.Core.Model;
 using Roomwright.Core.Plan;
@@ -112,6 +113,18 @@ public class KitchenPieceTests
         var stools = Enumerable.Range(0, 4).Select(k =>
             new Item($"i-stool-{k}", "counter-stool", new Vec2(island.Position.X - 0.75 + 0.5 * k, island.Position.Y + island.Depth / 2 + 0.06), 180, 0.42, 0.42, 0.86));
         Assert.That(Checks.For(bare with { Items = bare.Items.AddRange(stools) }).Any(i => i.Key == "brief:dining"), Is.False, "4 stools seat 4");
+    }
+
+    [Test]
+    public void Stools_at_a_counter_height_table_are_its_seats_not_in_its_way()
+    {
+        var p = Edits.AddRoomRectangle(SampleProject.CreateBlank("Test"), new Vec2(0, 0), new Vec2(4, 3));
+        p = Edits.AddItem(p, new Item("i-table", "dining-table", new Vec2(2, 1.5), 0, 1.4, 0.84, 0.92));
+        foreach (var (x, y, rot) in new[] { (1.65, 0.86, 0.0), (2.35, 0.86, 0.0), (1.65, 2.14, 180.0), (2.35, 2.14, 180.0) })
+        {
+            p = Edits.AddItem(p, new Item($"i-stool-{x}-{y}", "counter-stool", new Vec2(x, y), rot, 0.42, 0.42, 0.86));
+        }
+        Assert.That(Checks.For(p).Where(i => i.Key.StartsWith("clear:") && i.Key.Contains("i-table")), Is.Empty);
     }
 
     [Test]
