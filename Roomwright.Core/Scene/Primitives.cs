@@ -144,6 +144,12 @@ public sealed class PrismPrim : Prim
     private readonly double[] _nz;
     private readonly double[] _d;
 
+    /// <summary>
+    /// The underside and the steps up to the next slice are hidden behind trim (the wall strips over an arch, under
+    /// its lining): the preview draws neither, so a face it can't sort against the trim never shows through.
+    /// </summary>
+    public bool UndersideHidden;
+
     public PrismPrim(Vec2[] polygonCcw, double y0, double y1)
     {
         Polygon = polygonCcw;

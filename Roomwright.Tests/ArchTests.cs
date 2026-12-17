@@ -89,6 +89,7 @@ public class ArchTests
             var lowest = Math.Min(arch.SoffitAt(x0), arch.SoffitAt(x1));
             Assert.That(prim.Y0, Is.GreaterThanOrEqualTo(Math.Max(arch.SoffitAt(x0), arch.SoffitAt(x1)) - 1e-9), $"strip {x0:F3}–{x1:F3} hangs into the arch");
             Assert.That(prim.Y0 - lowest, Is.LessThanOrEqualTo(Fabric.ArchStep + 1e-9), $"strip {x0:F3}–{x1:F3} steps more than the trim covers");
+            Assert.That(prim.UndersideHidden, Is.True, $"strip {x0:F3}–{x1:F3} would draw its underside behind the lining");
             covered += x1 - x0;
         }
         Assert.That(covered, Is.EqualTo(o.Width).Within(1e-6), "strips span the opening");

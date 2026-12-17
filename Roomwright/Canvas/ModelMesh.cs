@@ -904,7 +904,7 @@ public sealed class ModelMesh
                 Marks = topMarks?.ToArray(),
             });
         }
-        if (lifted && joins is not { BottomHidden: true })
+        if (lifted && joins is not { BottomHidden: true } && !p.UndersideHidden)
         {
             var bottom = poly.Reverse().Select(v => new Vec3(v.X, p.Y0, v.Y)).ToArray();
             var bottomNeighbors = new EdgeNeighbor[n];
@@ -962,7 +962,7 @@ public sealed class ModelMesh
             var y0Side = joins is { } jb && jb.Base[i] > p.Y0 ? jb.Base[i] : p.Y0;
             // Covered from a height to the top by a wall slice beside it: the side stops there.
             var y1Side = joins is { } jc && jc.CoverFrom[i] < p.Y1 ? jc.CoverFrom[i] : p.Y1;
-            if (y1Side <= y0Side + 1e-4)
+            if (y1Side <= y0Side + 1e-4 || p.UndersideHidden && y1Side < p.Y1)
             {
                 continue;
             }

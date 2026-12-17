@@ -221,9 +221,9 @@ public static class SceneBuilder
                         var a = Math.Max(s0, start + xs[k]);
                         var b = Math.Min(s1, start + xs[k + 1]);
                         var bottom = xs[k] <= arch.CenterX && xs[k + 1] >= arch.CenterX ? arch.Crown : Math.Max(arch.SoffitAt(xs[k]), arch.SoffitAt(xs[k + 1]));
-                        if (b - a > 1e-4 && bottom < w.Height - 0.005)
+                        if (b - a > 1e-4 && bottom < w.Height - 0.005 && Cut(WallFootprints.Slice(w, quad, a, b), bottom, w.Height, WallSurface()) is { } strip)
                         {
-                            Cut(WallFootprints.Slice(w, quad, a, b), bottom, w.Height, WallSurface());
+                            strip.UndersideHidden = true;
                         }
                     }
                 }
@@ -253,13 +253,8 @@ public static class SceneBuilder
             fabric.Skirting(r, w => EntityOf(EntityKind.Wall, w.Id), standing);
         }
 
-        void Cut(Vec2[] polygon, double y0, double y1, Surface surface)
-        {
-            if (y0 < cap)
-            {
-                AddPrism(prims, polygon, y0, Math.Min(y1, cap), surface);
-            }
-        }
+        PrismPrim? Cut(Vec2[] polygon, double y0, double y1, Surface surface) =>
+            y0 < cap ? AddPrism(prims, polygon, y0, Math.Min(y1, cap), surface) : null;
 
         void AddOpening(OpeningShape os, double s0, double s1)
         {
