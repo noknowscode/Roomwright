@@ -276,11 +276,33 @@ public sealed class Study
                 var a = item.LocalToPlan(la);
                 var b = item.LocalToPlan(lb);
                 var normal = ln.Rotate(item.RotationRadians);
+                if (c.Allows("banquette") && BenchAlong(a, b, normal))
+                {
+                    continue;
+                }
                 var (available, blocker) = Measure(item, c, a, b, normal, depth);
                 result.Add(new ZoneStudy(item, name, a, b, normal, depth, available, c.Purpose, blocker, optional));
             }
         }
         return result;
+    }
+
+    /// <summary>
+    /// Whether a banquette runs along at least half of the face from <paramref name="a"/> to <paramref name="b"/>, its seat
+    /// within 10 cm of it: diners slide in along the bench, so that side needs no room to pull a chair out.
+    /// </summary>
+    private bool BenchAlong(Vec2 a, Vec2 b, Vec2 normal)
+    {
+        var length = (b - a).Length;
+        var along = (b - a) / length;
+        Vec2[] strip = [a, b, b + normal * 0.1, a + normal * 0.1];
+        return Obstacles.Any(o => o.CatalogId == "banquette" && Polygon.ConvexOverlap(strip, o.Shape) && Covered(o.Shape) >= length / 2);
+
+        double Covered(Vec2[] shape)
+        {
+            var t = shape.Select(v => Vec2.Dot(v - a, along)).ToList();
+            return Math.Min(length, t.Max()) - Math.Max(0, t.Min());
+        }
     }
 
     /// <summary>How deep the zone off a face stays clear, up to <paramref name="depth"/>, and what stops it.</summary>
