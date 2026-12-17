@@ -23,6 +23,7 @@ IN = 0.0254
 GRID = 0.1          # route grid, metres
 BODY = 0.2          # half a person's width, kept clear of walls and furniture on routes
 
+# Movable seats: aisle checks look past them. A banquette is built in, so it blocks an aisle like a cabinet.
 SEATING = {"sofa", "armchair", "dining-chair", "counter-stool", "office-chair", "pouf"}
 CHAIRS = {"dining-chair", "counter-stool"}
 ISLANDS = {"island", "island-cooktop", "island-sink"}

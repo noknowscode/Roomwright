@@ -27,8 +27,9 @@ public static class Clearances
     {
         ["sofa"] = new(0.35, "knee room"),
         ["armchair"] = new(0.35, "knee room"),
-        // Chairs pull out from the long sides; the ends are judged as circulation, like every walkway.
-        ["dining-table"] = new(0.9, "chair pull-out", Back: 0.9, Companions: ["dining-chair", "office-chair"]),
+        // Chairs pull out from the long sides; the ends are judged as circulation, like every walkway. A banquette
+        // stands in the pull-out on its side: diners slide in along it.
+        ["dining-table"] = new(0.9, "chair pull-out", Back: 0.9, Companions: ["dining-chair", "office-chair", "banquette"]),
         ["desk"] = new(0.9, "chair", Companions: ["office-chair", "dining-chair"]),
         ["tv-console"] = new(0.6, "access"),
         ["sideboard"] = new(0.7, "doors and drawers"),

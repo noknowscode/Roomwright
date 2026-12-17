@@ -363,6 +363,66 @@ public static class Furniture
         return r;
     }
 
+    /// <summary>The width a banquette gives each diner: 60 cm, as for a sofa's seat.</summary>
+    public const double BenchSeatWidth = 0.6;
+
+    /// <summary>How many people sit at a banquette of width <paramref name="width"/>: one per 60 cm, at least one.</summary>
+    public static int BanquetteSeats(double width) => Math.Max(1, (int)Math.Floor(width / BenchSeatWidth + 1e-6));
+
+    /// <summary>
+    /// A built-in banquette, back to the wall: a plinth set back under a base panelled on its front and ends, a seat cushion per diner
+    /// with piping and top-stitching, a panelled back against the wall, and a back cushion per diner on it.
+    /// </summary>
+    private static List<Part> Banquette(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var toe = Math.Min(0.08, h * 0.09);
+        var seatTop = Math.Min(0.47, h * 0.55);
+        var cushion = Math.Min(0.08, seatTop * 0.17);
+        var baseTop = seatTop - cushion;
+        var back = Math.Min(0.06, d * 0.12);
+        var lean = Math.Min(0.09, d * 0.17);
+        var seats = BanquetteSeats(w);
+        var sw = w / seats;
+
+        // The plinth and its floor seal, then the base with a raised panel per diner and a lip under the cushion.
+        r.Box(-hw, hw, 0, toe, -hd, hd - 0.05, "body");
+        r.Box(-hw, hw, 0, 0.006, hd - 0.05, hd - 0.045, "body", PartFlags.Detail);
+        r.Box(-hw, hw, toe, baseTop, -hd, hd, "body").Belt(baseTop - 0.02, faint: true)
+            .Panel(Face.Left, 0.05).Panel(Face.Right, 0.05);
+        for (var i = 0; i < seats; i++)
+        {
+            var x0 = -hw + i * sw;
+            r.Rect(Face.Front, x0 + 0.05, x0 + sw - 0.05, toe + 0.05, baseTop - 0.06)
+                .Rect(Face.Front, x0 + 0.065, x0 + sw - 0.065, toe + 0.065, baseTop - 0.075, faint: true);
+        }
+
+        // The back against the wall: a capping rail along its top, and a panel per diner above the cushions.
+        r.Box(-hw, hw, baseTop, h - 0.03, -hd, -hd + back, "body");
+        r.Box(-hw, hw, h - 0.03, h, -hd, -hd + back + 0.015, "body").Belt(h - 0.015, faint: true);
+
+        // A seat and a back cushion per diner: piping round the seat, a channel and two buttons on the back.
+        var backTop = Math.Min(h - 0.1, seatTop + 0.42);
+        for (var i = 0; i < seats; i++)
+        {
+            var x0 = -hw + i * sw + 0.004;
+            var x1 = x0 + sw - 0.008;
+            var cx = (x0 + x1) / 2;
+            r.Box(x0, x1, baseTop, seatTop, -hd + back, hd - 0.01, "fabric")
+                .Belt((baseTop + seatTop) / 2)
+                .Panel(Face.Top, 0.035, faint: true);
+            r.Box(x0, x1, seatTop, backTop, -hd + back, -hd + back + lean, "fabric")
+                .Belt(backTop - 0.02, faint: true)
+                .Across(Face.Front, [seatTop + (backTop - seatTop) * 0.55], faint: true)
+                .Dot(r.On(Face.Front, cx - sw * 0.2, seatTop + (backTop - seatTop) * 0.55))
+                .Dot(r.On(Face.Front, cx + sw * 0.2, seatTop + (backTop - seatTop) * 0.55));
+            r.Box(x0, x1, backTop, h - 0.03, -hd + back - 0.002, -hd + back + 0.002, "body", PartFlags.Detail)
+                .Panel(Face.Front, 0.035, faint: true);
+        }
+        return r;
+    }
+
     private static List<Part> DiningChair(double w, double d, double h)
     {
         var r = new Rig();
@@ -1898,6 +1958,9 @@ public static class Furniture
         new("office-chair", "Task chair", "Seating", 0.62, 0.62, 0.98, false, Placement.Floor, 0, false, 0,
             [new("seat", "Upholstery", "wool-charcoal"), new("frame", "Frame", "black-metal")],
             TaskChair),
+        new("banquette", "Banquette", "Seating", 1.5, 0.55, 0.9, true, Placement.Floor, 0, false, 0,
+            [new("body", "Body", "sage-lacquer"), new("fabric", "Cushions", "wool-charcoal")],
+            Banquette),
         new("pouf", "Pouf", "Seating", 0.55, 0.55, 0.42, false, Placement.Floor, 0, false, 0,
             [new("fabric", "Upholstery", "velvet-rust")],
             Pouf),
