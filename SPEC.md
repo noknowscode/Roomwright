@@ -1551,11 +1551,11 @@ Five requests from one session, built in this order with one commit each:
   - `BoxPrim` gains `JoinStart` and `JoinEnd`: a box that chains on at an end draws no end face and no ink across the joint, so a band of boxes reads as one curve.
   - The preview mesh learns that a wall slice's side can be covered from a height up to its top. The side is drawn only below the cover, and the edge beside it is drawn only there. This also removes the line that ran from a door's head to the ceiling.
 - **Banquette.** `banquette`, Seating, 1.5 × 0.55 × 0.9, back to the wall.
-  - Study and Checks count one dining seat per 60 cm of its width (`Standards.SeatWidth`).
+  - Study and Checks count one dining seat per 60 cm of its width (`Furniture.BanquetteSeats`, the same 60 cm as a sofa seat).
   - The dining table's clearance lists it as a companion, so a table pushed against it isn't an overlap.
 - **Farmhouse sink.** `farmhouse-sink`, Kitchen & bath, 0.9 × 0.62 × 0.92. `BaseOf` maps it to `kitchen-run`, so it fits, snaps, resizes and needs a work aisle like the sink counter. The brief's "no sink" check counts it.
 - **Pantry shelves.** `pantry-shelves`, Storage, 1.2 × 0.4 × 2.3. Its clearance is 60 cm of reach, like a bookcase.
-- The residential-layout skill's `measure_layout.py` learns all three: the farmhouse sink is a sink centre, the banquette is seating, and the shelves are a tall unit.
+- The residential-layout skill's `measure_layout.py` learns all three: the farmhouse sink is a sink centre, the banquette is built-in seating, and the shelves are a tall unit.
 
 ## Design Brief
 
@@ -1578,8 +1578,19 @@ Five requests from one session, built in this order with one commit each:
 4. The skill's measure script.
 5. Verify in the app, document, commit.
 
+## As built
+
+- The seat count lives in the catalogue (`Furniture.BanquetteSeats`, one per `BenchSeatWidth` of 60 cm), because the builder draws one cushion channel per seat and Study reads the same number.
+- `measure_layout.py` keeps the banquette out of its movable seats: it is fixed, so an aisle past it is measured like an aisle past a cabinet.
+- The wall strips over an arch mark their underside as hidden (`PrismPrim.UndersideHidden`). The preview skips the underside and the short steps between strips, which lie within millimetres of the lining and could sort in front of it as hatching near the crown.
+- Shelving runs along walls like a fitted kitchen (`Furniture.RunsAlongWalls`), so two runs of pantry shelves meeting at a corner don't block each other's reach.
+- The farmhouse bowl is hollow: four walls and a floor, with the worktop in three pieces round it. Under the bowl is a sink base with a pair of doors.
+- Parts at default size (solids + marks): banquette 73, farmhouse sink 151, pantry shelves 647. The shelves are the heaviest piece in the catalogue, so their jars and tins carry one ring each.
+- Tests: 15 new (255 in all).
+
 ## Unresolved Questions
 
 - A corner banquette is two straight ones meeting at the corner; there's no L-shaped piece.
 - Windows stay square-headed.
 - Sunlight through an exterior arched door is still cast as a rectangle in the 3D preview.
+- In the 3D preview, seen straight on and zoomed in, a few short ink marks can show on an arch's soffit, where the far architrave and the lining sort against each other. The render is clean.
