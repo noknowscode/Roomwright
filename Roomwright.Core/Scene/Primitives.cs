@@ -254,6 +254,12 @@ public sealed class BoxPrim : Prim
     public Vec3[] Axes { get; }
     public Vec3 Half { get; }
 
+    /// <summary>The box carries on into the next one of a chain at its −U end (an arch band): no end face, no ink across the joint.</summary>
+    public bool JoinStart;
+
+    /// <summary>The box carries on into the next one of a chain at its +U end.</summary>
+    public bool JoinEnd;
+
     public BoxPrim(Vec3 center, Vec3 axisU, Vec3 axisV, Vec3 half)
     {
         var u = axisU.Normalized();

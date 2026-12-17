@@ -244,6 +244,17 @@ public sealed partial class PlanPainter : IDisposable
             Fill(c, Scratch(column, cam), t.Background);
             Line(c, cam.ToScreen(At(s0, -half)), cam.ToScreen(At(s0, half)), ink, 1.5f);
             Line(c, cam.ToScreen(At(s1, -half)), cam.ToScreen(At(s1, half)), ink, 1.5f);
+            if (o.Head != OpeningHead.Square && o.Kind != OpeningKind.Window)
+            {
+                // An arch overhead: dashed lines across the opening on both faces, the usual mark for a head above the cut.
+                _stroke.PathEffect = _dash;
+                var thin = CanvasTheme.WithAlpha(t.OnSurfaceVariant, 0.9);
+                foreach (var across in new[] { -half, half })
+                {
+                    Line(c, cam.ToScreen(At(s0, across)), cam.ToScreen(At(s1, across)), thin, 1);
+                }
+                _stroke.PathEffect = null;
+            }
             if (o.Kind == OpeningKind.Door)
             {
                 var door = DoorGeometry.Of(w, o);
