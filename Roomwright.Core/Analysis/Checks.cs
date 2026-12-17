@@ -151,7 +151,7 @@ public static class Checks
         foreach (var room in rooms.Where(r => r.Info.Uses.HasFlag(RoomUses.Kitchen)))
         {
             bool Has(Func<string, bool> match) => items.Any(i => match(i.CatalogId) && Polygon.Contains(room.Polygon, i.Position));
-            static bool Sink(string id) => id is "kitchen-run" or "sink-counter" or "island-sink";
+            static bool Sink(string id) => id is "kitchen-run" or "sink-counter" or "farmhouse-sink" or "island-sink";
             static bool Cooktop(string id) => id is "kitchen-run" or "island-cooktop" or "range";
             if (!Has(Sink))
             {

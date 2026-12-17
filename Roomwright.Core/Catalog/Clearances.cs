@@ -34,6 +34,7 @@ public static class Clearances
         ["tv-console"] = new(0.6, "access"),
         ["sideboard"] = new(0.7, "doors and drawers"),
         ["bookcase"] = new(0.6, "reach"),
+        ["pantry-shelves"] = new(0.6, "reach"),
         ["wardrobe"] = new(0.9, "doors and dressing"),
         ["bed"] = new(0.6, "getting in", Sides: 0.6, SideStart: 0.45, Companions: ["nightstand"]),
         ["kitchen-run"] = new(1.0, "work aisle"),
