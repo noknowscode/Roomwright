@@ -93,11 +93,17 @@ public static class Checks
 
         if (b.DiningSeats > 0)
         {
-            var chairs = items.Count(i => i.CatalogId == "dining-chair");
-            if (chairs < b.DiningSeats)
+            // A dining chair seats one; a banquette one per 60 cm.
+            var seats = items.Sum(i => i.CatalogId switch
+            {
+                "dining-chair" => 1,
+                "banquette" => Furniture.BanquetteSeats(i.Width),
+                _ => 0,
+            });
+            if (seats < b.DiningSeats)
             {
                 issues.Add(new("brief:dining", Severity.Fix, CheckGroup.Brief, "Not enough dining seats",
-                    $"{chairs} of {b.DiningSeats}", items.FirstOrDefault(i => i.CatalogId == "dining-table")?.Position ?? LabelOf(RoomUses.Dining), []));
+                    $"{seats} of {b.DiningSeats}", items.FirstOrDefault(i => i.CatalogId == "dining-table")?.Position ?? LabelOf(RoomUses.Dining), []));
             }
         }
         if (b.Desks > 0)
@@ -145,7 +151,7 @@ public static class Checks
         foreach (var room in rooms.Where(r => r.Info.Uses.HasFlag(RoomUses.Kitchen)))
         {
             bool Has(Func<string, bool> match) => items.Any(i => match(i.CatalogId) && Polygon.Contains(room.Polygon, i.Position));
-            static bool Sink(string id) => id is "kitchen-run" or "sink-counter" or "island-sink";
+            static bool Sink(string id) => id is "kitchen-run" or "sink-counter" or "farmhouse-sink" or "island-sink";
             static bool Cooktop(string id) => id is "kitchen-run" or "island-cooktop" or "range";
             if (!Has(Sink))
             {

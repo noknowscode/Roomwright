@@ -115,9 +115,18 @@ public enum DoorType
     Bifold,
 }
 
+/// <summary>The top of a door or passage: square, a shallow segmental arch, or a round (semicircular) arch.</summary>
+public enum OpeningHead
+{
+    Square,
+    Segmental,
+    Round,
+}
+
 /// <summary>
 /// A door, window or open passage cut into a wall. <see cref="Offset"/> is the distance from the
-/// wall's A end to the opening's centre.
+/// wall's A end to the opening's centre. <see cref="Height"/> runs from the sill to the top of the head,
+/// the crown of an arch.
 /// </summary>
 public sealed record Opening(
     string Id,
@@ -129,7 +138,8 @@ public sealed record Opening(
     double Sill,
     bool SwingToNormalSide = false,
     bool HingeAtEnd = false,
-    DoorType DoorType = DoorType.Hinged)
+    DoorType DoorType = DoorType.Hinged,
+    OpeningHead Head = OpeningHead.Square)
 {
     public static Opening CreateDefault(OpeningKind kind, string wallId, double offset) => kind switch
     {
@@ -145,10 +155,10 @@ public sealed record Opening(
             DoorType.French => "French doors",
             DoorType.Sliding => "Sliding door",
             DoorType.Bifold => "Bifold door",
-            _ => "Door",
+            _ => Head == OpeningHead.Square ? "Door" : "Arched door",
         },
         OpeningKind.Window => "Window",
-        _ => "Passage",
+        _ => Head == OpeningHead.Square ? "Passage" : "Archway",
     };
 }
 

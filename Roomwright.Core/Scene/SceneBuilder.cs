@@ -209,7 +209,25 @@ public static class SceneBuilder
                     Cut(column, 0, Math.Min(under, w.Height), WallSurface());
                 }
                 var head = o.Sill + o.Height;
-                if (head < w.Height - 0.005)
+                if (ArchShape.Of(o) is { } arch)
+                {
+                    // Over an arch the wall comes down in strips that follow the curve. Each stops at the higher
+                    // end of its stretch of the curve, so none hangs into the opening; the arched lining and
+                    // architraves cover the steps.
+                    var start = o.Offset - o.Width / 2;
+                    var xs = arch.Angles(Fabric.ArchStep).Select(a => arch.At(a).X).ToArray();
+                    for (var k = 0; k + 1 < xs.Length; k++)
+                    {
+                        var a = Math.Max(s0, start + xs[k]);
+                        var b = Math.Min(s1, start + xs[k + 1]);
+                        var bottom = xs[k] <= arch.CenterX && xs[k + 1] >= arch.CenterX ? arch.Crown : Math.Max(arch.SoffitAt(xs[k]), arch.SoffitAt(xs[k + 1]));
+                        if (b - a > 1e-4 && bottom < w.Height - 0.005 && Cut(WallFootprints.Slice(w, quad, a, b), bottom, w.Height, WallSurface()) is { } strip)
+                        {
+                            strip.UndersideHidden = true;
+                        }
+                    }
+                }
+                else if (head < w.Height - 0.005)
                 {
                     Cut(column, head, w.Height, WallSurface());
                 }
@@ -235,13 +253,8 @@ public static class SceneBuilder
             fabric.Skirting(r, w => EntityOf(EntityKind.Wall, w.Id), standing);
         }
 
-        void Cut(Vec2[] polygon, double y0, double y1, Surface surface)
-        {
-            if (y0 < cap)
-            {
-                AddPrism(prims, polygon, y0, Math.Min(y1, cap), surface);
-            }
-        }
+        PrismPrim? Cut(Vec2[] polygon, double y0, double y1, Surface surface) =>
+            y0 < cap ? AddPrism(prims, polygon, y0, Math.Min(y1, cap), surface) : null;
 
         void AddOpening(OpeningShape os, double s0, double s1)
         {

@@ -22,6 +22,9 @@ internal sealed class Fabric
     private const double PlinthHeight = 0.1;
     private const double LeafThickness = 0.04;
 
+    /// <summary>The longest step along an arch: wall strips and the boxes of its trim follow the curve this finely.</summary>
+    public const double ArchStep = 0.03;
+
     private readonly List<Prim> _prims;
     private readonly PlanModel _plan;
 
@@ -63,6 +66,47 @@ internal sealed class Fabric
         var box = new BoxPrim(center, along, up, half) { Surface = surface };
         _prims.Add(box);
         return box;
+    }
+
+    /// <summary>
+    /// A band along an arch, concentric with it from <paramref name="r0"/> to <paramref name="r1"/> outside its soffit
+    /// (negative is inside), between two angles: short boxes joined end to end. <paramref name="place"/> maps the arch's
+    /// frame (x across the opening, y up) into the world; <paramref name="across"/> is the band's third axis and
+    /// <paramref name="half"/> its half-thickness along it. Returns each box with the angles it spans.
+    /// </summary>
+    private List<(BoxPrim Box, double From, double To)> ArcBand(ArchShape arch, double from, double to, double r0, double r1, Func<double, double, Vec3> place, double half, Surface surface)
+    {
+        var rm = (r0 + r1) / 2;
+        var n = Math.Max(1, (int)Math.Ceiling(Math.Abs(to - from) * (arch.Radius + Math.Max(r0, r1)) / ArchStep));
+        var step = (to - from) / n;
+        var boxes = new List<(BoxPrim?, double, double)>();
+        for (var i = 0; i < n; i++)
+        {
+            var fa = from + step * i;
+            var fb = fa + step;
+            var (xa, ya) = arch.At(fa, rm);
+            var (xb, yb) = arch.At(fb, rm);
+            var pa = place(xa, ya);
+            var pb = place(xb, yb);
+            var fm = (fa + fb) / 2;
+            var (xm, ym) = arch.At(fm, rm);
+            var radial = place(xm + Math.Cos(fm), ym + Math.Sin(fm)) - place(xm, ym);
+            // Long enough that neighbours meet on the outer edge too.
+            var halfLength = (pb - pa).Length / 2 + Math.Abs(r1 - r0) / 2 * Math.Tan(Math.Abs(step) / 2);
+            boxes.Add((Box((pa + pb) * 0.5, pb - pa, radial, new Vec3(halfLength, Math.Abs(r1 - r0) / 2, half), surface), fa, fb));
+        }
+        var result = new List<(BoxPrim, double, double)>();
+        for (var i = 0; i < boxes.Count; i++)
+        {
+            if (boxes[i].Item1 is not { } box)
+            {
+                continue;
+            }
+            box.JoinStart = i > 0 && boxes[i - 1].Item1 is not null;
+            box.JoinEnd = i < boxes.Count - 1 && boxes[i + 1].Item1 is not null;
+            result.Add((box, boxes[i].Item2, boxes[i].Item3));
+        }
+        return result;
     }
 
     /// <summary>A line on a solid's surface, clipped to the cap so a cut wall's trim keeps no floating marks.</summary>
@@ -454,20 +498,41 @@ internal sealed class Fabric
         var trim = Solid(TrimMaterial, entity);
         var isDoor = o.Kind == OpeningKind.Door;
         var swing = o.SwingToNormalSide ? 1 : -1;
+        // An arched head: the jambs stop at the springing and the head's trim follows the curve.
+        var arch = ArchShape.Of(o);
+        var start = o.Offset - o.Width / 2;
+        var spring = arch is null ? top : Math.Min(top, arch.Spring);
+        var (arcFrom, arcTo) = arch is null ? (0.0, 0.0) : (Math.PI - arch.StartAngle, arch.StartAngle);
+        Func<double, double, Vec3> OnWall(double n) => (x, y) => ax.At(start + x, n, y);
 
         // The lining, flush with both faces.
-        Prism(ax.Rect(s0, s0 + LiningThickness, -hn, hn), bottom, top, trim);
-        Prism(ax.Rect(s1 - LiningThickness, s1, -hn, hn), bottom, top, trim);
-        Prism(ax.Rect(s0, s1, -hn, hn), top - LiningThickness, top, trim);
+        Prism(ax.Rect(s0, s0 + LiningThickness, -hn, hn), bottom, spring, trim);
+        Prism(ax.Rect(s1 - LiningThickness, s1, -hn, hn), bottom, spring, trim);
+        if (arch is null)
+        {
+            Prism(ax.Rect(s0, s1, -hn, hn), top - LiningThickness, top, trim);
+        }
+        else
+        {
+            ArcBand(arch, arcFrom, arcTo, -LiningThickness, 0, OnWall(0), hn, trim);
+        }
         if (isDoor && o.DoorType is DoorType.Hinged or DoorType.French)
         {
             // Stops the leaf closes against, set back by the leaf's thickness from the swing face.
             var stop0 = swing * (hn - LeafThickness);
             var stop1 = swing * (hn - LeafThickness - 0.035);
             const double sp = 0.012;
-            Prism(ax.Rect(s0 + LiningThickness, s0 + LiningThickness + sp, stop0, stop1), bottom, top - LiningThickness, trim);
-            Prism(ax.Rect(s1 - LiningThickness - sp, s1 - LiningThickness, stop0, stop1), bottom, top - LiningThickness, trim);
-            Prism(ax.Rect(s0 + LiningThickness, s1 - LiningThickness, stop0, stop1), top - LiningThickness - sp, top - LiningThickness, trim);
+            var stopTop = arch is null ? top - LiningThickness : spring;
+            Prism(ax.Rect(s0 + LiningThickness, s0 + LiningThickness + sp, stop0, stop1), bottom, stopTop, trim);
+            Prism(ax.Rect(s1 - LiningThickness - sp, s1 - LiningThickness, stop0, stop1), bottom, stopTop, trim);
+            if (arch is null)
+            {
+                Prism(ax.Rect(s0 + LiningThickness, s1 - LiningThickness, stop0, stop1), top - LiningThickness - sp, top - LiningThickness, trim);
+            }
+            else
+            {
+                ArcBand(arch, arcFrom, arcTo, -LiningThickness - sp, -LiningThickness, OnWall((stop0 + stop1) / 2), Math.Abs(stop1 - stop0) / 2, trim);
+            }
         }
         if (isDoor && o.DoorType != DoorType.Sliding)
         {
@@ -483,6 +548,12 @@ internal sealed class Fabric
         {
             sides = [1, -1];
         }
+        if (arch is not null && sides.Count == 1)
+        {
+            // The wall over an arch steps down in strips: a plain band on the face with no room covers them too.
+            var other = -sides[0];
+            ArcBand(arch, arcFrom, arcTo, -0.006, ArchitraveWidth - 0.006, OnWall(other * (hn + ArchitraveProud / 2)), ArchitraveProud / 2, trim);
+        }
         foreach (var side in sides)
         {
             var nf = side * hn;
@@ -493,14 +564,30 @@ internal sealed class Fabric
             var ra0 = s1 - reveal;
             var ra1 = s1 + ArchitraveWidth - reveal;
             var headY = top + reveal;
-            var legTop = Math.Min(headY, w.Height);
+            // Under an arch the legs run up to the springing, past it far enough to meet a segmental arch's sloped end.
+            var legTop = arch is null ? Math.Min(headY, w.Height) : Math.Min(spring + ArchitraveWidth * Math.Sin(arch.StartAngle), w.Height);
             var plinthTop = bottom + PlinthHeight;
             var left = Prism(ax.Rect(la0, la1, nf, nb), plinthTop, legTop, trim);
             var right = Prism(ax.Rect(ra0, ra1, nf, nb), plinthTop, legTop, trim);
             Reeds(left, la0, la1, plinthTop, legTop);
             Reeds(right, ra0, ra1, plinthTop, legTop);
+            if (arch is not null)
+            {
+                // The head follows the curve, with its two reeds running round it.
+                var face = OnWall(nb);
+                foreach (var (box, fa, fb) in ArcBand(arch, arcFrom, arcTo, -reveal, ArchitraveWidth - reveal, OnWall((nf + nb) / 2), Math.Abs(nb - nf) / 2, trim))
+                {
+                    foreach (var f in new[] { 1 / 3.0, 2 / 3.0 })
+                    {
+                        var off = -reveal + ArchitraveWidth * f;
+                        var (xa, ya) = arch.At(fa, off);
+                        var (xb, yb) = arch.At(fb, off);
+                        Line(box, face(xa, ya), face(xb, yb));
+                    }
+                }
+            }
             var headTop = Math.Min(headY + ArchitraveWidth, w.Height);
-            if (headTop - headY > 0.02)
+            if (arch is null && headTop - headY > 0.02)
             {
                 var headPiece = Prism(ax.Rect(la0, ra1, nf, nb), headY, headTop, trim);
                 foreach (var f in new[] { 1 / 3.0, 2 / 3.0 })
@@ -535,17 +622,18 @@ internal sealed class Fabric
         switch (o.DoorType)
         {
             case DoorType.French:
-                Leaf(ax, os, s0 + LiningThickness, 1, clear / 2, bottom, top, entity, glazed: true);
-                Leaf(ax, os, s1 - LiningThickness, -1, clear / 2, bottom, top, entity, glazed: true);
+                Leaf(ax, os, s0 + LiningThickness, 1, clear / 2, bottom, top, entity, glazed: true, arch, start);
+                Leaf(ax, os, s1 - LiningThickness, -1, clear / 2, bottom, top, entity, glazed: true, arch, start);
                 break;
             case DoorType.Sliding:
                 SlidingPanel(ax, os, bottom, top, entity);
                 break;
             case DoorType.Bifold:
-                Bifold(ax, os, s0, s1, bottom, top, entity);
+                // Folding leaves stop at the springing; the arch over them stays open.
+                Bifold(ax, os, s0, s1, bottom, spring, entity);
                 break;
             default:
-                Leaf(ax, os, o.HingeAtEnd ? s1 - LiningThickness : s0 + LiningThickness, o.HingeAtEnd ? -1 : 1, clear, bottom, top, entity, glazed: false);
+                Leaf(ax, os, o.HingeAtEnd ? s1 - LiningThickness : s0 + LiningThickness, o.HingeAtEnd ? -1 : 1, clear, bottom, top, entity, glazed: false, arch, start);
                 break;
         }
     }
@@ -555,7 +643,7 @@ internal sealed class Fabric
     /// <paramref name="dir"/>: two panels each face, or for a French leaf glass in a frame with glazing
     /// bars; three hinges and a lever each side.
     /// </summary>
-    private void Leaf(Axes ax, OpeningShape os, double hinge, int dir, double leafWidth, double bottom, double top, int entity, bool glazed)
+    private void Leaf(Axes ax, OpeningShape os, double hinge, int dir, double leafWidth, double bottom, double top, int entity, bool glazed, ArchShape? arch = null, double start = 0)
     {
         var o = os.Opening;
         var hn = os.Wall.Thickness / 2;
@@ -569,6 +657,40 @@ internal sealed class Fabric
         // Coordinates along the leaf: 0 at the hinge, leafWidth at the free edge.
         double N(double d) => n0 + side * d;
         var trim = Solid(TrimMaterial, entity);
+        var rail = glazed ? 0.09 : 0.11;
+
+        // Under an arch the leaf's top follows a circle just inside the lining: the leaf is square up to its lowest
+        // point less a rail, then strips rise under an arched top rail that stands a little proud of both faces.
+        var gap = LiningThickness + 0.003;
+        var radius = arch is null ? 0 : arch.Radius - gap;
+        double Across(double d) => hinge - start + dir * d;
+        double TopAt(double d)
+        {
+            var dx = Across(d) - arch!.CenterX;
+            var h = radius * radius - dx * dx;
+            return Math.Min(y1, h <= 0 ? arch.CenterY : arch.CenterY + Math.Sqrt(h));
+        }
+        var hingeTop = arch is null ? y1 : TopAt(0);
+        var yRect = arch is null ? y1 : Math.Min(TopAt(0), TopAt(leafWidth)) - rail;
+        if (arch is not null)
+        {
+            double AngleOf(double d) => Math.Acos(Math.Clamp((Across(d) - arch.CenterX) / radius, -1, 1));
+            var (f0, f1) = (AngleOf(0), AngleOf(leafWidth));
+            var mid = (a0 + a1) / 2;
+            Vec3 Place(double x, double y) => ax.At(mid, N((x - (hinge - start)) * dir), y);
+            ArcBand(arch, f0, f1, -gap - rail, -gap, Place, LeafThickness / 2 + 0.002, trim);
+            var steps = Math.Max(1, (int)Math.Ceiling(Math.Abs(f1 - f0) * radius / ArchStep));
+            for (var i = 0; i < steps; i++)
+            {
+                var da = (arch.CenterX + radius * Math.Cos(f0 + (f1 - f0) * i / steps) - (hinge - start)) * dir;
+                var db = (arch.CenterX + radius * Math.Cos(f0 + (f1 - f0) * (i + 1) / steps) - (hinge - start)) * dir;
+                var stripTop = Math.Min(TopAt(da), TopAt(db)) - 0.002;
+                if (stripTop > yRect + 0.002 && Math.Abs(db - da) > 1e-4)
+                {
+                    Prism(ax.Rect(a0, a1, N(Math.Clamp(Math.Min(da, db), 0, leafWidth)), N(Math.Clamp(Math.Max(da, db), 0, leafWidth))), yRect, stripTop, trim);
+                }
+            }
+        }
         Prim? leaf;
         if (glazed)
         {
@@ -576,17 +698,19 @@ internal sealed class Fabric
         }
         else
         {
-            leaf = Prism(ax.Rect(a0, a1, n0, n1), y0, y1, trim);
+            leaf = Prism(ax.Rect(a0, a1, n0, n1), y0, yRect, trim);
             if (leaf is null)
             {
                 return;
             }
-            var midRail = y0 + Math.Clamp(0.95 - (y0 - bottom), (y1 - y0) * 0.35, (y1 - y0) * 0.6);
+            var midRail = y0 + Math.Clamp(0.95 - (y0 - bottom), (yRect - y0) * 0.35, (yRect - y0) * 0.6);
             const double stile = 0.11;
+            // Under an arched top rail the upper panel stops square below it.
+            var panelTop = arch is null ? y1 - stile : yRect - 0.06;
             foreach (var a in new[] { a0, a1 })
             {
                 Vec3 At(double d, double y) => ax.At(a, N(d), y);
-                foreach (var (py0, py1) in new[] { (y0 + 0.2, midRail - 0.06), (midRail + 0.06, y1 - stile) })
+                foreach (var (py0, py1) in new[] { (y0 + 0.2, midRail - 0.06), (midRail + 0.06, panelTop) })
                 {
                     Rect(leaf, At, stile, leafWidth - stile, py0, py1, MarkKind.Line);
                     Rect(leaf, At, stile + 0.014, leafWidth - stile - 0.014, py0 + 0.014, py1 - 0.014);
@@ -601,7 +725,7 @@ internal sealed class Fabric
         // The lock's forend on the free edge, with its latch and two screws.
         var edge = N(leafWidth);
         var am = (a0 + a1) / 2;
-        var ly = Math.Min(1.0 + bottom, y1 - 0.3);
+        var ly = Math.Min(1.0 + bottom, yRect - 0.3);
         Rect(leaf, (u, y) => ax.At(u, edge, y), am - 0.011, am + 0.011, ly - 0.12, ly + 0.12, MarkKind.Line);
         Dot(leaf, ax.At(am, edge, ly + 0.1));
         Dot(leaf, ax.At(am, edge, ly - 0.1));
@@ -609,7 +733,7 @@ internal sealed class Fabric
 
         // Hardware is preview-only, like the furniture's.
         var metal = Solid(FrameMaterial, entity);
-        foreach (var hy in new[] { y0 + 0.2, (y0 + y1) / 2 + 0.1, y1 - 0.25 })
+        foreach (var hy in new[] { y0 + 0.2, (y0 + hingeTop) / 2 + 0.1, hingeTop - 0.25 })
         {
             // Knuckles on the hinge line, in the corner the leaf makes with the lining.
             var c = ax.P(hinge - dir * 0.006, n0 + side * 0.006);
@@ -631,21 +755,21 @@ internal sealed class Fabric
         Prim? GlazedLeaf()
         {
             const double gs = 0.09;
-            const double rail = 0.22;
+            const double bottomRail = 0.22;
             const double bar = 0.022;
             const double bead = 0.009;
             var am = (a0 + a1) / 2;
             Vec2[] Band(double d0, double d1, double t = LeafThickness / 2) => ax.Rect(am - t, am + t, N(d0), N(d1));
-            var hingeStile = Prism(Band(0, gs), y0, y1, trim);
-            var freeStile = Prism(Band(leafWidth - gs, leafWidth), y0, y1, trim);
+            var hingeStile = Prism(Band(0, gs), y0, yRect, trim);
+            var freeStile = Prism(Band(leafWidth - gs, leafWidth), y0, yRect, trim);
             if (freeStile is null)
             {
                 return null;
             }
-            var gy0 = y0 + rail;
-            var gy1 = y1 - gs;
+            var gy0 = y0 + bottomRail;
+            var gy1 = yRect - gs;
             var railB = Prism(Band(gs, leafWidth - gs), y0, gy0, trim);
-            var railT = Prism(Band(gs, leafWidth - gs), gy1, y1, trim);
+            var railT = Prism(Band(gs, leafWidth - gs), gy1, yRect, trim);
             var glass = new Surface { Material = GlassMaterial, Kind = SurfaceKind.Glass, Uv = UvMode.Box, Entity = entity };
             Prism(ax.Rect(am - 0.004, am + 0.004, N(gs), N(leafWidth - gs)), gy0, gy1, glass);
 

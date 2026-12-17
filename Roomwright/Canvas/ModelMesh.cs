@@ -478,7 +478,8 @@ public sealed class ModelMesh
     /// <param name="Continues">The covering prism continues this one's sides (wall slices), so the edges between them go.</param>
     /// <param name="StartFlush">Up to what height side i runs on flush into a coplanar side of the prism before it: no edge there.</param>
     /// <param name="EndFlush">Up to what height side i runs on flush into a coplanar side of the prism after it.</param>
-    private sealed record SideCover(bool[] Covered, bool[] FlushTop, double[] Base, bool Continues, double[] StartFlush, double[] EndFlush)
+    /// <param name="CoverFrom">The height from which side i is covered up to its top by a wall slice that starts higher (the strips over an arch).</param>
+    private sealed record SideCover(bool[] Covered, bool[] FlushTop, double[] Base, bool Continues, double[] StartFlush, double[] EndFlush, double[] CoverFrom)
     {
         /// <summary>The top lies flat against the underside of another prism (a frame head under its lintel).</summary>
         public bool TopHidden { get; set; }
@@ -486,7 +487,7 @@ public sealed class ModelMesh
         /// <summary>The underside lies flat on the top of another prism (a tread on its block).</summary>
         public bool BottomHidden { get; set; }
 
-        public SideCover(int n, bool wall) : this(new bool[n], new bool[n], new double[n], wall, new double[n], new double[n])
+        public SideCover(int n, bool wall) : this(new bool[n], new bool[n], new double[n], wall, new double[n], new double[n], Enumerable.Repeat(double.MaxValue, n).ToArray())
         {
         }
     }
@@ -539,6 +540,13 @@ public sealed class ModelMesh
                 var reach = w.Y0;
                 foreach (var (o, j) in others.OrderBy(o => o.Prim.Y0))
                 {
+                    if (wall && !ReferenceEquals(o, w) && o.Y0 > w.Y0 + 1e-4 && o.Y0 < w.Y1 - 1e-4 && o.Y1 >= w.Y1 - 1e-4)
+                    {
+                        // A slice beside this one that starts higher and runs to the top: the two are one face above its foot.
+                        cover ??= new SideCover(n, wall);
+                        cover.CoverFrom[i] = Math.Min(cover.CoverFrom[i], o.Y0);
+                        cover.FlushTop[i] |= Math.Abs(o.Y1 - w.Y1) < 1e-4;
+                    }
                     if (ReferenceEquals(o, w) || o.Y0 > reach + 1e-4)
                     {
                         continue;
@@ -896,7 +904,7 @@ public sealed class ModelMesh
                 Marks = topMarks?.ToArray(),
             });
         }
-        if (lifted && joins is not { BottomHidden: true })
+        if (lifted && joins is not { BottomHidden: true } && !p.UndersideHidden)
         {
             var bottom = poly.Reverse().Select(v => new Vec3(v.X, p.Y0, v.Y)).ToArray();
             var bottomNeighbors = new EdgeNeighbor[n];
@@ -947,8 +955,17 @@ public sealed class ModelMesh
             // A neighbouring side covered by the next slice continues this face: the edge between them goes.
             var next = joins is { Continues: true } jx && jx.Covered[(i + 1) % n] ? new EdgeNeighbor(nrm, true) : new EdgeNeighbor(sideNormals[(i + 1) % n], smooth);
             var previous = joins is { Continues: true } jp && jp.Covered[(i + n - 1) % n] ? new EdgeNeighbor(nrm, true) : new EdgeNeighbor(sideNormals[(i + n - 1) % n], smooth);
+            // A neighbouring side covered from a height up by a higher slice continues this face above that height.
+            var nextFrom = joins?.CoverFrom[(i + 1) % n] ?? double.MaxValue;
+            var previousFrom = joins?.CoverFrom[(i + n - 1) % n] ?? double.MaxValue;
             // Covered from below by a stacked prism: the side starts where the cover ends, on the crease with its top.
             var y0Side = joins is { } jb && jb.Base[i] > p.Y0 ? jb.Base[i] : p.Y0;
+            // Covered from a height to the top by a wall slice beside it: the side stops there.
+            var y1Side = joins is { } jc && jc.CoverFrom[i] < p.Y1 ? jc.CoverFrom[i] : p.Y1;
+            if (y1Side <= y0Side + 1e-4 || p.UndersideHidden && y1Side < p.Y1)
+            {
+                continue;
+            }
             if (y0Side > p.Y0)
             {
                 below = new EdgeNeighbor(Vec3.UnitY, false);
@@ -961,14 +978,14 @@ public sealed class ModelMesh
             var startFlush = joins?.StartFlush[i] ?? 0;
             var endFlush = joins?.EndFlush[i] ?? 0;
             var breaks = new List<double> { y0Side };
-            foreach (var y in new[] { startFlush, endFlush }.Where(y => y > y0Side + 1e-4 && y < p.Y1 - 1e-4).Order())
+            foreach (var y in new[] { startFlush, endFlush, nextFrom, previousFrom }.Where(y => y > y0Side + 1e-4 && y < y1Side - 1e-4).Order())
             {
                 if (y > breaks[^1] + 1e-4)
                 {
                     breaks.Add(y);
                 }
             }
-            breaks.Add(p.Y1);
+            breaks.Add(y1Side);
             var rows = new List<(double Y0, double Y1)>();
             for (var r = 0; r + 1 < breaks.Count; r++)
             {
@@ -991,10 +1008,12 @@ public sealed class ModelMesh
                     var (y0, y1) = rows[iv];
                     Vec3[] q = [new(p0.X, y0, p0.Y), new(p1.X, y0, p1.Y), new(p1.X, y1, p1.Y), new(p0.X, y1, p0.Y)];
                     byte edges = 0;
+                    var runsOn = y0 >= nextFrom - 1e-4;
+                    var runsBack = y0 >= previousFrom - 1e-4;
                     if (iv == 0) edges |= 1;
-                    if (iu == nu - 1 && y1 > endFlush + 1e-4) edges |= 2;
+                    if (iu == nu - 1 && y1 > endFlush + 1e-4 && !runsOn) edges |= 2;
                     if (iv == nv - 1) edges |= 4;
-                    if (iu == 0 && y1 > startFlush + 1e-4) edges |= 8;
+                    if (iu == 0 && y1 > startFlush + 1e-4 && !runsBack) edges |= 8;
                     faces.Add(new MeshFace
                     {
                         Points = q,
@@ -1006,7 +1025,7 @@ public sealed class ModelMesh
                         Material = sideMaterial,
                         Edges = edges,
                         Center = Average(q),
-                        Neighbors = [below, next, above, previous],
+                        Neighbors = [below, runsOn ? new EdgeNeighbor(nrm, true) : next, above, runsBack ? new EdgeNeighbor(nrm, true) : previous],
                         Marks = onSide is null ? null : ClipMarks(onSide, a, dir, u0, u1, y0, y1, iu == nu - 1, iv == nv - 1),
                     });
                 }
@@ -1088,6 +1107,11 @@ public sealed class ModelMesh
         {
             foreach (var sign in new[] { -1.0, 1.0 })
             {
+                // A box chained to the next one along an arch draws no face at the joint.
+                if (k == 0 && (sign < 0 ? b.JoinStart : b.JoinEnd))
+                {
+                    continue;
+                }
                 var nrm = axes[k] * sign;
                 // The face's own axes: P runs along the box's length where the face has it.
                 var (pi, qi) = k == 0 ? (1, 2) : k == 1 ? (0, 2) : (0, 1);
@@ -1115,15 +1139,18 @@ public sealed class ModelMesh
                     var p1 = -hp + 2 * hp * (t + 1) / tiles;
                     Vec3 At(double pp, double qq) => c + pAxis * pp + qAxis * qq;
                     Vec3[] pts = [At(p0, -hq), At(p1, -hq), At(p1, hq), At(p0, hq)];
+                    // Along the length, the ends of a chained box run on into the next box: no edge there.
+                    var joinEnd = pi == 0 && b.JoinEnd;
+                    var joinStart = pi == 0 && b.JoinStart;
                     byte edges = 1 | 4;
-                    if (t == tiles - 1) edges |= 2;
-                    if (t == 0) edges |= 8;
+                    if (t == tiles - 1 && !joinEnd) edges |= 2;
+                    if (t == 0 && !joinStart) edges |= 8;
                     EdgeNeighbor[] neighbors =
                     [
                         new(-qAxis, false),
-                        t == tiles - 1 ? new(pAxis, false) : new(nrm, true),
+                        t == tiles - 1 && !joinEnd ? new(pAxis, false) : new(nrm, true),
                         new(qAxis, false),
-                        t == 0 ? new(-pAxis, false) : new(nrm, true),
+                        t == 0 && !joinStart ? new(-pAxis, false) : new(nrm, true),
                     ];
                     SurfaceMark[]? kept = null;
                     if (onFace is not null)

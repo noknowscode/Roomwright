@@ -363,6 +363,66 @@ public static class Furniture
         return r;
     }
 
+    /// <summary>The width a banquette gives each diner: 60 cm, as for a sofa's seat.</summary>
+    public const double BenchSeatWidth = 0.6;
+
+    /// <summary>How many people sit at a banquette of width <paramref name="width"/>: one per 60 cm, at least one.</summary>
+    public static int BanquetteSeats(double width) => Math.Max(1, (int)Math.Floor(width / BenchSeatWidth + 1e-6));
+
+    /// <summary>
+    /// A built-in banquette, back to the wall: a plinth set back under a base panelled on its front and ends, a seat cushion per diner
+    /// with piping and top-stitching, a panelled back against the wall, and a back cushion per diner on it.
+    /// </summary>
+    private static List<Part> Banquette(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var toe = Math.Min(0.08, h * 0.09);
+        var seatTop = Math.Min(0.47, h * 0.55);
+        var cushion = Math.Min(0.08, seatTop * 0.17);
+        var baseTop = seatTop - cushion;
+        var back = Math.Min(0.06, d * 0.12);
+        var lean = Math.Min(0.09, d * 0.17);
+        var seats = BanquetteSeats(w);
+        var sw = w / seats;
+
+        // The plinth and its floor seal, then the base with a raised panel per diner and a lip under the cushion.
+        r.Box(-hw, hw, 0, toe, -hd, hd - 0.05, "body");
+        r.Box(-hw, hw, 0, 0.006, hd - 0.05, hd - 0.045, "body", PartFlags.Detail);
+        r.Box(-hw, hw, toe, baseTop, -hd, hd, "body").Belt(baseTop - 0.02, faint: true)
+            .Panel(Face.Left, 0.05).Panel(Face.Right, 0.05);
+        for (var i = 0; i < seats; i++)
+        {
+            var x0 = -hw + i * sw;
+            r.Rect(Face.Front, x0 + 0.05, x0 + sw - 0.05, toe + 0.05, baseTop - 0.06)
+                .Rect(Face.Front, x0 + 0.065, x0 + sw - 0.065, toe + 0.065, baseTop - 0.075, faint: true);
+        }
+
+        // The back against the wall: a capping rail along its top, and a panel per diner above the cushions.
+        r.Box(-hw, hw, baseTop, h - 0.03, -hd, -hd + back, "body");
+        r.Box(-hw, hw, h - 0.03, h, -hd, -hd + back + 0.015, "body").Belt(h - 0.015, faint: true);
+
+        // A seat and a back cushion per diner: piping round the seat, a channel and two buttons on the back.
+        var backTop = Math.Min(h - 0.1, seatTop + 0.42);
+        for (var i = 0; i < seats; i++)
+        {
+            var x0 = -hw + i * sw + 0.004;
+            var x1 = x0 + sw - 0.008;
+            var cx = (x0 + x1) / 2;
+            r.Box(x0, x1, baseTop, seatTop, -hd + back, hd - 0.01, "fabric")
+                .Belt((baseTop + seatTop) / 2)
+                .Panel(Face.Top, 0.035, faint: true);
+            r.Box(x0, x1, seatTop, backTop, -hd + back, -hd + back + lean, "fabric")
+                .Belt(backTop - 0.02, faint: true)
+                .Across(Face.Front, [seatTop + (backTop - seatTop) * 0.55], faint: true)
+                .Dot(r.On(Face.Front, cx - sw * 0.2, seatTop + (backTop - seatTop) * 0.55))
+                .Dot(r.On(Face.Front, cx + sw * 0.2, seatTop + (backTop - seatTop) * 0.55));
+            r.Box(x0, x1, backTop, h - 0.03, -hd + back - 0.002, -hd + back + 0.002, "body", PartFlags.Detail)
+                .Panel(Face.Front, 0.035, faint: true);
+        }
+        return r;
+    }
+
     private static List<Part> DiningChair(double w, double d, double h)
     {
         var r = new Rig();
@@ -889,6 +949,227 @@ public static class Furniture
         var r = BaseRun(w, d, h, new string(Enumerable.Range(0, n).Select(i => i == sinkBay ? 'S' : i == 0 ? 'T' : 'K').ToArray()));
         Sink(r, -w / 2 + (sinkBay + 0.5) * bw, Math.Min(0.55, bw - 0.1), d / 2, h, "metal");
         return r;
+    }
+
+    /// <summary>The width of a farmhouse sink's bowl in a sink base <paramref name="w"/> wide: 84 cm in a 90 cm base, 3 cm of worktop either side.</summary>
+    public static double FarmhouseBowlWidth(double w) => Math.Max(0.1, Math.Min(0.84, w - 0.06));
+
+    /// <summary>
+    /// An apron-front (farmhouse) sink base: a hollow fireclay bowl sitting on the cabinet with its apron proud of the
+    /// doors below, the worktop cut round it on three sides, a bridge tap on the deck behind it and a strainer in the bowl.
+    /// </summary>
+    private static List<Part> FarmhouseSink(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var toe = Math.Min(0.1, h * 0.11);
+        const double top = 0.04;
+        var apron = Math.Min(0.25, (h - toe) * 0.35);
+        var below = h - apron;
+        var bw = FarmhouseBowlWidth(w) / 2;
+        var deck = Math.Min(0.1, d * 0.18);
+        var (zb, zf) = (-hd + deck, hd - 0.005);
+
+        // Plinth and floor seal, then the sink base: its carcass and doors under the apron.
+        r.Box(-hw, hw, 0, toe, -hd, hd - 0.08, "cabinets");
+        r.Box(-hw, hw, 0, 0.008, hd - 0.08, hd - 0.074, "metal");
+        Carcass(r, -hw, hw, toe, below, -hd, hd - 0.04, "cabinets");
+        Bays(r, -hw, hw, toe, below, hd - 0.04, hd - 0.02, "cabinets", "metal", w > 0.5 ? "P" : "L");
+
+        // The stiles beside the bowl and the rail behind it carry the worktop, which runs round the bowl on three sides.
+        if (hw - bw > 0.002)
+        {
+            foreach (var (x0, x1) in new[] { (-hw, -bw), (bw, hw) })
+            {
+                r.Box(x0, x1, below, h - top, -hd, hd - 0.02, "cabinets");
+                r.Box(x0, x1, h - top, h, -hd, hd, "counter").Belt(h - 0.012, faint: true);
+            }
+        }
+        r.Box(-bw, bw, below, h - top, -hd, zb, "cabinets");
+        r.Box(-bw, bw, h - top, h, -hd, zb, "counter").Belt(h - 0.012, faint: true);
+        r.Box(-hw, hw, h, h + 0.08, -hd, -hd + 0.015, "counter").Across(Face.Front, [h + 0.078], faint: true);
+
+        // The bowl: fireclay walls round a thick floor, their rim a little under the worktop. The apron carries the
+        // rolled lip and the line where it sits on the cabinet; the floor shows its rounded inside corner and the strainer.
+        var (wall, rim) = (Math.Min(0.03, bw * 0.15), h - 0.003);
+        var floor = below + Math.Min(0.04, apron * 0.2);
+        r.Box(-bw, bw, below, rim, zf - wall, zf, "bowl").Across(Face.Front, [h - 0.025, below + 0.012], faint: true);
+        r.Box(-bw, bw, below, rim, zb, zb + wall, "bowl");
+        r.Box(-bw, -bw + wall, below, rim, zb + wall, zf - wall, "bowl");
+        r.Box(bw - wall, bw, below, rim, zb + wall, zf - wall, "bowl");
+        r.Box(-bw + wall, bw - wall, below, floor, zb + wall, zf - wall, "bowl").Panel(Face.Top, Math.Min(0.03, bw * 0.15), faint: true);
+        var zc = (zb + zf) / 2;
+        r.Cyl(0, zc, Math.Min(0.045, bw * 0.25), floor, floor + 0.003, "metal", 12, PartFlags.Detail).TopRing(0.5).TopCenter();
+        var zt = -hd + 0.015 + (deck - 0.015) / 2;
+        BridgeTap(r, 0, zt, h, Math.Min(0.1, bw * 0.45), (zc - zt) * 0.75, "metal");
+        return r;
+    }
+
+    /// <summary>
+    /// A bridge tap on a worktop at <paramref name="y"/>: two valves with cross handles, the bridge between them, and a
+    /// spout rising from the middle of the bridge and reaching <paramref name="reach"/> toward +Z.
+    /// </summary>
+    private static void BridgeTap(Rig r, double x, double z, double y, double spread, double reach, string slot)
+    {
+        var (bridge, rise) = (y + 0.09, y + 0.3);
+        foreach (var vx in new[] { x - spread, x + spread })
+        {
+            r.Cyl(vx, z, 0.022, y, y + 0.016, slot, 12).Ring(y + 0.008, faint: true);
+            r.Cyl(vx, z, 0.014, y + 0.016, y + 0.12, slot, 10);
+            r.Cyl(vx, z, 0.017, y + 0.12, y + 0.135, slot, 10, PartFlags.Detail).Knurl(2);
+            r.Box(vx - 0.035, vx + 0.035, y + 0.135, y + 0.145, z - 0.006, z + 0.006, slot);
+            r.Box(vx - 0.006, vx + 0.006, y + 0.135, y + 0.145, z - 0.035, z - 0.006, slot);
+            r.Box(vx - 0.006, vx + 0.006, y + 0.135, y + 0.145, z + 0.006, z + 0.035, slot);
+            r.Cyl(vx, z, 0.009, y + 0.145, y + 0.152, slot, 8, PartFlags.Detail).TopCenter();
+        }
+        r.Box(x - spread, x + spread, bridge - 0.011, bridge + 0.011, z - 0.011, z + 0.011, slot);
+        r.Cyl(x, z, 0.018, bridge + 0.011, bridge + 0.03, slot, 10, PartFlags.Detail).Ring(bridge + 0.02);
+        r.Cyl(x, z, 0.013, bridge + 0.03, rise, slot, 10);
+        r.Box(x - 0.011, x + 0.011, rise - 0.022, rise, z, z + reach, slot);
+        r.Cyl(x, z + reach - 0.012, 0.012, rise - 0.05, rise - 0.022, slot, 8, PartFlags.Detail).Ring(rise - 0.036);
+    }
+
+    /// <summary>
+    /// Open pantry shelving fixed to the wall: two side panels and a centre upright on a kick board, a hanging rail
+    /// screwed to the wall under the top, shelves about 36 cm apart on pins, and stock on them: storage jars, tins and
+    /// boxes, with a basket on the bottom shelf of each bay.
+    /// </summary>
+    private static List<Part> PantryShelves(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        const double t = 0.025;
+        var kick = Math.Min(0.08, h * 0.04);
+        var shelves = Math.Max(2, (int)Math.Round((h - kick) / 0.36));
+        var pitch = (h - kick - t) / shelves;
+        var bays = w > 0.9 ? 2 : 1;
+        var inner = (w - (bays + 1) * t) / bays;
+        double BayStart(int b) => -hw + t + b * (inner + t);
+
+        // Side panels and the centre upright, with the shelf pins on the faces each bay sees.
+        for (var b = 0; b <= bays; b++)
+        {
+            var x0 = -hw + b * (inner + t);
+            r.Box(x0, x0 + t, 0, h, -hd, hd, "shelves");
+            for (var s = 1; s < shelves; s++)
+            {
+                var y = kick + s * pitch - t / 2 - 0.006;
+                if (b > 0)
+                {
+                    r.Dot(r.On(Face.Left, -hd + 0.05, y)).Dot(r.On(Face.Left, hd - 0.05, y));
+                }
+                if (b < bays)
+                {
+                    r.Dot(r.On(Face.Right, -hd + 0.05, y)).Dot(r.On(Face.Right, hd - 0.05, y));
+                }
+            }
+        }
+
+        var seed = 17;
+        for (var b = 0; b < bays; b++)
+        {
+            var (x0, x1) = (BayStart(b), BayStart(b) + inner);
+            r.Box(x0, x1, 0, kick, -hd, hd - 0.012, "shelves");
+            r.Box(x0, x1, h - t, h, -hd, hd, "shelves").Across(Face.Front, [h - t / 2], faint: true);
+            r.Box(x0, x1, h - t - 0.09, h - t, -hd, -hd + 0.015, "shelves")
+                .Dot(r.On(Face.Front, x0 + 0.05, h - t - 0.045))
+                .Dot(r.On(Face.Front, x1 - 0.05, h - t - 0.045));
+
+            for (var s = 0; s < shelves; s++)
+            {
+                var y = kick + s * pitch + (s > 0 ? t / 2 : 0);
+                if (s > 0)
+                {
+                    r.Box(x0, x1, y - t, y, -hd, hd, "shelves").Across(Face.Front, [y - t / 2], faint: true);
+                }
+                var room = pitch - t - 0.04;
+                if (s == 0)
+                {
+                    Basket(r, x0 + 0.03, x1 - 0.03, y, Math.Min(0.26, room), -hd + 0.02, hd - 0.03);
+                    continue;
+                }
+                Stock(r, x0 + 0.015, x1 - 0.015, y, room, -hd + 0.015, hd - 0.02, ref seed);
+            }
+        }
+        return r;
+    }
+
+    /// <summary>A woven basket: a rim band, the weave as faint lines round it and a hand hole in its front.</summary>
+    private static void Basket(Rig r, double x0, double x1, double y, double bh, double z0, double z1)
+    {
+        if (x1 - x0 < 0.05 || z1 - z0 < 0.05 || bh < 0.05)
+        {
+            return;
+        }
+        r.Box(x0, x1, y, y + bh - 0.02, z0, z1, "basket")
+            .Across(Face.Front, Steps(y, y + bh - 0.02, 5), faint: true)
+            .Across(Face.Left, Steps(y, y + bh - 0.02, 5), faint: true);
+        r.Box(x0 - 0.004, x1 + 0.004, y + bh - 0.02, y + bh, z0 - 0.004, z1 + 0.004, "basket")
+            .Belt(y + bh - 0.01, faint: true)
+            .Rect(Face.Front, (x0 + x1) / 2 - 0.05, (x0 + x1) / 2 + 0.05, y + bh - 0.016, y + bh - 0.004);
+    }
+
+    /// <summary>
+    /// A shelf's stock from <paramref name="x0"/> to <paramref name="x1"/>: storage jars with lids, tins with a
+    /// lid seam, and boxes with a label, in a run that leaves gaps the way a stocked shelf does.
+    /// </summary>
+    private static void Stock(Rig r, double x0, double x1, double y, double room, double z0, double z1, ref int seed)
+    {
+        var depth = z1 - z0;
+        var x = x0;
+        while (x < x1 - 0.06)
+        {
+            var kind = (int)(Textures.Hash(seed, 1) * 3);
+            var gap = 0.01 + 0.03 * Textures.Hash(seed, 7);
+            switch (kind)
+            {
+                case 0:
+                {
+                    // A storage jar and its wooden lid.
+                    var jr = Math.Min(0.055, Math.Min(depth / 2 - 0.005, (x1 - x) / 2));
+                    var jh = Math.Min(room - 0.03, 0.16 + 0.08 * Textures.Hash(seed, 3));
+                    if (jr < 0.02 || jh < 0.05)
+                    {
+                        return;
+                    }
+                    var cz = z1 - jr - 0.01;
+                    r.Cyl(x + jr, cz, jr, y, y + jh, "canisters", 12).Ring(y + jh * 0.6, faint: true);
+                    r.Cyl(x + jr, cz, jr * 1.02, y + jh, y + jh + 0.025, "shelves", 12).TopCenter();
+                    x += 2 * jr + gap;
+                    break;
+                }
+                case 1:
+                {
+                    // A tin with the rolled seam of its lid.
+                    var tr = Math.Min(0.04, Math.Min(depth / 2 - 0.005, (x1 - x) / 2));
+                    var th = Math.Min(room - 0.01, 0.1 + 0.05 * Textures.Hash(seed, 3));
+                    if (tr < 0.015 || th < 0.04)
+                    {
+                        return;
+                    }
+                    var cz = z1 - tr - 0.01;
+                    r.Cyl(x + tr, cz, tr, y, y + th, "tins", 12).Ring(y + th - 0.006);
+                    x += 2 * tr + gap;
+                    break;
+                }
+                default:
+                {
+                    // A box standing on its end, spine out, with a label panel.
+                    var bw = Math.Min(x1 - x, 0.06 + 0.05 * Textures.Hash(seed, 5));
+                    var bh = Math.Min(room - 0.01, 0.18 + 0.1 * Textures.Hash(seed, 9));
+                    var bd = depth * (0.7 + 0.25 * Textures.Hash(seed, 11));
+                    if (bw < 0.03 || bh < 0.05)
+                    {
+                        return;
+                    }
+                    r.Box(x, x + bw, y, y + bh, z1 - bd, z1, "stock", tint: BookTint(seed))
+                        .Rect(Face.Front, x + bw * 0.15, x + bw * 0.85, y + bh * 0.45, y + bh * 0.75, faint: true);
+                    x += bw + gap;
+                    break;
+                }
+            }
+            seed++;
+        }
     }
 
     private static List<Part> WallCabinets(double w, double d, double h)
@@ -1868,18 +2149,21 @@ public static class Furniture
         catalogId.StartsWith("counter-", StringComparison.Ordinal) && catalogId.Length > 8 && char.IsAsciiDigit(catalogId[8]);
 
     /// <summary>
-    /// The piece this one is a variant of, which it is spaced and finished like: plain counters, the sink counter and
-    /// the dishwasher (under its stretch of worktop) are variants of the sink run, the cooktop and sink islands of the island,
+    /// The piece this one is a variant of, which it is spaced and finished like: plain counters, the sink counter, the
+    /// farmhouse sink and the dishwasher (under its stretch of worktop) are variants of the sink run, the cooktop and sink islands of the island,
     /// the corner units of the tall cabinets. Any other piece is its own.
     /// </summary>
     public static string BaseOf(string catalogId) =>
-        IsPlainCounter(catalogId) || catalogId is "sink-counter" or "dishwasher" ? "kitchen-run"
+        IsPlainCounter(catalogId) || catalogId is "sink-counter" or "farmhouse-sink" or "dishwasher" ? "kitchen-run"
         : catalogId is "island-cooktop" or "island-sink" ? "island"
         : catalogId is "corner-oven-tower" or "corner-pantry" ? catalogId["corner-".Length..]
         : catalogId;
 
     /// <summary>A piece fitted against the walls of a kitchen: the base run and its variants, tall cabinets, the fridge and the range.</summary>
     public static bool IsFitted(string catalogId) => BaseOf(catalogId) is "kitchen-run" or "oven-tower" or "pantry" or "fridge" or "range";
+
+    /// <summary>A piece that runs along the walls and turns a corner as one run: the fitted kitchen pieces and pantry shelving.</summary>
+    public static bool RunsAlongWalls(string catalogId) => IsFitted(catalogId) || catalogId == "pantry-shelves";
 
     public static readonly IReadOnlyList<FurnitureDef> All =
     [
@@ -1898,6 +2182,9 @@ public static class Furniture
         new("office-chair", "Task chair", "Seating", 0.62, 0.62, 0.98, false, Placement.Floor, 0, false, 0,
             [new("seat", "Upholstery", "wool-charcoal"), new("frame", "Frame", "black-metal")],
             TaskChair),
+        new("banquette", "Banquette", "Seating", 1.5, 0.55, 0.9, true, Placement.Floor, 0, false, 0,
+            [new("body", "Body", "sage-lacquer"), new("fabric", "Cushions", "wool-charcoal")],
+            Banquette),
         new("pouf", "Pouf", "Seating", 0.55, 0.55, 0.42, false, Placement.Floor, 0, false, 0,
             [new("fabric", "Upholstery", "velvet-rust")],
             Pouf),
@@ -1931,6 +2218,10 @@ public static class Furniture
         new("bookcase", "Bookcase", "Storage", 1.0, 0.35, 2.0, true, Placement.Floor, 0, false, 0,
             [new("frame", "Frame", "oak"), new("books", "Books", "paper", false)],
             Bookcase),
+        new("pantry-shelves", "Pantry shelves", "Storage", 1.2, 0.4, 2.3, true, Placement.Floor, 0, false, 0,
+            [new("shelves", "Shelves", "oak"), new("canisters", "Jars", "ceramic-white"), new("tins", "Tins", "steel"),
+             new("basket", "Baskets", "jute"), new("stock", "Boxes", "paper", false)],
+            PantryShelves),
         new("wardrobe", "Wardrobe", "Storage", 1.2, 0.6, 2.2, true, Placement.Floor, 0, false, 0,
             [new("body", "Body", "white-lacquer"), new("legs", "Plinth", "black-ash")],
             Wardrobe),
@@ -1961,6 +2252,9 @@ public static class Furniture
         new("sink-counter", "Sink counter", "Kitchen & bath", 1.2, 0.62, 0.92, true, Placement.Floor, 0, true, 0,
             [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Sink & tap", "steel")],
             SinkCounter),
+        new("farmhouse-sink", "Farmhouse sink", "Kitchen & bath", 0.9, 0.62, 0.92, true, Placement.Floor, 0, true, 0,
+            [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("bowl", "Sink", "ceramic-white"), new("metal", "Tap", "steel")],
+            FarmhouseSink),
         .. CounterPresets.Select(cm => new FurnitureDef($"counter-{cm}", "Counter", "Kitchen & bath", cm / 100.0, 0.62, 0.92, true, Placement.Floor, 0, true, 0,
             [new("cabinets", "Cabinets", "sage-lacquer"), new("counter", "Worktop", "marble"), new("metal", "Handles", "black-metal")],
             Counter)),

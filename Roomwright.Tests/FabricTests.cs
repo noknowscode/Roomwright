@@ -27,7 +27,7 @@ public class FabricTests
         prim.Surface.Entity >= 0 && scene.Entities[prim.Surface.Entity] is var e && e.Kind == kind && (id is null || e.Id == id);
 
     /// <summary>How far a point is from a primitive's surface.</summary>
-    private static double OffSurface(Prim prim, Vec3 p)
+    internal static double OffSurface(Prim prim, Vec3 p)
     {
         switch (prim)
         {

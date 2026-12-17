@@ -23,11 +23,12 @@ IN = 0.0254
 GRID = 0.1          # route grid, metres
 BODY = 0.2          # half a person's width, kept clear of walls and furniture on routes
 
+# Movable seats: aisle checks look past them. A banquette is built in, so it blocks an aisle like a cabinet.
 SEATING = {"sofa", "armchair", "dining-chair", "counter-stool", "office-chair", "pouf"}
 CHAIRS = {"dining-chair", "counter-stool"}
 ISLANDS = {"island", "island-cooktop", "island-sink"}
-TALL = {"fridge", "pantry", "oven-tower", "corner-pantry", "corner-oven-tower", "wardrobe", "bookcase"}
-APPLIANCES = {"fridge", "range", "dishwasher", "sink-counter", "kitchen-run", "island-sink",
+TALL = {"fridge", "pantry", "oven-tower", "corner-pantry", "corner-oven-tower", "wardrobe", "bookcase", "pantry-shelves"}
+APPLIANCES = {"fridge", "range", "dishwasher", "sink-counter", "farmhouse-sink", "kitchen-run", "island-sink",
               "island-cooktop", "oven-tower", "corner-oven-tower", "washer", "dryer"}
 TABLES = {"dining-table"}
 UP = {"pendant", "ceiling-light", "wall-cabinets", "range-hood", "otr-microwave", "tv", "wall-art", "mirror"}
@@ -38,7 +39,7 @@ def is_plain_counter(c):
 
 
 def base_of(c):
-    if is_plain_counter(c) or c in ("sink-counter", "dishwasher"):
+    if is_plain_counter(c) or c in ("sink-counter", "farmhouse-sink", "dishwasher"):
         return "kitchen-run"
     if c in ("island-cooktop", "island-sink"):
         return "island"
@@ -322,6 +323,8 @@ def work_centres(h):
             bay = (n - 1) // 2
             x = -i.w / 2 + (bay + 0.5) * bw
             sinks.append((i.local(x, i.d / 2), i, x, min(0.55, bw - 0.1)))
+        elif i.cat == "farmhouse-sink":
+            sinks.append((i.local(0, i.d / 2), i, 0.0, max(0.1, min(0.84, i.w - 0.06))))
         elif i.cat == "kitchen-run":
             bay = 1 if n >= 2 else 0
             x = -i.w / 2 + (bay + 0.5) * bw

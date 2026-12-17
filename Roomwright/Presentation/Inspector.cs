@@ -236,6 +236,11 @@ public static class Inspector
         {
             fields.Add(new LengthField("Sill", () => O().Sill, v => Set(o => o with { Sill = Math.Clamp(v, 0, 2) }, "Set sill height"), 0.01, 2));
         }
+        else
+        {
+            fields.Add(new ChoiceField("Head", ["Square", "Segmental arch", "Round arch"], () => Array.IndexOf(Heads, O().Head),
+                i => Set(x => x with { Head = Heads[i] }, HeadLabels[i])));
+        }
         fields.Add(new LengthField("From wall start", () => O().Offset - O().Width / 2, v => Set(o => o with { Offset = v + o.Width / 2 }, "Move opening"), 0.01, 50));
         var sections = new List<InspectorSection> { new("Size and position", fields) };
         if (opening.Kind == OpeningKind.Door)
@@ -252,8 +257,8 @@ public static class Inspector
         }
         sections.Add(new("", [new ActionsField([new InspectorAction($"Delete {opening.DisplayName.ToLowerInvariant()}", "", () => vm.DeleteSelectionCommand.Execute(null), true)])]));
         var wall = Doc(vm).FindWall(opening.WallId);
-        // The door's type and hand decide which fields show, so a change of either rebuilds the panel.
-        var shape = opening.Kind == OpeningKind.Door ? $":{opening.DoorType}:{DoorGeometry.HasHand(opening)}" : "";
+        // The door's type and hand decide which fields show, and the head the panel's title, so a change of any rebuilds the panel.
+        var shape = (opening.Kind == OpeningKind.Door ? $":{opening.DoorType}:{DoorGeometry.HasHand(opening)}" : "") + $":{opening.Head}";
         return new InspectorContent($"opening:{id}:{vm.Stage}{shape}", opening.DisplayName, wall is null ? "" : $"In a {Units.Length(wall.Length)} wall", sections);
 
         List<Field> DoorFields()
@@ -281,6 +286,8 @@ public static class Inspector
     }
 
     private static readonly DoorType[] DoorTypes = [DoorType.Hinged, DoorType.French, DoorType.Sliding, DoorType.Bifold];
+    private static readonly OpeningHead[] Heads = [OpeningHead.Square, OpeningHead.Segmental, OpeningHead.Round];
+    private static readonly string[] HeadLabels = ["Make the head square", "Make it a segmental arch", "Make it a round arch"];
     private static readonly string[] DoorTypeLabels = ["Make it a hinged door", "Make it French doors", "Make it a sliding door", "Make it a bifold door"];
 
     private static InspectorContent ForRoom(EditorViewModel vm, RoomInfo room)

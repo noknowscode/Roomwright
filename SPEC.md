@@ -1529,3 +1529,68 @@ Five requests from one session, built in this order with one commit each:
 ## Unresolved Questions
 
 - A peninsula with seating still needs an island piece placed against a run; plain counters have no overhang.
+
+# Addendum: arches, banquette, farmhouse sink and pantry shelves
+
+## Where it stands
+
+- Every door and passage has a square head. An archway or an arched door can't be drawn.
+- A breakfast nook's bench has to be drawn as two sideboards. Study counts no seats on it and reports the table and the benches as blocking each other.
+- The only sink base is an inset steel sink. An apron-front fireclay sink can't be drawn.
+- A walk-in pantry has to be drawn with closed cabinets. There are no open shelves for food.
+- A kitchen remodel for a real house needed all four.
+
+## Architecture Brief
+
+- **Arches.** `enum OpeningHead { Square, Segmental, Round }`. `Opening` gains `OpeningHead Head = OpeningHead.Square` as its last positional parameter. Files without it load square; the format stays 2.
+  - `Height` stays the height to the top of the head, so an arch's crown is where a square head was.
+  - Round: the rise is half the width (a semicircle). Segmental: the rise is a sixth of the width (a 3-4-5 arc, springing at 53°). The rise never takes the springing below 10 cm above the sill.
+  - Doors and passages take a head; windows stay square.
+  - `ArchShape.Of(opening)` in `Plan` returns the circle (centre, radius, springing, crown, start angle) or null for a square head. `SoffitAt(x)` gives the head's height across the opening. Everything that draws the head reads it.
+  - 3D: the wall over an arch is cut into strips that follow the curve. An arched lining, stops and architraves made of short boxes cover the steps. A hinged or French leaf takes an arched top rail; a sliding panel still covers the full height; bifold leaves stop at the springing.
+  - `BoxPrim` gains `JoinStart` and `JoinEnd`: a box that chains on at an end draws no end face and no ink across the joint, so a band of boxes reads as one curve.
+  - The preview mesh learns that a wall slice's side can be covered from a height up to its top. The side is drawn only below the cover, and the edge beside it is drawn only there. This also removes the line that ran from a door's head to the ceiling.
+- **Banquette.** `banquette`, Seating, 1.5 × 0.55 × 0.9, back to the wall.
+  - Study and Checks count one dining seat per 60 cm of its width (`Furniture.BanquetteSeats`, the same 60 cm as a sofa seat).
+  - The dining table's clearance lists it as a companion, so a table pushed against it isn't an overlap.
+- **Farmhouse sink.** `farmhouse-sink`, Kitchen & bath, 0.9 × 0.62 × 0.92. `BaseOf` maps it to `kitchen-run`, so it fits, snaps, resizes and needs a work aisle like the sink counter. The brief's "no sink" check counts it.
+- **Pantry shelves.** `pantry-shelves`, Storage, 1.2 × 0.4 × 2.3. Its clearance is 60 cm of reach, like a bookcase.
+- The residential-layout skill's `measure_layout.py` learns all three: the farmhouse sink is a sink centre, the banquette is built-in seating, and the shelves are a tall unit.
+
+## Design Brief
+
+- The arch keeps the doorway's trim: a 2 cm lining, 7 cm reeded architraves on plinth blocks, now following the curve. The plan draws the head above an arched opening as two dashed lines across it, the usual mark for something overhead.
+- Banquette: a plinth, a panelled base, a seat cushion with a channel per seat, a panelled back and a back cushion. Painted body, wool cushions.
+- Farmhouse sink: a fireclay bowl whose apron stands proud of the doors below it, a bridge tap on the worktop behind, a strainer in the bowl, and the worktop cut round the bowl.
+- Pantry shelves: two side panels and a centre upright, shelves about 36 cm apart, and stock on them: jars, tins, boxes and a basket on the bottom shelf.
+
+## Interaction Brief
+
+- The inspector's Size and position section gains a Head picker (Square, Segmental arch, Round arch) for doors and passages. Undo labels: "Make the head square", "Make it a segmental arch", "Make it a round arch".
+- The three pieces sit in the Furnish library and place, rotate, resize and snap like their neighbours.
+- Runtime verification: an arched passage and an arched door in the plan, the 3D view and a render; a nook with a banquette and no seat warning; a farmhouse sink in a run; shelves in a pantry.
+
+## Implementation Plan
+
+1. Arches: model, `ArchShape`, wall strips, arched trim and leaf, joined boxes, mesh covers, plan mark, inspector picker; tests.
+2. Banquette with seat counting and the table companion; tests.
+3. Farmhouse sink and pantry shelves; tests.
+4. The skill's measure script.
+5. Verify in the app, document, commit.
+
+## As built
+
+- The seat count lives in the catalogue (`Furniture.BanquetteSeats`, one per `BenchSeatWidth` of 60 cm), because the builder draws one cushion channel per seat and Study reads the same number.
+- `measure_layout.py` keeps the banquette out of its movable seats: it is fixed, so an aisle past it is measured like an aisle past a cabinet.
+- The wall strips over an arch mark their underside as hidden (`PrismPrim.UndersideHidden`). The preview skips the underside and the short steps between strips, which lie within millimetres of the lining and could sort in front of it as hatching near the crown.
+- Shelving runs along walls like a fitted kitchen (`Furniture.RunsAlongWalls`), so two runs of pantry shelves meeting at a corner don't block each other's reach.
+- The farmhouse bowl is hollow: four walls and a floor, with the worktop in three pieces round it. Under the bowl is a sink base with a pair of doors.
+- Parts at default size (solids + marks): banquette 73, farmhouse sink 151, pantry shelves 647. The shelves are the heaviest piece in the catalogue, so their jars and tins carry one ring each.
+- Tests: 15 new (255 in all).
+
+## Unresolved Questions
+
+- A corner banquette is two straight ones meeting at the corner; there's no L-shaped piece.
+- Windows stay square-headed.
+- Sunlight through an exterior arched door is still cast as a rectangle in the 3D preview.
+- In the 3D preview, seen straight on and zoomed in, a few short ink marks can show on an arch's soffit, where the far architrave and the lining sort against each other. The render is clean.

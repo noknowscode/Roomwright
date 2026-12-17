@@ -144,6 +144,12 @@ public sealed class PrismPrim : Prim
     private readonly double[] _nz;
     private readonly double[] _d;
 
+    /// <summary>
+    /// The underside and the steps up to the next slice are hidden behind trim (the wall strips over an arch, under
+    /// its lining): the preview draws neither, so a face it can't sort against the trim never shows through.
+    /// </summary>
+    public bool UndersideHidden;
+
     public PrismPrim(Vec2[] polygonCcw, double y0, double y1)
     {
         Polygon = polygonCcw;
@@ -253,6 +259,12 @@ public sealed class BoxPrim : Prim
     public Vec3 Center { get; }
     public Vec3[] Axes { get; }
     public Vec3 Half { get; }
+
+    /// <summary>The box carries on into the next one of a chain at its −U end (an arch band): no end face, no ink across the joint.</summary>
+    public bool JoinStart;
+
+    /// <summary>The box carries on into the next one of a chain at its +U end.</summary>
+    public bool JoinEnd;
 
     public BoxPrim(Vec3 center, Vec3 axisU, Vec3 axisV, Vec3 half)
     {
