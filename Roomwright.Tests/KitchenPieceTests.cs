@@ -102,6 +102,19 @@ public class KitchenPieceTests
     }
 
     [Test]
+    public void Counter_stools_count_toward_the_dining_brief()
+    {
+        var sample = SampleProject.Create();
+        var island = sample.Items.Single(i => i.CatalogId == "island");
+        var bare = sample with { Items = [.. sample.Items.Where(i => i.CatalogId is not ("dining-chair" or "banquette" or "counter-stool"))] };
+        Assert.That(Checks.For(bare).Single(i => i.Key == "brief:dining").Figure, Is.EqualTo("0 of 4"));
+
+        var stools = Enumerable.Range(0, 4).Select(k =>
+            new Item($"i-stool-{k}", "counter-stool", new Vec2(island.Position.X - 0.75 + 0.5 * k, island.Position.Y + island.Depth / 2 + 0.06), 180, 0.42, 0.42, 0.86));
+        Assert.That(Checks.For(bare with { Items = bare.Items.AddRange(stools) }).Any(i => i.Key == "brief:dining"), Is.False, "4 stools seat 4");
+    }
+
+    [Test]
     public void Variants_are_spaced_and_finished_like_their_base_piece()
     {
         Assert.That(Clearances.For("sink-counter"), Is.EqualTo(Clearances.For("kitchen-run")));

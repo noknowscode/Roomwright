@@ -93,10 +93,10 @@ public static class Checks
 
         if (b.DiningSeats > 0)
         {
-            // A dining chair seats one; a banquette one per 60 cm.
+            // A dining chair or a counter stool seats one; a banquette one per 60 cm.
             var seats = items.Sum(i => i.CatalogId switch
             {
-                "dining-chair" => 1,
+                "dining-chair" or "counter-stool" => 1,
                 "banquette" => Furniture.BanquetteSeats(i.Width),
                 _ => 0,
             });

@@ -1504,7 +1504,7 @@ Five requests from one session, built in this order with one commit each:
 - `BaseOf("island-sink")` is `island`, so it is spaced, finished and resized like the island.
 - The island's clearance lists `counter-stool` as a companion: stools tucked under the overhang are not overlaps, as chairs at a table are not.
 - Checks: a sink island counts as the kitchen's sink. "No cooktop" fires for any kitchen with a sink and no cooktop (sink run, cooktop island or range).
-- Stools don't count toward the brief's dining seats, which stay dining chairs.
+- Stools count toward the brief's dining seats, one each, as dining chairs do: a household that eats at the island or a peninsula sits on them. (First built so that only chairs counted; changed when a remodel put its dining at a counter-height peninsula.)
 
 ## Design Brief
 
