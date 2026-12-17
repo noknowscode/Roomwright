@@ -39,18 +39,28 @@ public enum PartFlags
 /// One solid of a furniture model, in item-local metres: X across the width, Y up from the item's
 /// elevation, Z across the depth with the front at +Z. Cylinders fill the X/Z extent of the box.
 /// <see cref="Tint"/>, when set, replaces the slot material's colour (book spines). <see cref="Turn"/>
-/// turns a box about its centre on the plan, in radians (the arms of a five-star chair base).
+/// turns a box about its centre on the plan, in radians (the arms of a five-star chair base). <see cref="Roll"/>
+/// tilts a box about its centre in its own X/Y plane, in radians from +X toward +Y, before it is turned: a leg of
+/// an arched moulding (<see cref="Rig.Bead"/>).
 /// </summary>
-public readonly record struct Part(PartKind Kind, Vec3 Min, Vec3 Max, string Slot, int Sides = 12, PartFlags Flags = PartFlags.None, Vec3? Tint = null, double Turn = 0)
+public readonly record struct Part(PartKind Kind, Vec3 Min, Vec3 Max, string Slot, int Sides = 12, PartFlags Flags = PartFlags.None, Vec3? Tint = null, double Turn = 0, double Roll = 0)
 {
     public Vec3 Center => (Min + Max) * 0.5;
     public double Radius => (Max.X - Min.X) / 2;
     public bool IsMark => Kind is PartKind.Line or PartKind.Dot;
 
-    /// <summary>The box's plan corners in item-local X/Z (three for a wedge), turned by <see cref="Turn"/>.</summary>
+    /// <summary>The box's plan corners in item-local X/Z (three for a wedge), turned by <see cref="Turn"/>. A tilted box
+    /// (<see cref="Roll"/>) covers its tilted width on the plan.</summary>
     public Vec2[] PlanCorners()
     {
-        Vec2[] c = [new(Min.X, Min.Z), new(Max.X, Min.Z), new(Max.X, Max.Z), new(Min.X, Max.Z)];
+        var (x0, x1) = (Min.X, Max.X);
+        if (Roll != 0 && Kind == PartKind.Box)
+        {
+            var (sin, cos) = Math.SinCos(Roll);
+            var half = (Math.Abs(cos) * (Max.X - Min.X) + Math.Abs(sin) * (Max.Y - Min.Y)) / 2;
+            (x0, x1) = (Center.X - half, Center.X + half);
+        }
+        Vec2[] c = [new(x0, Min.Z), new(x1, Min.Z), new(x1, Max.Z), new(x0, Max.Z)];
         if (Kind == PartKind.Wedge)
         {
             var drop = Sides & 3;
@@ -1387,6 +1397,62 @@ public static class Furniture
         return r;
     }
 
+    /// <summary>
+    /// A tall pantry behind full-height doors, a pair when wider than 60 cm, whose upper panels are beaded round one
+    /// round arch across the whole front: an arched doorway in cabinetry. The meeting stile splits the arch at its
+    /// crown. A door too short or too narrow for the arch keeps the plain shaker front.
+    /// </summary>
+    private static List<Part> ArchedPantry(double w, double d, double h)
+    {
+        var r = new Rig();
+        var (hw, hd) = (w / 2, d / 2);
+        var (toe, crown) = (Math.Min(0.1, h * 0.05), Math.Min(0.08, h * 0.04));
+        var (zIn, zOut) = (hd - 0.04, hd - 0.02);
+        TallCarcass(r, w, d, h, toe, crown);
+        var (y0, y1) = (toe + Gap, h - crown - Gap);
+        var fh = y1 - y0;
+        var pair = w > 0.65;
+        var leaves = pair ? new[] { (-hw, 0.0, Hinge.Left), (0.0, hw, Hinge.Right) } : [(-hw, hw, Hinge.Left)];
+        var inset = Math.Min(0.05, 0.16 * Math.Min((pair ? hw : w) - 2 * Gap, fh));
+        var radius = hw - Gap - inset;                    // the arch springs from the panels' outer edges
+        var rail = y0 + fh * 0.32;                         // the rail between the lower panel and the arched one
+        var spring = y1 - inset - radius;
+        if (fh <= 1.2 || radius < 0.1 || spring < rail + inset)
+        {
+            foreach (var (a, b, kind) in leaves)
+            {
+                Front(r, a, b, toe, h - crown, zIn, zOut, "cabinets", "metal", kind);
+            }
+            return r;
+        }
+        const double bevel = 0.006;
+        var pullY = Math.Min(1.05, y0 + fh * 0.5);
+        foreach (var (a, b, kind) in leaves)
+        {
+            var (x0, x1) = (a + Gap, b - Gap);
+            r.Box(x0, x1, y0, y1, zIn, zOut, "cabinets");
+            r.Rect(Face.Front, x0 + inset, x1 - inset, y0 + inset, rail - inset / 2)
+                .Rect(Face.Front, x0 + inset + bevel, x1 - inset - bevel, y0 + inset + bevel, rail - inset / 2 - bevel, faint: true);
+            // The arched panel: a bead applied round it, up both sides, over the arch and along the rail. A
+            // moulding, so the arch stands in the light as well as in the drawing.
+            var (u0, u1, v0) = (x0 + inset, x1 - inset, rail + inset / 2);
+            double Rise(double u) => spring + Math.Sqrt(Math.Max(0, radius * radius - u * u));
+            var (t0, t1) = (Math.Acos(Math.Clamp(u0 / radius, -1, 1)), Math.Acos(Math.Clamp(u1 / radius, -1, 1)));
+            var n = Math.Max(4, (int)Math.Ceiling(Math.Abs(t0 - t1) * radius / 0.025));
+            var path = new List<Vec2> { new(u0, v0), new(u0, Rise(u0)) };
+            for (var i = 1; i < n; i++)
+            {
+                var t = t0 + (t1 - t0) * i / n;
+                path.Add(new Vec2(radius * Math.Cos(t), spring + radius * Math.Sin(t)));
+            }
+            path.AddRange([new Vec2(u1, Rise(u1)), new Vec2(u1, v0)]);
+            r.Bead(path, true, 0.016, zOut, zOut + 0.008, "cabinets");
+            var px = kind == Hinge.Left ? x1 - Math.Max(0.03, inset * 0.6) : x0 + Math.Max(0.03, inset * 0.6);
+            Pull(r, px, pullY, zOut, 1, Math.Min(0.16, fh * 0.3), true, "metal");
+        }
+        return r;
+    }
+
     /// <summary>The body of a tall cabinet: plinth and floor seal, carcass, and a crown stepped out to the face of the fronts.</summary>
     private static void TallCarcass(Rig r, double w, double d, double h, double toe, double crown)
     {
@@ -2157,6 +2223,7 @@ public static class Furniture
         IsPlainCounter(catalogId) || catalogId is "sink-counter" or "farmhouse-sink" or "dishwasher" ? "kitchen-run"
         : catalogId is "island-cooktop" or "island-sink" ? "island"
         : catalogId is "corner-oven-tower" or "corner-pantry" ? catalogId["corner-".Length..]
+        : catalogId is "corner-pantry-arched" ? "pantry"
         : catalogId;
 
     /// <summary>A piece fitted against the walls of a kitchen: the base run and its variants, tall cabinets, the fridge and the range.</summary>
@@ -2285,6 +2352,9 @@ public static class Furniture
         new("corner-pantry", "Corner pantry", "Kitchen & bath", 1.16, 1.16, 2.13, true, Placement.Floor, 0, false, 0,
             [new("cabinets", "Cabinets", "sage-lacquer"), new("metal", "Handles", "black-metal")],
             (w, d, h) => Corner(w, d, h, Pantry)),
+        new("corner-pantry-arched", "Corner pantry, arched", "Kitchen & bath", 1.16, 1.16, 2.13, true, Placement.Floor, 0, false, 0,
+            [new("cabinets", "Cabinets", "sage-lacquer"), new("metal", "Handles", "black-metal")],
+            (w, d, h) => Corner(w, d, h, ArchedPantry)),
         new("dishwasher", "Dishwasher", "Kitchen & bath", 0.6, 0.62, 0.92, true, Placement.Floor, 0, true, 0,
             [new("body", "Finish", "steel"), new("counter", "Worktop", "marble")],
             Dishwasher),

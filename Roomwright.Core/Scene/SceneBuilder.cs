@@ -359,6 +359,29 @@ public static class SceneBuilder
 
                 switch (part.Kind)
                 {
+                    case PartKind.Box when part.Roll != 0:
+                    {
+                        // A tilted box (a leg of an arched moulding) is an oriented box. Legs that meet end to end
+                        // are joined, so no end face or ink crosses the moulding at the joint.
+                        var (rs, rc) = Math.SinCos(part.Roll);
+                        var (ts, tc) = Math.SinCos(part.Turn);
+                        var c = World(part.Center);
+                        Vec3 Dir(double x, double y) => World(part.Center + new Vec3(x * tc, y, x * ts)) - c;
+                        var bar = new BoxPrim(c, Dir(rc, rs), Dir(-rs, rc), (part.Max - part.Min) * 0.5) { Surface = surface };
+                        prims.Add(bar);
+                        if (host is BoxPrim before && before.Surface.Slot == part.Slot)
+                        {
+                            var end = before.Center + before.Axes[0] * before.Half.X;
+                            var start = bar.Center - bar.Axes[0] * bar.Half.X;
+                            if ((end - start).Length <= before.Half.Y + bar.Half.Y + 1e-6)
+                            {
+                                before.JoinEnd = true;
+                                bar.JoinStart = true;
+                            }
+                        }
+                        host = bar;
+                        break;
+                    }
                     case PartKind.Box or PartKind.Wedge:
                     {
                         var local = part.PlanCorners();
