@@ -52,4 +52,20 @@ public class BanquetteTests
         Assert.That(Study.For(p).Overlaps.Where(o => o.A.Id == "i-bench" || o.B.Id == "i-bench"), Is.Empty);
         Assert.That(Checks.For(p).Where(i => i.Key.StartsWith("clear:") && i.Key.Contains("i-bench")), Is.Empty);
     }
+
+    [Test]
+    public void The_table_side_along_the_bench_needs_no_chair_pull_out()
+    {
+        var zones = Study.For(Nook(2)).Zones.Where(z => z.Item.Id == "i-table").Select(z => z.Side).ToList();
+        Assert.That(zones, Is.EqualTo(new[] { "front" }), "the chairs' side keeps its pull-out; the bench side has none");
+        Assert.That(Checks.For(Nook(2)).Where(i => i.Key.StartsWith("clear:i-table")), Is.Empty);
+    }
+
+    [Test]
+    public void A_bench_at_one_corner_of_a_side_does_not_excuse_the_rest()
+    {
+        var p = Nook(2);
+        p = p with { Items = [.. p.Items.Select(i => i.Id == "i-bench" ? i with { Position = new Vec2(1.45, 0.4), Width = 0.6 } : i)] };
+        Assert.That(Study.For(p).Zones.Count(z => z.Item.Id == "i-table"), Is.EqualTo(2), "the bench covers 45 cm of the 1.4 m side");
+    }
 }

@@ -1584,9 +1584,10 @@ Five requests from one session, built in this order with one commit each:
 - `measure_layout.py` keeps the banquette out of its movable seats: it is fixed, so an aisle past it is measured like an aisle past a cabinet.
 - The wall strips over an arch mark their underside as hidden (`PrismPrim.UndersideHidden`). The preview skips the underside and the short steps between strips, which lie within millimetres of the lining and could sort in front of it as hatching near the crown.
 - Shelving runs along walls like a fitted kitchen (`Furniture.RunsAlongWalls`), so two runs of pantry shelves meeting at a corner don't block each other's reach.
+- A dining table's side with a banquette along at least half of it, its seat within 10 cm, has no chair pull-out zone: diners slide in along the bench.
 - The farmhouse bowl is hollow: four walls and a floor, with the worktop in three pieces round it. Under the bowl is a sink base with a pair of doors.
 - Parts at default size (solids + marks): banquette 73, farmhouse sink 151, pantry shelves 647. The shelves are the heaviest piece in the catalogue, so their jars and tins carry one ring each.
-- Tests: 15 new (255 in all).
+- Tests: 17 new (257 in all).
 
 ## Unresolved Questions
 
